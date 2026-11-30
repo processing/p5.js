@@ -27,6 +27,18 @@ import {
   isReservedStrandsName,
   STRANDS_INTERNAL_NAME_PREFIX
 } from './strands_names';
+import { Color } from '../color/p5.Color';
+import {
+  RGB,
+  RGBP3,
+  HSB,
+  HSL,
+  HWB,
+  LAB,
+  LCH,
+  OKLAB,
+  OKLCH
+} from '../color/color_constants';
 
 const BUILTIN_GLOBAL_SPECS = {
   width: { typeInfo: DataType.float1, get: p => p.width },
@@ -956,13 +968,63 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
     return result;
   });
 
+  // Like noiseDetail(), colorMode() in strands only applies to this shader
+  const getStrandsColorMode = instance => ({
+    mode: strandsContext._colorMode ?? instance._renderer.states.colorMode,
+    maxes: strandsContext._colorMaxes ?? instance._renderer.states.colorMaxes
+  });
+
+  const originalColorMode = fn.colorMode;
+  augmentFn(fn, p5, 'colorMode', function (mode, max1, max2, max3, maxA) {
+    if (!strandsContext.active) {
+      return originalColorMode.apply(this, arguments);
+    }
+    if ([RGB, RGBP3, HSB, HSL, HWB, LAB, LCH, OKLAB, OKLCH].includes(mode)) {
+      if ([max1, max2, max3, maxA].some(max => max?.isStrandsNode)) {
+        FES.userError(
+          'type error',
+          'colorMode() in p5.strands needs plain numbers for its ranges, not shader values.'
+        );
+      }
+      // Same as core colorMode(), but saved on the strands context
+      const colorMaxes = getStrandsColorMode(this).maxes.clone();
+      const maxes = colorMaxes[mode];
+      if (arguments.length === 2) {
+        maxes[0] = max1;
+        maxes[1] = max1;
+        maxes[2] = max1;
+        maxes[3] = max1;
+      } else if (arguments.length === 4) {
+        maxes[0] = max1;
+        maxes[1] = max2;
+        maxes[2] = max3;
+      } else if (arguments.length === 5) {
+        maxes[0] = max1;
+        maxes[1] = max2;
+        maxes[2] = max3;
+        maxes[3] = maxA;
+      }
+      strandsContext._colorMode = mode;
+      strandsContext._colorMaxes = colorMaxes;
+    }
+    return getStrandsColorMode(this).mode;
+  });
+
   const originalColor = fn.color;
   augmentFn(fn, p5, 'color', function (...args) {
     if (!strandsContext.active) {
       return originalColor.apply(this, args);
     }
     // Reuse p5's parser - handles hex strings, rgb(), CSS named colors, numerics
-    const c = originalColor.apply(this, args);
+    const { mode, maxes } = getStrandsColorMode(this);
+    const c = args[0] instanceof Color
+      ? args[0]
+      : new Color(
+        Array.isArray(args[0]) ? args[0] : args,
+        mode,
+        maxes[mode],
+        { clamp: true }
+      );
     // _getRGBA() returns [r, g, b, a] normalized to 0-1
     const rgba = c._getRGBA();
     const { id, dimension } = build.primitiveConstructorNode(
