@@ -3692,6 +3692,59 @@ void main() {
         expect(Array.from(await list.read())).to.deep.equal([0, 10, 20]);
       });
 
+      test('random() returns values in [0, 1) and follows randomSeed()', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(8));
+        const shader = myp5.buildComputeShader(
+          () => {
+          myp5.randomSeed(1234);
+          const dst = myp5.uniformStorage(out);
+          dst[myp5.index.x] = myp5.random();
+        }, { myp5, out });
+        myp5.compute(shader, 8);
+        const first = Array.from(await out.read());
+        for (const value of first) {
+          expect(value).to.be.at.least(0);
+          expect(value).to.be.below(1);
+        }
+        // Each invocation gets its own value, not one shared constant.
+        expect(new Set(first).size).to.be.greaterThan(1);
+        myp5.compute(shader, 8);
+        expect(Array.from(await out.read())).to.deep.equal(first);
+      });
+
+      test('step, smoothstep and mod broadcast over vectors', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(8));
+        const shader = myp5.buildComputeShader(
+          () => {
+          const dst = myp5.uniformStorage(out);
+          const v = myp5.vec2(0.25, 0.75);
+          const stepped = myp5.step(myp5.vec2(0.5, 0.5), v);
+          const smooth = myp5.smoothstep(0.0, 1.0, v);
+          const wrapped = myp5.mod(v, 0.5);
+          dst[0] = stepped.x;
+          dst[1] = stepped.y;
+          dst[2] = smooth.x;
+          dst[3] = smooth.y;
+          dst[4] = wrapped.x;
+          dst[5] = wrapped.y;
+          // Scalar forms keep working.
+          dst[6] = myp5.step(0.5, 0.25);
+          dst[7] = myp5.mod(0.75, 0.5);
+        }, { myp5, out });
+        myp5.compute(shader, 1);
+        const result = Array.from(await out.read());
+        expect(result[0]).to.equal(0);
+        expect(result[1]).to.equal(1);
+        expect(result[2]).to.be.closeTo(0.15625, 0.0001);
+        expect(result[3]).to.be.closeTo(0.84375, 0.0001);
+        expect(result[4]).to.be.closeTo(0.25, 0.0001);
+        expect(result[5]).to.be.closeTo(0.25, 0.0001);
+        expect(result[6]).to.equal(0);
+        expect(result[7]).to.be.closeTo(0.25, 0.0001);
+      });
+
       test('rejects non-compute shaders', function () {
         myp5.createCanvas(10, 10, myp5.WEBGL);
         const material = myp5.baseMaterialShader();

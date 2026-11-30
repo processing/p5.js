@@ -48,7 +48,7 @@ function channelIndex(channel) {
 
 // Runtime helpers available to generated iteration functions as `H`.
 export function createCpuHelpers(pInst) {
-  const state = { flat: 0, randomCalls: 0 };
+  const state = { index: [0, 0, 0], randomCalls: 0 };
 
   const asComponents = value => (Array.isArray(value) ? value : [value]);
 
@@ -264,15 +264,24 @@ export function createCpuHelpers(pInst) {
     );
   };
 
+  const fract = value => value - Math.floor(value);
+
+  const hash3 = (x, y, z) => {
+    const px = fract(x * 0.1031);
+    const py = fract(y * 0.103);
+    const pz = fract(z * 0.0973);
+    const d = px * (py + 33.33) + py * (px + 33.33) + pz * (pz + 33.33);
+    return fract((px + py + 2 * d) * (pz + d));
+  };
+
   const randomValue = seed => {
     const callIndex = state.randomCalls++;
-    const s = fract(seed * 0.7548776662);
-    return hash(
-      vec3(
-        flat + s,
-        /* y */ callIndex * 0.569840291,
-        /* z */ s + callIndex * 0.6180339887
-      )
+    const s = fract(Number(seed) * 0.7548776662);
+    const [ix, iy, iz] = state.index;
+    return hash3(
+      ix + s,
+      iy + callIndex * 0.569840291,
+      iz + s + callIndex * 0.6180339887
     );
   };
 
@@ -296,8 +305,20 @@ export function createCpuHelpers(pInst) {
     }
   };
 
+  // Applies a GLSL genType builtin component-wise, broadcasting scalar
+  // arguments to the widest vector one (e.g. `mod(vec2, float)`).
+  const componentwise = (args, fn) => {
+    const parts = args.map(asComponents);
+    if (parts.every(part => part.length === 1)) {
+      return fn(...parts.map(part => part[0]));
+    }
+    const length = Math.max(...parts.map(part => part.length));
+    return Array.from({ length }, (_, i) =>
+      fn(...parts.map(part => (part.length === 1 ? part[0] : part[i])))
+    );
+  };
+
   const callBuiltin = (name, args) => {
-    const nums = args.map(a => (Array.isArray(a) ? a : Number(a)));
     switch (name) {
       case 'abs':
         return Array.isArray(args[0])
@@ -405,7 +426,7 @@ export function createCpuHelpers(pInst) {
         return Math.pow(base, exponent);
       }
       case 'mod':
-        return args[0] - args[1] * Math.floor(args[0] / args[1]);
+        return componentwise(args, (x, y) => x - y * Math.floor(x / y));
       case 'min':
       case 'max': {
         const op = name === 'min' ? Math.min : Math.max;
@@ -453,12 +474,12 @@ export function createCpuHelpers(pInst) {
         return lerp(x, y, a);
       }
       case 'step':
-        return args[1] < args[0] ? 0 : 1;
-      case 'smoothstep': {
-        const [e0, e1, x] = nums;
-        const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1);
-        return t * t * (3 - 2 * t);
-      }
+        return componentwise(args, (edge, x) => (x < edge ? 0 : 1));
+      case 'smoothstep':
+        return componentwise(args, (e0, e1, x) => {
+          const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1);
+          return t * t * (3 - 2 * t);
+        });
       case 'length':
         return Math.hypot(...asComponents(args[0]));
       case 'distance':
@@ -475,7 +496,7 @@ export function createCpuHelpers(pInst) {
         return [
           a[1] * b[2] - a[2] * b[1],
           a[2] * b[0] - a[0] * b[2],
-          a[1] * b[0] - a[0] * b[1]
+          a[0] * b[1] - a[1] * b[0]
         ];
       }
       case 'normalize': {
@@ -1157,7 +1178,7 @@ export function runCpuCompute(shader, x, y = 1, z = 1) {
       Math.floor(flat / x) % Math.max(y, 1),
       Math.floor(flat / (x * Math.max(y, 1)))
     ];
-    helpers.state.flat = flat;
+    helpers.state.index = index;
     helpers.state.randomCalls = 0;
     shader._cpuComputeFn(index, stores, scalars, {}, helpers);
   }
