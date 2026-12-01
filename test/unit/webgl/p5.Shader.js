@@ -6141,6 +6141,57 @@ suite('p5.Shader', function () {
       }).not.toThrow();
     });
 
+    suite('exponentiation operator', () => {
+      test('** gives the same result as pow()', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        const testShader = myp5.baseFilterShader().modify(
+          () => {
+            myp5.getColor(() => {
+              let v = 0.5;
+              return [v ** 2, 0, 0, 1];
+            });
+          },
+          { myp5 }
+        );
+        myp5.background(0);
+        myp5.filter(testShader);
+        const c = myp5.get(25, 25);
+        assert.approximately(c[0], 64, 5); // 0.5 ** 2 = 0.25 -> ~64
+      });
+
+      test('**= works', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        const testShader = myp5.baseFilterShader().modify(
+          () => {
+            myp5.getColor(() => {
+              let v = 0.5;
+              v **= 2;
+              return [v, 0, 0, 1];
+            });
+          },
+          { myp5 }
+        );
+        myp5.background(0);
+        myp5.filter(testShader);
+        const c = myp5.get(25, 25);
+        assert.approximately(c[0], 64, 5);
+      });
+
+      test('unsupported operators throw a clear error', () => {
+        myp5.createCanvas(5, 5, myp5.WEBGL);
+        expect(() => {
+          myp5.baseFilterShader().modify(
+            () => {
+              myp5.getColor(() => {
+                let v = 1;
+                return [v & 1, 0, 0, 1];
+              });
+            },
+            { myp5 }
+          );
+        }).toThrow(/unsupported operator/);
+      });
+    });
 
     suite('matrix uniforms (#8992)', () => {
       test('short aliases declare the same uniforms as the NxN names', () => {
@@ -6194,6 +6245,26 @@ suite('p5.Shader', function () {
         assert.approximately(pixelColor[2], 64, 5); // uM[2][2] = 0.25
       });
   });
+
+    suite('float literals (#8884)', () => {
+      test('keep full precision instead of rounding to 4 decimals', () => {
+        myp5.createCanvas(5, 5, myp5.WEBGL);
+        const testShader = myp5.baseFilterShader().modify(
+          () => {
+            myp5.getColor(() => {
+              return [0.00001, 0.123456, 1, 1];
+            });
+          },
+          { myp5 }
+        );
+        myp5.filter(testShader);
+
+        const src = testShader.fragSrc();
+        assert.include(src, '0.00001');
+        assert.include(src, '0.123456');
+        assert.notInclude(src, '0.1235');
+      });
+    });
   });
 
   suite('p5.strands error messages', () => {
