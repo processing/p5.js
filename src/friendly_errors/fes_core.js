@@ -181,7 +181,7 @@ function fesCore(p5, fn, lifecycles) {
     // if using instance mode, this function would be called with the current
     // instance as context
     const instanceMode = context instanceof p5;
-    context = instanceMode ? context : window;
+    context = instanceMode ? context : globalThis;
     const fnNames = entryPoints;
 
     if (context.preload && !p5.isPreloadSupported()) {
