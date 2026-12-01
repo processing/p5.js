@@ -2746,6 +2746,46 @@ void main() {
     });
   });
 
+    test('instances(storageList).model(geom) uses _instanceList.length as fallback', function () {
+      const geom = new p5.Geometry();
+      geom.gid = 'instances_list_fallback_test';
+      geom.vertices.push(myp5.createVector(0, 0, 0));
+      geom.vertices.push(myp5.createVector(1, 0, 0));
+      geom.vertices.push(myp5.createVector(1, 1, 0));
+
+      // Create a StorageList with 3 items - this sets _instanceList in instances()
+      const storageList = myp5.createStorageList(10, [
+        { x: 1 }, { x: 2 }, { x: 3 }
+      ]);
+
+      myp5.instances(storageList).model(geom);
+
+      expect(drawSpy).toHaveBeenCalled();
+      const lastCall = drawSpy.mock.calls[drawSpy.mock.calls.length - 1];
+      // Should use _instanceList.length (3) as the count
+      assert.equal(lastCall[1].count, 3);
+
+      assert.isUndefined(myp5._renderer._instanceCount);
+      assert.isUndefined(myp5._renderer._instanceList);
+    });
+
+    test('instances(storageList).sphere() uses _instanceList.length as fallback', function () {
+      // Create a StorageList with 5 items
+      const storageList = myp5.createStorageList(10, [
+        { x: 1 }, { x: 2 }, { x: 3 }, { x: 4 }, { x: 5 }
+      ]);
+
+      myp5.instances(storageList).sphere(10);
+
+      expect(drawSpy).toHaveBeenCalled();
+      const lastCall = drawSpy.mock.calls[drawSpy.mock.calls.length - 1];
+      // Should use _instanceList.length (5) as the count
+      assert.equal(lastCall[1].count, 5);
+
+      assert.isUndefined(myp5._renderer._instanceCount);
+      assert.isUndefined(myp5._renderer._instanceList);
+    });
+
   suite('clip()', function () {
     //let myp5;
     function getClippedPixels(mode, mask) {

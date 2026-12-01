@@ -1144,13 +1144,19 @@ export function runCpuCompute(shader, x, y = 1, z = 1) {
   if (!cpuIR) {
     FES.internalError('Missing recorded program for the CPU compute fallback.');
   }
-  const total = x * y * z;
-  if (!Number.isInteger(total) || total < 0) {
+  const dimensions = [x, y, z];
+  if (
+    !dimensions.every(
+      dimension => Number.isInteger(dimension) && dimension >= 0
+    )
+  ) {
     FES.userError(
       'type error',
       `compute() counts must be non-negative integers. Got (${x}, ${y}, ${z}).`
     );
   }
+  const total = x * y * z;
+
   if (!shader._cpuComputeFn) {
     shader._cpuComputeFn = compileCpuComputeHook(cpuIR);
   }

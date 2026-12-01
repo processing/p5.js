@@ -64,30 +64,37 @@ for (const key in defaultShaders) {
 }
 
 function checkCpuStructShape(schema, data, method) {
-  const expected = schema.fields.map(f => `${f.name}:${f.dim}`).join(',');
   data.forEach((item, i) => {
-    const actual = Object.entries(item)
-      .map(([name, value]) => {
-        const dim = Array.isArray(value)
-          ? value.length
-          : value?.isVector
-            ? (value.dimensions ?? 3)
-            : value?.isColor
-              ? 4
-              : 1;
-        return `${name}:${dim}`;
-      })
-      .join(',');
-    if (actual !== expected) {
-      throw new Error(
-        `${method}() data structure doesn't match the original.\n` +
-          `  Expected: ${expected}\n` +
-          `  Got (element ${i}): ${actual}`
-      );
+    const keys = Object.keys(item);
+    if (keys.length !== schema.fields.length) {
+      throw new Error(`${method}() element ${i} has ${keys.length} fields, expected ${schema.fields.length}.`);
+    }
+    for (const field of schema.fields) {
+      const value = item[field.name];
+      const dim = Array.isArray(value) ? value.length
+        : value?.isVector ? (value.dimensions ?? 3)
+        : value?.isColor ? 4 : 1;
+      if (value === undefined || dim !== field.dim) {
+        throw new Error(`${method}() element ${i} field "${field.name}": expected dim ${field.dim}, got ${dim}.`);
+      }
     }
   });
 }
 
+// Copies one struct element, cloning vector fields because the shader helpers
+// write to vector components in place.
+function cloneCpuStructElement(item) {
+  if (item === null || typeof item !== 'object') return item;
+  const out = { ...item };
+  for (const [key, value] of Object.entries(out)) {
+    if (value?.isVector) out[key] = value.copy();
+  }
+  return out;
+}
+
+function cloneCpuStructArray(items) {
+  return items.map(cloneCpuStructElement);
+}
 
 /**
  * CPU counterpart of the WebGPU `StorageBuffer`: holds data as plain JS
@@ -149,7 +156,8 @@ class CpuStorageBuffer {
           `update() data length (${data.length}) exceeds buffer length (${this.length})`
         );
       }
-      this.data = data.slice();
+      this.data = cloneCpuStructArray(data);
+      this._cpuVersion += 1;
     } else {
       // Buffer was created with a number array
       const ArrayType = this._arrayType;
@@ -176,7 +184,7 @@ class CpuStorageBuffer {
 
   async read() {
     if (this._schema !== null) {
-      return this.data.map(item => ({ ...item }));
+      return this.data.map(item => cloneCpuStructElement(item));
     }
     return this.data.slice();
   }
@@ -195,7 +203,7 @@ class CpuStorageBuffer {
         );
       }
       checkCpuStructShape(this._schema, [value], 'set');
-      this.data[index] = value;
+      this.data[index] = cloneCpuStructElement(value);
       this._cpuVersion += 1;
     } else {
       // buffer was created with a float array
@@ -218,8 +226,12 @@ class CpuStorageList {
     this._isCpuStorage = true;
     this.maxCapacity = maxCapacity;
     this._schema = schema;
-    this.items = initialItems.slice();
+    this.items = initialItems.map(cloneCpuStructElement);
     this._cpuVersion = 0;
+  }
+
+  get data() {
+    return this.items;
   }
 
   get length() {
@@ -246,7 +258,7 @@ class CpuStorageList {
         );
       }
       checkCpuStructShape(this._schema, [element], 'push');
-      this.items.push({ ...element });
+      this.items.push(cloneCpuStructElement(element));
       this._cpuVersion += 1;
     } else {
       if (typeof element !== 'number') {
@@ -274,7 +286,7 @@ class CpuStorageList {
         );
       }
       checkCpuStructShape(this._schema, data, 'update');
-      this.items = data.map(item => ({ ...item }));
+      this.items = data.map(cloneCpuStructElement);
       this._cpuVersion += 1;
     } else {
       const items = Array.from(data);
@@ -290,7 +302,7 @@ class CpuStorageList {
 
   async read() {
     if (this._schema) {
-      return this.items.map(item => ({ ...item }));
+      return this.items.map(item => cloneCpuStructElement(item));
     }
     return new Float32Array(this.items);
   }
@@ -2422,7 +2434,7 @@ class RendererGL extends Renderer3D {
       }
       const schema = this._inferStructSchema(dataOrCount[0]);
       const storageBuffer = new CpuStorageBuffer(
-        dataOrCount.slice(),
+        cloneCpuStructArray(dataOrCount),
         this,
         schema,
         Float32Array,
@@ -2479,7 +2491,7 @@ class RendererGL extends Renderer3D {
       !Array.isArray(schemaOrData[0])
     ) {
       schema = this._inferStructSchema(schemaOrData[0]);
-      initialData = schemaOrData.slice();
+      initialData = schemaOrData;
     } else if (
       schemaOrData !== undefined &&
       typeof schemaOrData === 'object' &&

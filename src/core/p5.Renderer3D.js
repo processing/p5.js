@@ -547,8 +547,12 @@ export class Renderer3D extends Renderer {
     this.drawShapeCount = 1;
   }
 
+  _instanceCountForDraw() {
+    return this._instanceCount ?? this._instanceList?.length ?? 1;
+  }
+
   endShape(mode, count) {
-    this.drawShapeCount = count ?? this._instanceCount ?? 1;
+    this.drawShapeCount = count ?? this._instanceCountForDraw();
     super.endShape(mode, count);
   }
 
@@ -566,7 +570,7 @@ export class Renderer3D extends Renderer {
   }
 
   model(model, count) {
-    count = count ?? this._instanceCount ?? 1;
+    count = count ?? this._instanceCountForDraw();
     if (model.vertices.length > 0) {
       if (this.geometryBuilder) {
         this.geometryBuilder.addRetained(model);
@@ -783,7 +787,7 @@ export class Renderer3D extends Renderer {
   }
 
   _drawGeometryScaled(model, scaleX, scaleY, scaleZ) {
-    const count = this._instanceCount || 1;
+    const count = this._instanceCountForDraw();
     let originalModelMatrix = this.states.uModelMatrix;
     this.states.setValue('uModelMatrix', this.states.uModelMatrix.clone());
     try {
