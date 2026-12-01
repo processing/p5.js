@@ -2882,5 +2882,25 @@ suite('WebGPU p5.Shader', function () {
         assert.include(src, 'uLong3: mat3x3<f32>');
       });
     });
+
+    suite('float literals (#8884)', () => {
+      test('keep full precision instead of rounding to 4 decimals', async () => {
+        await myp5.createCanvas(5, 5, myp5.WEBGPU);
+        const testShader = myp5.baseFilterShader().modify(
+          () => {
+            myp5.getColor(() => {
+              return [0.00001, 0.123456, 1, 1];
+            });
+          },
+          { myp5 }
+        );
+        myp5.filter(testShader);
+
+        const src = testShader.fragSrc();
+        assert.include(src, '0.00001');
+        assert.include(src, '0.123456');
+        assert.notInclude(src, '0.1235');
+      });
+    });
   });
 });
