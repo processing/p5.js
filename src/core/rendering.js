@@ -33,8 +33,12 @@ function rendering(p5, fn) {
    *
    * @method enableWebGLFallback
    *
+   * @beta
    * @example
-   * let particleCount;
+   * let particles;
+   * let computeShader;
+   * let displayShader;
+   * let count;
    *
    * async function setup() {
    *   // Allow the sketch to run in browsers without WebGPU.
@@ -42,10 +46,43 @@ function rendering(p5, fn) {
    *
    *   await createCanvas(200, 200, WEBGPU);
    *
-   *   // Use fewer particles when the WEBGL fallback is active.
-   *   particleCount = rendererType === WEBGL ? 100 : 10000;
+   *   // Run fewer particles when the WEBGL fallback is active.
+   *   count = rendererType === WEBGL ? 200 : 5000;
    *
-   *   describe('White particles moving across a dark background.');
+   *   let data = [];
+   *   for (let i = 0; i < count; i++) {
+   *     data.push({
+   *       position: createVector(random(-100, 100), random(-100, 100)),
+   *       velocity: createVector(random(-1, 1), random(-1, 1))
+   *     });
+   *   }
+   *   particles = createStorage(data);
+   *
+   *   computeShader = buildComputeShader(simulate);
+   *   displayShader = buildMaterialShader(display);
+   *
+   *   describe('White particles drifting across a dark background.');
+   * }
+   *
+   * function simulate() {
+   *   let data = uniformStorage(particles);
+   *   data[index.x].position = data[index.x].position + data[index.x].velocity;
+   * }
+   *
+   * function display() {
+   *   let data = uniformStorage(particles);
+   *   worldInputs.begin();
+   *   worldInputs.position.xy += data[instanceIndex].position;
+   *   worldInputs.end();
+   * }
+   *
+   * function draw() {
+   *   background(30);
+   *   compute(computeShader, count);
+   *   noStroke();
+   *   lights();
+   *   shader(displayShader);
+   *   instances(count).sphere(2);
    * }
    */
   fn.enableWebGLFallback = function () {
@@ -180,7 +217,7 @@ function rendering(p5, fn) {
       if (renderer === constants.WEBGPU) {
         p5.FES.log`To create a WEBGPU canvas, add the WebGPU add-on to your project.`();
         if (!this._webglFallbackEnabled) {
-          p5.FES.log`WebGPU is not available. To fallback to WebGL call enableWebGLFallback() in setup() before createCanvas(), then use rendererType to choose a lower iteration count for the WEBGL renderer.`(
+          p5.FES.log`WebGPU is not available. To fall back to WebGL call enableWebGLFallback() in setup() before createCanvas(), then use rendererType to choose a lower iteration count for the WEBGL renderer.`(
             { reference: 'enableWebGLFallback' }
           );
           throw new Error('Failed to create canvas.');
@@ -243,7 +280,7 @@ function rendering(p5, fn) {
             throw new Error('Failed to create canvas.');
           }
           if (!this._webglFallbackEnabled) {
-            p5.FES.log`${e.message} To fallback to WebGL call enableWebGLFallback() in setup() before createCanvas(), then use rendererType to choose a lower iteration count for the WEBGL renderer.`(
+            p5.FES.log`${e.message} To fall back to WebGL call enableWebGLFallback() in setup() before createCanvas(), then use rendererType to choose a lower iteration count for the WEBGL renderer.`(
               { reference: 'enableWebGLFallback' }
             );
             removeRenderer();

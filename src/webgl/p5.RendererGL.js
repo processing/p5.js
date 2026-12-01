@@ -2508,6 +2508,15 @@ class RendererGL extends Renderer3D {
     if (shader.shaderType !== 'compute') {
       throw new Error('compute() can only be called with a compute shader');
     }
+
+    if (
+      this.rendererType !== constants.WEBGPU &&
+      !this._pInst._webglFallbackEnabled
+    ) {
+      console.warn(
+        'Compute is running on CPU (slower than GPU). Use WEBGPU for real GPU compute.'
+      );
+    }
     runCpuCompute(shader, x, y, z);
   }
 }
