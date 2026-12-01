@@ -1804,8 +1804,12 @@ export class Renderer3D extends Renderer {
     }
 
     const texture = this.textures.get(src);
-    if (texture) {
+    if (texture && !this.textureNeedsRecreating(texture)) {
       return texture;
+    }
+    if (texture) {
+      texture.remove();
+      this.textures.delete(src);
     }
 
     const tex = new Texture(this, src);
@@ -2722,6 +2726,13 @@ function renderer3D(p5, fn) {
    * @webgpu
    * @webgpuOnly
    * @param {Function} callback A function building a p5.strands compute shader.
+   * @param {Object} [scope] An optional scope object passed to .modify().
+   * @returns {p5.Shader} The compute shader.
+   */
+  /**
+   * @method buildComputeShader
+   * @param {Object} hooks An object specifying p5.strands hooks in WGSL.
+   * @param {Object} [scope] An optional scope object passed to .modify().
    * @returns {p5.Shader} The compute shader.
    */
   fn.buildComputeShader = function (cb, context) {
@@ -2933,5 +2944,5 @@ function renderer3D(p5, fn) {
 export default renderer3D;
 
 if (typeof p5 !== 'undefined') {
-  renderer3D(p5, p5.prototype);
+  p5.registerAddon(renderer3D);
 }
