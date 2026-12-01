@@ -1196,6 +1196,61 @@ suite('p5.Shader', function () {
           );
         }).toThrowError(/colorMode\(\) in p5\.strands needs plain numbers/);
       });
+
+      // #ff8080 has an HSB saturation of 0.5 and an HSL saturation of 1
+      test('saturation() returns HSB saturation in HSB mode', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            myp5.colorMode(myp5.HSB, 1);
+            myp5.getPixelInputs(inputs => {
+              const s = myp5.saturation(myp5.color('#ff8080'));
+              inputs.color = [s, s, s, 1];
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+
+        const pixelColor = getCenterPixel(testShader);
+        assert.approximately(pixelColor[0], 127, 5);
+      });
+
+      test('saturation() uses the sketch colorMode when colorMode() is not called in strands', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        myp5.colorMode(myp5.HSB);
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            myp5.getPixelInputs(inputs => {
+              const s = myp5.saturation(myp5.color('#ff8080'));
+              inputs.color = [s, s, s, 1];
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+        myp5.colorMode(myp5.RGB);
+
+        const pixelColor = getCenterPixel(testShader);
+        assert.approximately(pixelColor[0], 127, 5);
+      });
+
+      test('saturation() returns HSL saturation outside of HSB mode', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            myp5.getPixelInputs(inputs => {
+              const s = myp5.saturation(myp5.color('#ff8080'));
+              inputs.color = [s, s, s, 1];
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+
+        const pixelColor = getCenterPixel(testShader);
+        assert.approximately(pixelColor[0], 255, 5);
+      });
     });
 
     test('handle custom uniform names with automatic values', () => {

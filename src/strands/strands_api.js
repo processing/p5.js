@@ -1138,7 +1138,12 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
   augmentFn(fn, p5, 'saturation', function (...args) {
     if (!strandsContext.active) return originalSaturation.apply(this, args);
     const colorNode = p5.strandsNode(args[0]);
-    return _rgb2hsl(this, this.vec3(colorNode.x, colorNode.y, colorNode.z)).y;
+    const rgb = this.vec3(colorNode.x, colorNode.y, colorNode.z);
+    // HSB saturation in HSB mode so it pairs with brightness(), else HSL
+    if (getStrandsColorMode(this).mode === HSB) {
+      return _rgb2hsb(this, rgb).y;
+    }
+    return _rgb2hsl(this, rgb).y;
   });
 
   const originalBrightness = fn.brightness;
