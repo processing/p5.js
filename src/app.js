@@ -64,7 +64,8 @@ p5.registerAddon(strands);
 import svg from './shape/svg/p5.svg';
 p5.registerAddon(svg);
 
-import { waitForDocumentReady, _globalInit } from './core/init';
+import { _globalInit } from './core/init';
+import { waitForDocumentReady } from '#platform';
 waitForDocumentReady().then(_globalInit);
 
 export default p5;
