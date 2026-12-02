@@ -3215,7 +3215,6 @@ function rendererWebGPU(p5, fn) {
     // Avoiding p5.Image use here for portability
     _getEmptyTexture() {
       if (!this._emptyTexture) {
-        // a plain white texture RGBA, full alpha, single pixel.
         this._emptyTexture = new Texture(this, {
           width: 1,
           height: 1,

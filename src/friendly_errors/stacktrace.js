@@ -261,7 +261,7 @@ export const errorStackParser = new ErrorStackParser();
  * @private
  * @param {Error} error
  * @param {Array} stacktrace
- * @param {Function} p5 the p5 class, which holds the FES log cache
+ * @param p5 The p5 global, which has the log cache
  *
  * @returns {Array} An array with two elements, [isInternal, friendlyStack]
  *                 isInternal: a boolean value indicating whether the error
