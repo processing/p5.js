@@ -379,7 +379,7 @@ function fesCore(p5, fn, lifecycles) {
     let stacktrace = errorStackParser.parse(error);
     // process the stacktrace from the browser and simplify it to give
     // friendlyStack.
-    let [isInternal, friendlyStack] = processStack(error, stacktrace);
+    let [isInternal, friendlyStack] = processStack(error, stacktrace, p5);
 
     // if this is an internal library error, the type of the error is not relevant,
     // only the user code that lead to it is.

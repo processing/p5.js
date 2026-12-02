@@ -569,7 +569,8 @@ function validateParams(p5, fn, lifecycles) {
     } else {
       const [, stacktrace] = processStack(
         null,
-        errorStackParser.parse(Error()).slice(3)
+        errorStackParser.parse(Error()).slice(3),
+        p5
       );
       const locationStr = getFriendlyStack(stacktrace, true);
       FES.log`${locationStr} ${message}`();
