@@ -34,3 +34,10 @@ export const handleUncaughtErrors = callback => {
   window.addEventListener('error', handler, false);
   window.addEventListener('unhandledrejection', handler, false);
 };
+
+export const getUserScript = () => {
+  // TODO: think of a more robust way to get the user's code. Refer to
+  // https://github.com/processing/p5.js/pull/7293.
+  const scripts = document.querySelectorAll('script');
+  return scripts[scripts.length - 1];
+};

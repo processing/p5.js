@@ -12,3 +12,6 @@ export const handleUncaughtErrors = callback => {
     if (error instanceof Error) callback(error);
   });
 };
+
+// TODO: maybe read process.argv[1]?
+export const getUserScript = () => undefined;
