@@ -5,6 +5,7 @@
   "scripts": {
     "build": "rolldown -c",
     "dev": "vite preview/",
+    "dev:node": "concurrently -n build,server \"rolldown -c -w\" \"node --watch preview/node/sketch.mjs\"",
     "dev:global": "concurrently -n build,server \"rolldown -c -w\" \"npx vite preview/global/\"",
     "docs": "documentation build ./src/**/*.js ./src/**/**/*.js --shallow -o ./docs/data.json && node ./utils/convert.mjs",
     "bench": "vitest bench",
