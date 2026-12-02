@@ -3162,6 +3162,18 @@ function rendererWebGPU(p5, fn) {
     }
 
     uploadTextureFromSource({ gpuTexture }, source) {
+      // Raw pixels, e.g. an ImageData
+      // TODO check if this fixes #8703
+      if (source.data) {
+        this.uploadTextureFromData(
+          { gpuTexture },
+          source.data,
+          source.width,
+          source.height
+        );
+        return;
+      }
+
       const isVideo = source instanceof HTMLVideoElement;
       // Chrome throws if a video has no decoded frame yet
       if (isVideo && source.readyState < 2) return;
@@ -3198,6 +3210,19 @@ function rendererWebGPU(p5, fn) {
       // Force submission to ensure texture upload completes before usage
       this._hasPendingDraws = true;
       this.flushDraw();
+    }
+
+    // Avoiding p5.Image use here for portability
+    _getEmptyTexture() {
+      if (!this._emptyTexture) {
+        // a plain white texture RGBA, full alpha, single pixel.
+        this._emptyTexture = new Texture(this, {
+          width: 1,
+          height: 1,
+          data: new Uint8ClampedArray([255, 255, 255, 255])
+        });
+      }
+      return this._emptyTexture;
     }
 
     setTextureParams(_texture) {}
