@@ -18,11 +18,15 @@ function keyboard(p5, fn, lifecycles) {
   lifecycles.presetup = function () {
     const events = ['keydown', 'keyup', 'keypress', 'blur'];
 
-    for (const event of events) {
-      window.addEventListener(event, this[`_on${event}`].bind(this), {
-        passive: false,
-        signal: this._removeSignal
-      });
+    // TODO: maybe move to platform-dependent once there is a way to receive
+    // keyboard events in node
+    if (typeof window !== 'undefined') {
+      for (const event of events) {
+        window.addEventListener(event, this[`_on${event}`].bind(this), {
+          passive: false,
+          signal: this._removeSignal
+        });
+      }
     }
   };
 
