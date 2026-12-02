@@ -15,3 +15,6 @@ export const handleUncaughtErrors = callback => {
 
 // TODO: maybe read process.argv[1]?
 export const getUserScript = () => undefined;
+
+// This prop is added in the wgpu code so we can identify it here
+export const isCanvasElement = data => data?.isP5WGPUCanvas === true;

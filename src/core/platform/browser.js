@@ -41,3 +41,5 @@ export const getUserScript = () => {
   const scripts = document.querySelectorAll('script');
   return scripts[scripts.length - 1];
 };
+
+export const isCanvasElement = data => data instanceof HTMLCanvasElement;
