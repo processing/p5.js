@@ -215,8 +215,8 @@ function validateParams(p5, fn, lifecycles) {
         );
       }
       // JavaScript classes, e.g. Request
-      else if (baseType.match(/^[A-Z]/) && baseType in window) {
-        typeSchema = z.instanceof(window[baseType]);
+      else if (baseType.match(/^[A-Z]/) && baseType in globalThis) {
+        typeSchema = z.instanceof(globalThis[baseType]);
       }
       // Generate a schema for a single parameter that can be of multiple
       // types / constants, i.e. `String|Number|Array`.
