@@ -18,3 +18,17 @@ export const getUserScript = () => undefined;
 
 // This prop is added in the wgpu code so we can identify it here
 export const isCanvasElement = data => data?.isP5WGPUCanvas === true;
+
+// TODO is this the right API?
+export const markP5Canvas = () => {};
+
+// TODO is this the right API?
+// TODO resize the window and surface once ngpu supports it
+export const setCanvasSize = (elt, w, h, density) => {
+  elt.width = w * density;
+  elt.height = h * density;
+};
+
+// TODO is this the right API?
+// No page to attach to on desktop
+export const attachCanvas = () => {};

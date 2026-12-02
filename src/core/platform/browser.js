@@ -43,3 +43,33 @@ export const getUserScript = () => {
 };
 
 export const isCanvasElement = data => data instanceof HTMLCanvasElement;
+
+// TODO is this the right API?
+export const markP5Canvas = (elt, id) => {
+  elt.id = id;
+  elt.classList.add('p5Canvas');
+};
+
+// TODO is this the right API?
+export const setCanvasSize = (elt, w, h, density) => {
+  elt.width = w * density;
+  elt.height = h * density;
+  elt.style.width = `${w}px`;
+  elt.style.height = `${h}px`;
+};
+
+// TODO is this the right API?
+export const attachCanvas = (elt, userNode) => {
+  if (userNode) {
+    // user input node case
+    userNode.appendChild(elt);
+  } else {
+    //create main element
+    if (document.getElementsByTagName('main').length === 0) {
+      let m = document.createElement('main');
+      document.body.appendChild(m);
+    }
+    //append canvas to main
+    document.getElementsByTagName('main')[0].appendChild(elt);
+  }
+};
