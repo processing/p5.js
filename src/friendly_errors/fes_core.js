@@ -30,6 +30,7 @@ import {
   getFriendlyStack
 } from './stacktrace';
 import { FES } from './fes';
+import { handleUncaughtErrors } from '#platform';
 
 function fesCore(p5, fn, lifecycles) {
   // This is a lazily-defined list of p5 symbols that may be
@@ -372,16 +373,7 @@ function fesCore(p5, fn, lifecycles) {
       defineMisusedAtTopLevelCode();
     }
 
-    // Try to get the error object from e
-    let error;
-    if (e instanceof Error) {
-      error = e;
-    } else if (e instanceof ErrorEvent) {
-      error = e.error;
-    } else if (e instanceof PromiseRejectionEvent) {
-      error = e.reason;
-      if (!(error instanceof Error)) return;
-    }
+    const error = e;
     if (!error) return;
 
     let stacktrace = errorStackParser.parse(error);
@@ -595,8 +587,7 @@ function fesCore(p5, fn, lifecycles) {
 
   lifecycles.presetup = function () {
     checkForUserDefinedFunctions();
-    window.addEventListener('error', fesErrorMonitor, false);
-    window.addEventListener('unhandledrejection', fesErrorMonitor, false);
+    handleUncaughtErrors(fesErrorMonitor);
   };
 }
 

@@ -19,3 +19,18 @@ export const waitForDocumentReady = () => {
     });
   }
 };
+
+export const handleUncaughtErrors = callback => {
+  const handler = e => {
+    let error;
+    if (e instanceof ErrorEvent) {
+      error = e.error;
+    } else if (e instanceof PromiseRejectionEvent) {
+      error = e.reason;
+      if (!(error instanceof Error)) return;
+    }
+    if (error) callback(error);
+  };
+  window.addEventListener('error', handler, false);
+  window.addEventListener('unhandledrejection', handler, false);
+};
