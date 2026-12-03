@@ -1010,21 +1010,95 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
     return getStrandsColorMode(this).mode;
   });
 
+  // Hue to RGB at full saturation and brightness, based on:
+  // http://lolengine.net/blog/2013/07/27/rgb-to-hsv-in-glsl
+  // Uses fract() to wrap the hue, since mod() differs on WebGPU
+  const _hue2rgb = (instance, h) => {
+    const K = instance.vec3(1, 2 / 3, 1 / 3);
+    const p = instance.abs(
+      instance.fract(instance.vec3(h, h, h).add(K)).mult(6).sub(3)
+    );
+    return instance.clamp(p.sub(1), 0, 1);
+  };
+
+  // HSB to RGB conversion based on:
+  // https://en.wikipedia.org/wiki/HSL_and_HSV#HSV_to_RGB
+  const _hsb2rgb = (instance, h, s, b) =>
+    instance.mix(instance.vec3(1, 1, 1), _hue2rgb(instance, h), s).mult(b);
+
+  // HSL to RGB conversion based on:
+  // https://en.wikipedia.org/wiki/HSL_and_HSV#HSL_to_RGB
+  const _hsl2rgb = (instance, h, s, l) => {
+    const chroma = p5.strandsNode(1).sub(instance.abs(l.mult(2).sub(1))).mult(s);
+    return _hue2rgb(instance, h).sub(0.5).mult(chroma).add(l);
+  };
+
+  // Converts shader values to a vec4, reading them in the strands colorMode
+  const _colorFromShaderValues = (instance, values) => {
+    const { mode, maxes } = getStrandsColorMode(instance);
+    if (![RGB, HSB, HSL].includes(mode)) {
+      FES.userError(
+        'unsupported color mode',
+        `color() with shader values works in RGB, HSB and HSL color modes for now, not ${mode}. Numbers and color strings still work in every color mode.`
+      );
+    }
+    // Split vectors into channels, e.g. color(vec3(h, s, b))
+    const channels = values.flatMap(value =>
+      value?.isStrandsNode && value.dimension > 1
+        ? ['x', 'y', 'z', 'w'].slice(0, value.dimension).map(c => value[c])
+        : [value]
+    );
+    if (channels.length > 4) {
+      FES.userError(
+        'parameter validation error',
+        `color() with shader values expects 1 to 4 values, but ${channels.length} were provided.`
+      );
+    }
+    // From the colorMode range to 0-1
+    const scale = (value, max) => p5.strandsNode(value).div(max);
+    const clamp01 = node => instance.clamp(node, 0, 1);
+    const ranges = maxes[mode];
+
+    let rgb;
+    let alpha = p5.strandsNode(1);
+    if (channels.length <= 2) {
+      // Grayscale uses the third channel's range, like p5.Color does
+      const gray = clamp01(scale(channels[0], ranges[2]));
+      rgb = instance.vec3(gray, gray, gray);
+      if (channels.length === 2) {
+        alpha = scale(channels[1], ranges[3]);
+      }
+    } else {
+      const [c1, c2, c3] = [0, 1, 2].map(i => scale(channels[i], ranges[i]));
+      if (mode === HSB) {
+        rgb = _hsb2rgb(instance, c1, clamp01(c2), clamp01(c3));
+      } else if (mode === HSL) {
+        rgb = _hsl2rgb(instance, c1, clamp01(c2), clamp01(c3));
+      } else {
+        rgb = instance.vec3(c1, c2, c3);
+      }
+      if (channels.length === 4) {
+        alpha = scale(channels[3], ranges[3]);
+      }
+    }
+    return instance.vec4(clamp01(rgb), clamp01(alpha));
+  };
+
   const originalColor = fn.color;
   augmentFn(fn, p5, 'color', function (...args) {
     if (!strandsContext.active) {
       return originalColor.apply(this, args);
     }
+    const values = Array.isArray(args[0]) ? args[0] : args;
+    // Shader values can't go through the CPU parser below
+    if (values.some(value => value?.isStrandsNode)) {
+      return _colorFromShaderValues(this, values);
+    }
     // Reuse p5's parser - handles hex strings, rgb(), CSS named colors, numerics
     const { mode, maxes } = getStrandsColorMode(this);
     const c = args[0] instanceof Color
       ? args[0]
-      : new Color(
-        Array.isArray(args[0]) ? args[0] : args,
-        mode,
-        maxes[mode],
-        { clamp: true }
-      );
+      : new Color(values, mode, maxes[mode], { clamp: true });
     // _getRGBA() returns [r, g, b, a] normalized to 0-1
     const rgba = c._getRGBA();
     const { id, dimension } = build.primitiveConstructorNode(
