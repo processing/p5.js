@@ -37,6 +37,9 @@ const FRAME_STATE = {
   PROMOTED: 2
 };
 
+// NOTE: This should be made conditional on the environment, maybe with #platform import?
+import { Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } from "ngpu";
+
 function rendererWebGPU(p5, fn) {
   const { lineDefs } = getStrokeDefs((n, v, t) => `const ${n}: ${t} = ${v};\n`);
 
@@ -758,10 +761,15 @@ function rendererWebGPU(p5, fn) {
    * @webgpuOnly
    */
   p5.StorageList = StorageList;
+  if (!navigator.gpu) navigator.gpu = gpu;
 
   class RendererWebGPU extends Renderer3D {
     constructor(pInst, w, h, isMainCanvas, elt) {
-      super(pInst, w, h, isMainCanvas, elt);
+      let canvasEl = elt;
+      if (!canvasEl) {
+        canvasEl = new Canvas({ width: w, height: h });
+      }
+      super(pInst, w, h, isMainCanvas, canvasEl);
 
       this.rendererType = constants.WEBGPU;
       this._pInst.rendererType = this.rendererType;
