@@ -291,11 +291,14 @@ function creatingReading(p5, fn) {
    * p5.strands is an experimental mode for writing shader code with p5.js-like
    * syntax instead of GLSL. In p5.strands shader callbacks, `color()` accepts
    * the same input formats but returns a `vec4` instead of a `p5.Color`
-   * object, with RGBA components normalized to the 0–1 range. All colors in
-   * strands are RGB-based; `colorMode()` has no effect inside shader
-   * callbacks. Color utility functions such as `red()`, `green()`, `blue()`,
-   * `alpha()`, `hue()`, `saturation()`, `brightness()`, and `lightness()`
-   * also return values in the 0–1 range when used in strands.
+   * object, with RGBA components normalized to the 0–1 range. It follows
+   * `colorMode()`, and calling `colorMode()` inside a shader callback only
+   * affects that shader. `color()` also accepts shader values, such as
+   * `hue(c)` or a uniform, in the `RGB`, `HSB` and `HSL` color modes. Color
+   * utility functions such as `red()`, `green()`, `blue()`, `alpha()`,
+   * `hue()`, `saturation()`, `brightness()`, and `lightness()` return values
+   * in the 0–1 range when used in strands, so `colorMode(HSB, 1)` lets you
+   * pass them back into `color()`.
    *
    * ```js example
    * let myShader;
@@ -319,6 +322,35 @@ function creatingReading(p5, fn) {
    *   sphere(40);
    *
    *   describe('A red sphere on a gray background.');
+   * }
+   * ```
+   *
+   * ```js example
+   * let myShader;
+   * function setup() {
+   *   createCanvas(100, 100, WEBGL);
+   *   myShader = buildMaterialShader(myShaderBuilder);
+   * }
+   *
+   * function myShaderBuilder() {
+   *   // Use HSB values from 0 to 1, like hue() returns.
+   *   colorMode(HSB, 1);
+   *   finalColor.begin();
+   *   let c = finalColor.color;
+   *   // Shift the hue over time. Hues wrap around past 1.
+   *   let h = hue(c) + millis() * 0.0002;
+   *   finalColor.set(color(h, saturation(c), brightness(c), alpha(c)));
+   *   finalColor.end();
+   * }
+   *
+   * function draw() {
+   *   background(200);
+   *   shader(myShader);
+   *   noStroke();
+   *   fill(255, 0, 0);
+   *   sphere(40);
+   *
+   *   describe('A sphere slowly changing through the colors of the rainbow.');
    * }
    * ```
    *
@@ -491,7 +523,7 @@ function creatingReading(p5, fn) {
    *
    * In p5.strands shader callbacks, `red()` operates on `vec4` values and
    * returns the red channel as a normalized value in the 0–1 range.
-   * `colorMode()` has no effect inside shader callbacks.
+   * The range doesn't change with `colorMode()`.
    *
    * ```js example
    * let myShader;
@@ -644,7 +676,7 @@ function creatingReading(p5, fn) {
    *
    * In p5.strands shader callbacks, `green()` operates on `vec4` values and
    * returns the green channel as a normalized value in the 0–1 range.
-   * `colorMode()` has no effect inside shader callbacks.
+   * The range doesn't change with `colorMode()`.
    *
    * ```js example
    * let myShader;
@@ -797,7 +829,7 @@ function creatingReading(p5, fn) {
    *
    * In p5.strands shader callbacks, `blue()` operates on `vec4` values and
    * returns the blue channel as a normalized value in the 0–1 range.
-   * `colorMode()` has no effect inside shader callbacks.
+   * The range doesn't change with `colorMode()`.
    *
    * ```js example
    * let myShader;
@@ -918,7 +950,7 @@ function creatingReading(p5, fn) {
    *
    * In p5.strands shader callbacks, `alpha()` operates on `vec4` values and
    * returns the alpha channel as a normalized value in the 0–1 range.
-   * `colorMode()` has no effect inside shader callbacks.
+   * The range doesn't change with `colorMode()`.
    *
    * ```js example
    * let myShader;
@@ -1059,7 +1091,7 @@ function creatingReading(p5, fn) {
    *
    * In p5.strands shader callbacks, `hue()` operates on `vec4` values and
    * returns the hue as a normalized value in the 0–1 range.
-   * `colorMode()` has no effect inside shader callbacks.
+   * The range doesn't change with `colorMode()`.
    *
    * ```js example
    * let myShader;
@@ -1266,7 +1298,8 @@ function creatingReading(p5, fn) {
    *
    * In p5.strands shader callbacks, `saturation()` operates on `vec4` values
    * and returns the saturation as a normalized value in the 0–1 range.
-   * `colorMode()` has no effect inside shader callbacks.
+   * It returns HSB saturation in `HSB` mode and HSL saturation otherwise.
+   * The range doesn't change with `colorMode()`.
    *
    * ```js example
    * let myShader;
@@ -1429,7 +1462,7 @@ function creatingReading(p5, fn) {
    *
    * In p5.strands shader callbacks, `brightness()` operates on `vec4` values
    * and returns the brightness as a normalized value in the 0–1 range.
-   * `colorMode()` has no effect inside shader callbacks.
+   * The range doesn't change with `colorMode()`.
    *
    * ```js example
    * let myShader;
@@ -1591,7 +1624,7 @@ function creatingReading(p5, fn) {
    *
    * In p5.strands shader callbacks, `lightness()` operates on `vec4` values
    * and returns the lightness as a normalized value in the 0–1 range.
-   * `colorMode()` has no effect inside shader callbacks.
+   * The range doesn't change with `colorMode()`.
    *
    * ```js example
    * let myShader;
@@ -1735,7 +1768,8 @@ function creatingReading(p5, fn) {
    *
    * In p5.strands shader callbacks, `lerpColor()` interpolates between
    * `vec4` colors and returns a normalized `vec4` with RGBA components in
-   * the 0–1 range. `colorMode()` has no effect inside shader callbacks.
+   * the 0–1 range. Colors are always mixed in RGB, whatever the
+   * `colorMode()`.
    *
    * ```js example
    * let myShader;

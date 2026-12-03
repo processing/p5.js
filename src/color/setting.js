@@ -729,6 +729,11 @@ function setting(p5, fn) {
    *   is mapped using (50 + 100) / 2 = 75 as its effective maximum. More complex or negative
    *   ranges are currently not handled, so results in those cases may be ambiguous.
    *
+   * In p5.strands shader callbacks, calling `colorMode()` only affects that
+   * shader and doesn't change the sketch's color mode. If it isn't called,
+   * the sketch's color mode is used. When <a href="#/p5/color">color()</a> is
+   * given shader values, it supports the `RGB`, `HSB` and `HSL` color modes.
+   *
    * @method colorMode
    * @param {RGB|HSB|HSL|RGBP3|HWB|LAB|LCH|OKLAB|OKLCH} mode   either RGB, HSB, HSL,
    *          or one of the extended modes described above.
