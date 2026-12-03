@@ -91,9 +91,10 @@ describe('Strands CPU compute fallback', () => {
     'run handwritten JavaScript particle loop for 100 particles',
     () => {
       for (let i = 0; i < loopState.manualParticles.length; i++) {
-        loopState.manualParticles[i].position.add(
-          loopState.manualParticles[i].velocity
-        );
+        const particle = loopState.manualParticles[i];
+        particle.position = particle.position
+          .copy()
+          .add(particle.velocity);
       }
     },
     {
