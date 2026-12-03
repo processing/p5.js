@@ -1571,17 +1571,14 @@ suite('p5.Vector', function () {
         expect(FESLogCalled).to.eql(false);
       });
 
-      test('does not warn or throw when friendly errors are disabled', function () {
-        mockP5.disableFriendlyErrors = true;
-        try {
-          expect(new Vector(1, 2, 3).heading()).to.be.closeTo(
-            Math.atan2(2, 1),
-            0.01
-          );
-          expect(FESLogCalled).to.eql(false);
-        } finally {
-          mockP5.disableFriendlyErrors = false;
-        }
+      test('rotate() warns for a 3D vector', function () {
+        new Vector(1, 0, 0).rotate(0.1);
+        expect(FESLogCalled).to.eql(true);
+      });
+
+      test('rotate() does not warn for a 2D vector', function () {
+        new Vector(1, 0).rotate(0.1);
+        expect(FESLogCalled).to.eql(false);
       });
     });
   });

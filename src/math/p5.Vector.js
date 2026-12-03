@@ -1935,12 +1935,10 @@ class Vector {
    * }
    */
   heading() {
-    if (this.dimensions !== 2 && !Vector.friendlyErrorsDisabled()) {
+    if (this.dimensions !== 2) {
       const FES = getFES();
       const dimensions = this.dimensions;
-      FES.log`heading() is only defined for 2D vectors. This vector has ${dimensions} dimension(s), so only its x and y values are used.`({
-        reference: 'p5.Vector.heading'
-      });
+      FES.log`This operation is only defined for 2D vectors. This vector has ${dimensions} dimension(s), so only its x and y values are used.`();
     }
     const h = Math.atan2(this.y, this.x);
     if (this.isPInst) return this._fromRadians(h);
@@ -2064,6 +2062,10 @@ class Vector {
    * The static version of `rotate()`, as in `p5.Vector.rotate(v, PI)`,
    * returns a new <a href="#/p5.Vector">p5.Vector</a> object and doesn't change
    * the original.
+   *
+   * `rotate()` is only defined for 2D vectors. If it's called on a vector
+   * with any other number of dimensions, a friendly warning is shown and only
+   * the vector's x and y values are rotated.
    *
    * @param  {Number}    angle angle of rotation.
    * @chainable
