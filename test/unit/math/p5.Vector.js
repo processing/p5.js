@@ -9,10 +9,16 @@ suite('p5.Vector', function () {
   var v;
 
   let FESCalled = false;
+  let FESLogCalled = false;
   const mockP5 = {
     _friendlyError: function (msg, func) {
       FESCalled = true;
       console.warn(msg);
+    },
+    FES: {
+      log: () => () => {
+        FESLogCalled = true;
+      }
     }
   };
   const options = { p5: mockP5 };
@@ -1452,7 +1458,7 @@ suite('p5.Vector', function () {
 
   suite('heading', function () {
     beforeEach(function () {
-      v = new Vector(0, 0, 0);
+      v = new Vector(0, 0);
     });
 
     suite('p5.Vector.prototype.heading() [INSTANCE]', function () {
@@ -1463,21 +1469,18 @@ suite('p5.Vector', function () {
       test('heading for vector pointing right is 0', function () {
         v.x = 1;
         v.y = 0;
-        v.z = 0;
         expect(v.heading()).to.be.closeTo(0, 0.01);
       });
 
       test('heading for vector pointing down is PI/2', function () {
         v.x = 0;
         v.y = 1;
-        v.z = 0;
         expect(v.heading()).to.be.closeTo(Math.PI / 2, 0.01);
       });
 
       test('heading for vector pointing left is PI', function () {
         v.x = -1;
         v.y = 0;
-        v.z = 0;
         expect(v.heading()).to.be.closeTo(Math.PI, 0.01);
       });
 
@@ -1489,21 +1492,18 @@ suite('p5.Vector', function () {
         test('heading for vector pointing right is 0', function () {
           v.x = 1;
           v.y = 0;
-          v.z = 0;
           expect(v.heading()).to.equal(0);
         });
 
         test('heading for vector pointing down is 90', function () {
           v.x = 0;
           v.y = 1;
-          v.z = 0;
           expect(v.heading()).to.equal(90);
         });
 
         test('heading for vector pointing left is 180', function () {
           v.x = -1;
           v.y = 0;
-          v.z = 0;
           expect(v.heading()).to.equal(180);
         });
       });
@@ -1517,22 +1517,71 @@ suite('p5.Vector', function () {
       test('heading for vector pointing right is 0', function () {
         v.x = 1;
         v.y = 0;
-        v.z = 0;
         expect(Vector.heading(v)).to.be.closeTo(0, 0.01);
       });
 
       test('heading for vector pointing down is PI/2', function () {
         v.x = 0;
         v.y = 1;
-        v.z = 0;
         expect(Vector.heading(v)).to.be.closeTo(Math.PI / 2, 0.01);
       });
 
       test('heading for vector pointing left is PI', function () {
         v.x = -1;
         v.y = 0;
-        v.z = 0;
         expect(Vector.heading(v)).to.be.closeTo(Math.PI, 0.01);
+      });
+    });
+
+    suite('dimension warning', function () {
+      beforeEach(function () {
+        FESLogCalled = false;
+      });
+
+      test('does not warn for a 2D vector', function () {
+        new Vector(1, 2).heading();
+        expect(FESLogCalled).to.eql(false);
+      });
+
+      test('warns for a 1D vector and uses y = 0', function () {
+        expect(new Vector(5).heading()).to.be.closeTo(0, 0.01);
+        expect(FESLogCalled).to.eql(true);
+      });
+
+      test('warns for a 3D vector and ignores z', function () {
+        expect(new Vector(1, 2, 3).heading()).to.be.closeTo(
+          Math.atan2(2, 1),
+          0.01
+        );
+        expect(FESLogCalled).to.eql(true);
+      });
+
+      test('warns for a 4D vector', function () {
+        new Vector(1, 2, 3, 4).heading();
+        expect(FESLogCalled).to.eql(true);
+      });
+
+      test('static p5.Vector.heading() warns for a 3D vector', function () {
+        Vector.heading(new Vector(1, 2, 3));
+        expect(FESLogCalled).to.eql(true);
+      });
+
+      test('static p5.Vector.heading() does not warn for a 2D vector', function () {
+        Vector.heading(new Vector(1, 2));
+        expect(FESLogCalled).to.eql(false);
+      });
+
+      test('does not warn or throw when friendly errors are disabled', function () {
+        mockP5.disableFriendlyErrors = true;
+        try {
+          expect(new Vector(1, 2, 3).heading()).to.be.closeTo(
+            Math.atan2(2, 1),
+            0.01
+          );
+          expect(FESLogCalled).to.eql(false);
+        } finally {
+          mockP5.disableFriendlyErrors = false;
+        }
       });
     });
   });

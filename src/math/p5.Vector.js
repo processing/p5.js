@@ -31,6 +31,14 @@ const shrinkToDimension = function (arr, dim) {
   }
 };
 
+/**
+ * @private
+ * Returns the Friendly Error System. When this file is registered as a p5
+ * addon, this is replaced with a function that returns p5.FES. Until then
+ * (for example, when Vector is imported on its own), messages are no-ops.
+ */
+let getFES = () => ({ log: () => () => {} });
+
 class Vector {
   /**
    * The values of an N-dimensional vector.
@@ -1927,6 +1935,13 @@ class Vector {
    * }
    */
   heading() {
+    if (this.dimensions !== 2 && !Vector.friendlyErrorsDisabled()) {
+      const FES = getFES();
+      const dimensions = this.dimensions;
+      FES.log`heading() is only defined for 2D vectors. This vector has ${dimensions} dimension(s), so only its x and y values are used.`({
+        reference: 'p5.Vector.heading'
+      });
+    }
     const h = Math.atan2(this.y, this.x);
     if (this.isPInst) return this._fromRadians(h);
     return h;
@@ -3748,6 +3763,8 @@ function vector(p5, fn) {
    * }
    */
   p5.Vector = Vector;
+
+  getFES = () => p5.FES;
 
   Vector.prototype._friendlyError = p5._friendlyError;
   Vector.prototype.friendlyErrorsDisabled = function () {
