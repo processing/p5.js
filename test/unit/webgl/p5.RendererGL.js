@@ -2744,9 +2744,8 @@ void main() {
 
       assert.isUndefined(myp5._renderer._instanceCount);
     });
-  });
 
-    test('instances(storageList).model(geom) uses _instanceList.length as fallback', function () {
+     test('instances(storageList).model(geom) uses _instanceList.length as fallback', function () {
       const geom = new p5.Geometry();
       geom.gid = 'instances_list_fallback_test';
       geom.vertices.push(myp5.createVector(0, 0, 0));
@@ -2785,6 +2784,7 @@ void main() {
       assert.isUndefined(myp5._renderer._instanceCount);
       assert.isUndefined(myp5._renderer._instanceList);
     });
+  });
 
   suite('clip()', function () {
     //let myp5;
@@ -3789,6 +3789,52 @@ void main() {
         myp5.createCanvas(10, 10, myp5.WEBGL);
         const material = myp5.baseMaterialShader();
         expect(() => myp5.compute(material, 4)).to.throw();
+      });
+
+      test('accepts a StorageBuffer as the iteration count', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage(new Float32Array(4));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            d[myp5.index.x] = myp5.index.x + 1;
+          },
+          { myp5, data }
+        );
+        myp5.compute(shader, data);
+        expect(Array.from(await data.read())).to.deep.equal([1, 2, 3, 4]);
+      });
+
+      test('accepts a StorageList as the iteration count', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const list = myp5.createStorageList(8);
+        list.push(1);
+        list.push(2);
+        list.push(3);
+        const out = myp5.createStorage(new Float32Array(3));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const src = myp5.uniformStorage(list);
+            const dst = myp5.uniformStorage(out);
+            dst[myp5.index.x] = src[myp5.index.x] * 2;
+          },
+          { myp5, list, out }
+        );
+        myp5.compute(shader, list);
+        expect(Array.from(await out.read())).to.deep.equal([2, 4, 6]);
+      });
+
+      test('rejects a storage count with y or z', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage(new Float32Array(2));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            d[myp5.index.x] = 1;
+          },
+          { myp5, data }
+        );
+        expect(() => myp5.compute(shader, data, 2)).to.throw();
       });
     });
 

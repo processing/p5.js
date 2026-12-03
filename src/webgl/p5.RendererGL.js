@@ -96,11 +96,9 @@ function cloneCpuStructArray(items) {
   return items.map(cloneCpuStructElement);
 }
 
-/**
- * CPU counterpart of the WebGPU `StorageBuffer`: holds data as plain JS
- * values (typed arrays for number lists, arrays of objects for structs) so
- * compute shaders can run without a GPU.
- */
+// CPU counterpart of the WebGPU `StorageBuffer`: holds data as plain JS
+// values (typed arrays for number lists, arrays of objects for structs) so
+// compute shaders can run without a GPU.
 class CpuStorageBuffer {
   constructor(
     data,
@@ -216,10 +214,8 @@ class CpuStorageBuffer {
   }
 }
 
-/**
- * CPU counterpart of the WebGPU `StorageList`: a variable-length list that
- * compute shaders can `push()` to. Backed by a plain JS array.
- */
+// CPU counterpart of the WebGPU `StorageList`: a variable-length list that
+// compute shaders can `push()` to. Backed by a plain JS array.
 class CpuStorageList {
   constructor(maxCapacity, schema = null, initialItems = []) {
     this._isStorageList = true;
@@ -2382,12 +2378,10 @@ class RendererGL extends Renderer3D {
     });
     return { fields };
   }
-  /**
-   * Creates CPU-backed storage for the compute fallback: a number creates a
-   * zero-filled list of that length, otherwise data is copied in. Struct
-   * data (arrays of objects) keeps plain JS values, so no GPU packing
-   * happens here. Mirrors `RendererWebGPU.createStorage` validation.
-   */
+  // Creates CPU-backed storage for the compute fallback: a number creates a
+  // zero-filled list of that length, otherwise data is copied in. Struct
+  // data (arrays of objects) keeps plain JS values, so no GPU packing
+  // happens here. Mirrors `RendererWebGPU.createStorage` validation.
   createStorage(dataOrCount) {
     // Struct array: an array of plain objects
     if (
@@ -2477,10 +2471,8 @@ class RendererGL extends Renderer3D {
 
     return storageBuffer;
   }
-  /**
-   * Creates a CPU-backed variable-length list for the compute fallback.
-   * Mirrors `RendererWebGPU.createStorageList` without any GPU buffers.
-   */
+  // Creates a CPU-backed variable-length list for the compute fallback.
+  // Mirrors `RendererWebGPU.createStorageList` without any GPU buffers.
   createStorageList(maxCapacity, schemaOrData) {
     let schema = null;
     let initialData = [];
@@ -2507,6 +2499,10 @@ class RendererGL extends Renderer3D {
   compute(shader, x, y = 1, z = 1) {
     if (shader.shaderType !== 'compute') {
       throw new Error('compute() can only be called with a compute shader');
+    }
+
+    if (x?._isStorageList) {
+      x = x.items.length;
     }
 
     if (

@@ -2811,6 +2811,12 @@ function renderer3D(p5, fn) {
    * `index.y` and `index.z` to get the position in each. This is useful for
    * working with 2D grids, like in the Game of Life example below.
    *
+   * Instead of a number, `x` can be a
+   * <a href="#/p5/p5.StorageBuffer">`p5.StorageBuffer`</a> or
+   * <a href="#/p5/p5.StorageList">`p5.StorageList`</a>. The shader then runs
+   * once per item in that storage. Storage counts are one-dimensional, so
+   * leave out `y` and `z`.
+   *
    * ```js example
    * let cells;
    * let nextCells;
@@ -2893,9 +2899,12 @@ function renderer3D(p5, fn) {
    * @webgpu
    * @webgpuOnly
    * @param {p5.Shader} shader The compute shader to run.
-   * @param {Number} x Number of invocations in the X dimension.
-   * @param {Number} [y=1] Number of invocations in the Y dimension.
-   * @param {Number} [z=1] Number of invocations in the Z dimension.
+   * @param {Number|p5.StorageBuffer|p5.StorageList} x Number of invocations in
+   *   the X dimension, or a storage buffer/list to run once per item.
+   * @param {Number} [y=1] Number of invocations in the Y dimension. Only used
+   *   when `x` is a number.
+   * @param {Number} [z=1] Number of invocations in the Z dimension. Only used
+   *   when `x` is a number.
    */
   fn.compute = function (shader, x, y, z) {
     if (!this._renderer.compute) {
@@ -2903,7 +2912,26 @@ function renderer3D(p5, fn) {
         `compute() is only available with the WebGPU renderer. ${webGPUAddonMessage}`
       );
     }
-    this._renderer.compute(shader, x, y, z);
+
+    const isStorage = x?._isStorageBuffer || x?._isStorageList;
+    if (isStorage && (y !== undefined || z !== undefined)) {
+      throw new Error(
+        'compute() only accepts a StorageBuffer or StorageList as a one-dimensional count. Omit y and z.'
+      );
+    }
+
+    let count = x;
+    if (count?._isStorageBuffer) {
+      count = count.length;
+    } else if (!count?._isStorageList) {
+      if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
+        throw new Error(
+          'compute() requires a non-negative integer count, a StorageBuffer, or a StorageList.'
+        );
+      }
+    }
+
+    this._renderer.compute(shader, count, y, z);
   };
 
   /**

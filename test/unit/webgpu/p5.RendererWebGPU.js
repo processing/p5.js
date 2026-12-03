@@ -299,6 +299,80 @@ suite('WebGPU p5.RendererWebGPU', function () {
           `index ${i} was not written exactly once`);
       }
     });
+
+    test('accepts a StorageBuffer as the iteration count', async function () {
+      const buf = myp5.createStorage(new Float32Array(4));
+
+      const shader = myp5.buildComputeShader(
+        () => {
+          const d = myp5.uniformStorage();
+          d[myp5.index.x] = myp5.index.x + 1;
+        },
+        { myp5 }
+      );
+
+      shader.setUniform('d', buf);
+      myp5.compute(shader, buf);
+
+      const result = await buf.read();
+      for (let i = 0; i < 4; i++) {
+        expect(result[i]).to.be.closeTo(i + 1, 0.001);
+      }
+    });
+
+    test('uses a StorageList live length, even when the GPU set it', async function () {
+      const list = myp5.createStorageList(8);
+      const out = myp5.createStorage(new Float32Array(8));
+
+      // This shader pushes three items on the GPU, so the CPU never learns
+      // the list's length.
+      const fill = myp5.buildComputeShader(
+        () => {
+          const dst = myp5.uniformStorage(list);
+          dst.push(myp5.index.x);
+        },
+        { myp5, list }
+      );
+
+      const write = myp5.buildComputeShader(
+        () => {
+          const dst = myp5.uniformStorage(out);
+          dst[myp5.index.x] = myp5.index.x + 1;
+        },
+        { myp5, out }
+      );
+
+      myp5.compute(fill, 3);
+      myp5.compute(write, list);
+
+      const result = await out.read();
+      expect(Array.from(result)).to.deep.equal([1, 2, 3, 0, 0, 0, 0, 0]);
+    });
+
+    test('a list count does not leak into a later number dispatch', async function () {
+      const list = myp5.createStorageList(8);
+      const out = myp5.createStorage(new Float32Array(8));
+
+      const write = myp5.buildComputeShader(
+        () => {
+          const dst = myp5.uniformStorage(out);
+          dst[myp5.index.x] = myp5.index.x + 1;
+        },
+        { myp5, out }
+      );
+
+      list.push(0);
+      list.push(0);
+      list.push(0);
+
+      // Same capacity as the later dispatch, so the uniform buffer cache
+      // would reuse the buffer holding the list's length without the reset.
+      myp5.compute(write, list);
+      myp5.compute(write, 8);
+
+      const result = await out.read();
+      expect(Array.from(result)).to.deep.equal([1, 2, 3, 4, 5, 6, 7, 8]);
+    });
   });
 
   suite('StorageBuffer.set()', function () {
