@@ -611,8 +611,8 @@ class Geometry {
    *   background(200);
    *
    *   // Create p5.Geometry objects.
-   *   let geom1 = buildGeometry(createShape);
-   *   let geom2 = buildGeometry(createShape);
+   *   let geom1 = buildGeometry(createPlane);
+   *   let geom2 = buildGeometry(createPlane);
    *
    *   // Flip geom2's U texture coordinates.
    *   geom2.flipU();
@@ -638,18 +638,12 @@ class Geometry {
    *   );
    * }
    *
-   * function createShape() {
+   * function createPlane() {
    *   plane(40);
    * }
    */
   flipU() {
-    this.uvs = this.uvs.flat().map((val, index) => {
-      if (index % 2 === 0) {
-        return 1 - val;
-      } else {
-        return val;
-      }
-    });
+    this._flipUvs(0);
   }
 
   /**
@@ -699,8 +693,8 @@ class Geometry {
    *   background(200);
    *
    *   // Create p5.Geometry objects.
-   *   let geom1 = buildGeometry(createShape);
-   *   let geom2 = buildGeometry(createShape);
+   *   let geom1 = buildGeometry(createPlane);
+   *   let geom2 = buildGeometry(createPlane);
    *
    *   // Flip geom2's V texture coordinates.
    *   geom2.flipV();
@@ -726,18 +720,22 @@ class Geometry {
    *   );
    * }
    *
-   * function createShape() {
+   * function createPlane() {
    *   plane(40);
    * }
    */
   flipV() {
-    this.uvs = this.uvs.flat().map((val, index) => {
-      if (index % 2 === 0) {
-        return val;
-      } else {
-        return 1 - val;
-      }
-    });
+    this._flipUvs(1);
+  }
+
+  // a multi-material model is drawn from its parts' own uvs
+  _flipUvs(axis) {
+    const flip = uvs =>
+      uvs.flat().map((val, index) => (index % 2 === axis ? 1 - val : val));
+    this.uvs = flip(this.uvs);
+    for (const part of this.parts) {
+      if (part !== this) part.uvs = flip(part.uvs);
+    }
   }
 
   /**
@@ -826,7 +824,7 @@ class Geometry {
    *   createCanvas(100, 100, WEBGL);
    *
    *   // Create a p5.Geometry object using a callback function.
-   *   myGeometry = new p5.Geometry(1, 1, createShape);
+   *   myGeometry = new p5.Geometry(1, 1, createSquare);
    *
    *   describe('A red square drawn on a gray background.');
    * }
@@ -848,7 +846,7 @@ class Geometry {
    *   model(myGeometry);
    * }
    *
-   * function createShape() {
+   * function createSquare() {
    *   // Create p5.Vector objects to position the vertices.
    *   let v0 = createVector(-40, 0, 0);
    *   let v1 = createVector(0, -40, 0);
@@ -913,18 +911,34 @@ class Geometry {
    * A face's orientation is defined by its *normal vector* which points out
    * of the face and is normal (perpendicular) to the surface. Calling
    * `myGeometry.computeNormals()` first calculates each face's normal vector.
-   * Then it calculates the normal vector for each vertex by averaging the
-   * normal vectors of the faces surrounding the vertex. The vertex normals
-   * are stored as <a href="#/p5.Vector">p5.Vector</a> objects in the
+   * It then calculates vertex normals according to the selected shading mode.
+   * The vertex normals are stored as <a href="#/p5.Vector">p5.Vector</a>
+   * objects in the
    * <a href="#/p5.Geometry/vertexNormals">myGeometry.vertexNormals</a> array.
    *
    * The first parameter, `shadingType`, is optional. Passing the constant
-   * `FLAT`, as in `myGeometry.computeNormals(FLAT)`, provides neighboring
-   * faces with their own copies of the vertices they share. Surfaces appear
-   * tiled with flat shading. Passing the constant `SMOOTH`, as in
-   * `myGeometry.computeNormals(SMOOTH)`, makes neighboring faces reuse their
-   * shared vertices. Surfaces appear smoother with smooth shading. By
-   * default, `shadingType` is `FLAT`.
+   * `KEEP_CONNECTIONS`, as in `myGeometry.computeNormals(KEEP_CONNECTIONS)`,
+   * preserves the geometry's existing vertex connections. Each vertex normal
+   * is calculated by averaging the face normals of its connected faces.
+   * This may produce smooth transitions between connected faces rather
+   * than true flat shading.
+   *
+   * Passing the constant `SMOOTH`, as in
+   * `myGeometry.computeNormals(SMOOTH)`, calculates smooth normals by
+   * grouping vertices with approximately matching positions, without
+   * modifying the original vertices or their attributes.
+   *
+   *
+   * Passing the constant `SEGMENTED`, as in
+   * `myGeometry.computeNormals(SEGMENTED)`, produces true flat shading
+   * by assigning each triangle its own face normal. Shared vertices
+   * are duplicated as needed while preserving the original vertex
+   * indices and their connections. Associated vertex attributes,
+   * such as UV coordinates and colors, are preserved.
+   *
+   * The constant `FLAT` is deprecated and behaves identically to
+   * `KEEP_CONNECTIONS`. It is retained for backward compatibility.
+   * By default, `shadingType` is `KEEP_CONNECTIONS`.
    *
    * The second parameter, `options`, is also optional. If an object with a
    * `roundToPrecision` property is passed, as in
@@ -932,7 +946,7 @@ class Geometry {
    * number of decimal places to use for calculations. By default,
    * `roundToPrecision` uses 3 decimal places.
    *
-   * @param {(FLAT|SMOOTH)} [shadingType=FLAT] shading type. either FLAT or SMOOTH. Defaults to `FLAT`.
+   * @param {(KEEP_CONNECTIONS|SMOOTH|SEGMENTED)} [shadingType=KEEP_CONNECTIONS] shading type. Defaults to `KEEP_CONNECTIONS`.
    * @param {Object} [options] shading options.
    * @chainable
    *
@@ -1053,10 +1067,10 @@ class Geometry {
    *   createCanvas(100, 100, WEBGL);
    *
    *   // Create a p5.Geometry object.
-   *   myGeometry = buildGeometry(createShape);
+   *   myGeometry = buildGeometry(createHelix);
    *
-   *   // Compute normals using default (FLAT) shading.
-   *   myGeometry.computeNormals(FLAT);
+   *   // Compute normals while preserving existing vertex connections.
+   *   myGeometry.computeNormals(KEEP_CONNECTIONS);
    *
    *   describe('A white, helical structure drawn on a dark gray background. Its faces appear faceted.');
    * }
@@ -1080,7 +1094,7 @@ class Geometry {
    *   model(myGeometry);
    * }
    *
-   * function createShape() {
+   * function createHelix() {
    *   // Create a helical shape.
    *   beginShape();
    *   for (let i = 0; i < TWO_PI * 3; i += 0.5) {
@@ -1101,7 +1115,7 @@ class Geometry {
    *   createCanvas(100, 100, WEBGL);
    *
    *   // Create a p5.Geometry object.
-   *   myGeometry = buildGeometry(createShape);
+   *   myGeometry = buildGeometry(createHelix);
    *
    *   // Compute normals using smooth shading.
    *   myGeometry.computeNormals(SMOOTH);
@@ -1128,7 +1142,7 @@ class Geometry {
    *   model(myGeometry);
    * }
    *
-   * function createShape() {
+   * function createHelix() {
    *   // Create a helical shape.
    *   beginShape();
    *   for (let i = 0; i < TWO_PI * 3; i += 0.5) {
@@ -1149,7 +1163,7 @@ class Geometry {
    *   createCanvas(100, 100, WEBGL);
    *
    *   // Create a p5.Geometry object.
-   *   myGeometry = buildGeometry(createShape);
+   *   myGeometry = buildGeometry(createHelix);
    *
    *   // Create an options object.
    *   let options = { roundToPrecision: 5 };
@@ -1179,7 +1193,7 @@ class Geometry {
    *   model(myGeometry);
    * }
    *
-   * function createShape() {
+   * function createHelix() {
    *   // Create a helical shape.
    *   beginShape();
    *   for (let i = 0; i < TWO_PI * 3; i += 0.5) {
@@ -1191,7 +1205,8 @@ class Geometry {
    *   endShape();
    * }
    */
-  computeNormals(shadingType = constants.FLAT, { roundToPrecision = 3 } = {}) {
+
+  computeNormals(shadingType = constants.KEEP_CONNECTIONS, { roundToPrecision = 3 } = {}) {
     const vertexNormals = this.vertexNormals;
     const vertices = this.vertices;
     const faces = this.faces;
@@ -1243,6 +1258,112 @@ class Geometry {
       for (iv = 0; iv < vertices.length; ++iv) {
         vertexNormals.push(smoothNormals[originalToUnique[iv]].copy());
       }
+
+    } else if (shadingType === constants.SEGMENTED) {
+      const usedVertices = new Set();
+      const segmentedFaces = [];
+
+      // Preserve original vertex indices so existing edges remain valid.
+      const segmentedVertices = [...vertices];
+      const segmentedNormals = vertices.map(() => new Vector(0, 0, 0));
+
+      const sourceUVs = this.uvs.flat();
+      const segmentedUVs = [...sourceUVs];
+      const segmentedColors = [...this.vertexColors];
+      const segmentedStrokeColors = [...this.vertexStrokeColors];
+      const segmentedTangents = [...this.vertexTangents];
+
+      // Preserve custom GLSL vertex attributes.
+      const segmentedProperties = {};
+
+      for (const propertyName in this.userVertexProperties) {
+        const prop = this.userVertexProperties[propertyName];
+        segmentedProperties[propertyName] = [...prop.getSrcArray()];
+      }
+
+      faces.forEach((face, faceIndex) => {
+        const faceNormal = this._getFaceNormal(faceIndex).normalize();
+        const newFace = [];
+
+        for (const vertexIndex of face) {
+          let newIndex = vertexIndex;
+
+          if (usedVertices.has(vertexIndex)) {
+            // Append a duplicate only when the original vertex is reused.
+            newIndex = segmentedVertices.length;
+
+            segmentedVertices.push(vertices[vertexIndex].copy());
+            segmentedNormals.push(faceNormal.copy());
+
+            if (sourceUVs.length > 0) {
+              segmentedUVs.push(
+                ...sourceUVs.slice(vertexIndex * 2, (vertexIndex + 1) * 2)
+              );
+            }
+
+            if (this.vertexColors.length > 0) {
+              segmentedColors.push(
+                ...this.vertexColors.slice(
+                  vertexIndex * 4,
+                  (vertexIndex + 1) * 4
+                )
+              );
+            }
+
+            if (this.vertexStrokeColors.length > 0) {
+              segmentedStrokeColors.push(
+                ...this.vertexStrokeColors.slice(
+                  vertexIndex * 4,
+                  (vertexIndex + 1) * 4
+                )
+              );
+            }
+
+            if (this.vertexTangents.length > 0) {
+              segmentedTangents.push(
+                ...this.vertexTangents.slice(
+                  vertexIndex * 4,
+                  (vertexIndex + 1) * 4
+                )
+              );
+            }
+
+            for (const propertyName in this.userVertexProperties) {
+              const prop = this.userVertexProperties[propertyName];
+              const size = prop.getDataSize();
+              const source = prop.getSrcArray();
+
+              segmentedProperties[propertyName].push(
+                ...source.slice(
+                  vertexIndex * size,
+                  (vertexIndex + 1) * size
+                )
+              );
+            }
+          } else {
+            usedVertices.add(vertexIndex);
+            segmentedNormals[vertexIndex] = faceNormal.copy();
+          }
+
+          newFace.push(newIndex);
+        }
+
+        segmentedFaces.push(newFace);
+      });
+
+      this.vertices = segmentedVertices;
+      this.vertexNormals = segmentedNormals;
+      this.faces = segmentedFaces;
+      this.uvs = segmentedUVs;
+      this.vertexColors = segmentedColors;
+      this.vertexStrokeColors = segmentedStrokeColors;
+      this.vertexTangents = segmentedTangents;
+
+      for (const propertyName in this.userVertexProperties) {
+        const prop = this.userVertexProperties[propertyName];
+        this[prop.getSrcName()] = segmentedProperties[propertyName];
+      }
+
     } else {
       vertexNormals.length = 0;
 
@@ -1266,6 +1387,7 @@ class Geometry {
 
     return this;
   }
+
 
   /**
    * computes a per-vertex surface tangent from the uvs, needed for normal
@@ -1930,7 +2052,7 @@ function geometry(p5, fn) {
    * 1.
    *
    * The third parameter, `callback`, is also optional. If a function is passed,
-   * as in `new p5.Geometry(24, 16, createShape)`, it will be called once to add
+   * as in `new p5.Geometry(24, 16, createGeometry)`, it will be called once to add
    * vertices to the new 3D shape.
    *
    * @class p5.Geometry
@@ -1979,7 +2101,7 @@ function geometry(p5, fn) {
    *   createCanvas(100, 100, WEBGL);
    *
    *   // Create a p5.Geometry object using a callback function.
-   *   myGeometry = new p5.Geometry(1, 1, createShape);
+   *   myGeometry = new p5.Geometry(1, 1, createTriangle);
    *
    *   describe('A white triangle drawn on a gray background.');
    * }
@@ -1994,7 +2116,7 @@ function geometry(p5, fn) {
    *   model(myGeometry);
    * }
    *
-   * function createShape() {
+   * function createTriangle() {
    *   // Create p5.Vector objects to position the vertices.
    *   let v0 = createVector(-40, 0, 0);
    *   let v1 = createVector(0, -40, 0);
@@ -2020,7 +2142,7 @@ function geometry(p5, fn) {
    *   createCanvas(100, 100, WEBGL);
    *
    *   // Create a p5.Geometry object using a callback function.
-   *   myGeometry = new p5.Geometry(1, 1, createShape);
+   *   myGeometry = new p5.Geometry(1, 1, createTriangle);
    *
    *   describe('A white triangle drawn on a gray background.');
    * }
@@ -2035,7 +2157,7 @@ function geometry(p5, fn) {
    *   model(myGeometry);
    * }
    *
-   * function createShape() {
+   * function createTriangle() {
    *   // Create p5.Vector objects to position the vertices.
    *   let v0 = createVector(-40, 0, 0);
    *   let v1 = createVector(0, -40, 0);
@@ -2070,7 +2192,7 @@ function geometry(p5, fn) {
    *   // Create the p5.Geometry object.
    *   // Set detailX to 48 and detailY to 2.
    *   // >>> try changing them.
-   *   myGeometry = new p5.Geometry(48, 2, createShape);
+   *   myGeometry = new p5.Geometry(48, 2, createMobiusStrip);
    * }
    *
    * function draw() {
@@ -2089,7 +2211,7 @@ function geometry(p5, fn) {
    *   model(myGeometry);
    * }
    *
-   * function createShape() {
+   * function createMobiusStrip() {
    *   // "this" refers to the p5.Geometry object being created.
    *
    *   // Define the Möbius strip with a few parameters.
@@ -2472,8 +2594,8 @@ function geometry(p5, fn) {
    *   background(200);
    *
    *   // Create p5.Geometry objects.
-   *   let geom1 = buildGeometry(createShape);
-   *   let geom2 = buildGeometry(createShape);
+   *   let geom1 = buildGeometry(createPlane);
+   *   let geom2 = buildGeometry(createPlane);
    *
    *   // Left (original).
    *   push();
@@ -2499,7 +2621,7 @@ function geometry(p5, fn) {
    *   );
    * }
    *
-   * function createShape() {
+   * function createPlane() {
    *   plane(40);
    * }
    */
@@ -2516,5 +2638,5 @@ export default geometry;
 export { Geometry };
 
 if (typeof p5 !== 'undefined') {
-  geometry(p5, p5.prototype);
+  p5.registerAddon(geometry);
 }
