@@ -780,9 +780,11 @@ export class Font {
           // TODO: map from keywords (normal, ultra-condensed, etc) to values
           // return renderer.states.fontStretch
           return 100;
-        } else if (renderer.textCanvas().style.fontVariationSettings) {
+        } else if (
+          renderer._textMeasurer().getStyleProperty('fontVariationSettings')
+        ) {
           const match = new RegExp(`\\b${tag}s+(d+)`).exec(
-            renderer.textCanvas().style.fontVariationSettings
+            renderer._textMeasurer().getStyleProperty('fontVariationSettings')
           );
           if (match) {
             return parseInt(match[1]);
@@ -971,12 +973,12 @@ export class Font {
 
   _measureTextDefault(renderer, str) {
     let { textAlign, textBaseline } = renderer.states;
-    let ctx = renderer.textDrawingContext();
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    let metrics = ctx.measureText(str);
-    ctx.textAlign = textAlign;
-    ctx.textBaseline = textBaseline;
+    let measurer = renderer._textMeasurer();
+    measurer.setAlign('left');
+    measurer.setBaseline('alphabetic');
+    let metrics = measurer.measure(str);
+    measurer.setAlign(textAlign);
+    measurer.setBaseline(textBaseline);
     return metrics;
   }
 

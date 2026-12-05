@@ -121,7 +121,9 @@ class Renderer {
     return this._currentShape;
   }
 
-  remove() {}
+  remove() {
+    this._textMeasurerInstance?.dispose();
+  }
 
   pixelDensity(val) {
     let returnValue;
@@ -419,11 +421,18 @@ class Renderer {
   //// TEXT SUPPORT METHODS
   //////////////////////////////
 
+  _textMeasurer() {
+    return (this._textMeasurerInstance ??= this._createTextMeasurer());
+  }
+
+  _createTextMeasurer() {
+    throw new Error('_createTextMeasurer must be implemented by the renderer');
+  }
+
   _middleAlignOffset = function () {
     const { textFont, textSize } = this.states;
     const font = textFont?.font;
-    const ctx = this.textDrawingContext();
-    const metrics = ctx.measureText('X');
+    const metrics = this._textMeasurer().measure('X');
     let sCapHeight = (font?.data || {})['OS/2']?.sCapHeight;
     if (sCapHeight) {
       const unitsPerEm = font.data.head.unitsPerEm;

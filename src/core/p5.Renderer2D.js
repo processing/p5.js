@@ -11,6 +11,7 @@ import { markP5Canvas, setCanvasSize, attachCanvas } from '#platform';
 import { Matrix } from '../math/p5.Matrix';
 import { PrimitiveToPath2DConverter } from '../shape/custom_shapes';
 import { DefaultFill, textCoreConstants } from '../type/textCore';
+import { MainCanvasTextMeasurer } from '../type/canvasTextMeasurer';
 
 class Renderer2D extends Renderer {
   constructor(pInst, w, h, isMainCanvas, elt, attributes = {}) {
@@ -73,6 +74,7 @@ class Renderer2D extends Renderer {
     this.wrappedElt = null;
     this.canvas = null;
     this.elt = null;
+    super.remove();
   }
 
   getFilterGraphicsLayer() {
@@ -884,6 +886,13 @@ class Renderer2D extends Renderer {
 
   textDrawingContext() {
     return this.drawingContext;
+  }
+
+  _createTextMeasurer() {
+    return new MainCanvasTextMeasurer(
+      () => this.textCanvas(),
+      () => this.textDrawingContext()
+    );
   }
 
   _renderText(text, x, y, maxY, minY) {

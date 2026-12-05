@@ -26,6 +26,7 @@ import { makeFilterShader } from '../core/filterShaders';
 import { getStrokeDefs } from '../webgl/enums';
 import { markExperimental } from '../core/experimental';
 import { markP5Canvas, setCanvasSize, attachCanvas } from '#platform';
+import { HiddenCanvasTextMeasurer } from '../type/canvasTextMeasurer';
 
 const { STROKE_CAP_ENUM, STROKE_JOIN_ENUM } = getStrokeDefs(() => '');
 
@@ -398,6 +399,8 @@ export class Renderer3D extends Renderer {
       this.canvas.style.top = prevStyle.top;
       this.canvas.style.left = prevStyle.left;
     }
+
+    this._textMeasurerInstance?.onCanvasChanged();
 
     const renderer = new ctor(
       this._pInst,
@@ -1422,7 +1425,7 @@ export class Renderer3D extends Renderer {
     super.push();
     const saved = !!this.states.textFont?.font;
     if (saved) {
-      this.textDrawingContext().save();
+      this._textMeasurer().save();
     }
     this._textContextSavedStack.push(saved);
   }
@@ -1435,7 +1438,7 @@ export class Renderer3D extends Renderer {
       this._clearClip();
     }
     if (this._textContextSavedStack.pop()) {
-      this.textDrawingContext().restore();
+      this._textMeasurer().restore();
     }
     super.pop(...args);
     this._applyStencilTestIfClipping();
@@ -1845,24 +1848,8 @@ export class Renderer3D extends Renderer {
   _beforeDrawText() {}
   _afterDrawText() {}
 
-  textCanvas() {
-    if (!this._textCanvas) {
-      this._textCanvas = document.createElement('canvas');
-      this._textCanvas.width = 1;
-      this._textCanvas.height = 1;
-      this._textCanvas.style.display = 'none';
-      // Has to be added to the DOM for measureText to work properly!
-      this.canvas.parentElement.insertBefore(this._textCanvas, this.canvas);
-    }
-    return this._textCanvas;
-  }
-
-  textDrawingContext() {
-    if (!this._textDrawingContext) {
-      const textCanvas = this.textCanvas();
-      this._textDrawingContext = textCanvas.getContext('2d');
-    }
-    return this._textDrawingContext;
+  _createTextMeasurer() {
+    return new HiddenCanvasTextMeasurer(() => this.canvas);
   }
 
   _positionLines(x, y, width, height, lines) {
@@ -1901,8 +1888,7 @@ export class Renderer3D extends Renderer {
   }
 
   _verticalAlignFont = function () {
-    const ctx = this.textDrawingContext();
-    const metrics = ctx.measureText('X');
+    const metrics = this._textMeasurer().measure('X');
     return (
       -metrics.alphabeticBaseline ||
       -metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent
@@ -2154,9 +2140,6 @@ export class Renderer3D extends Renderer {
   }
 
   remove() {
-    if (this._textCanvas) {
-      this._textCanvas.parentElement.removeChild(this._textCanvas);
-    }
     this.wrappedElt.remove();
     this.wrappedElt = null;
     this.canvas = null;
