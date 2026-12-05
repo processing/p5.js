@@ -7,6 +7,7 @@ import * as constants from '../core/constants';
 import { UnicodeRange } from '@japont/unicode-range';
 import { unicodeRanges } from './unicodeRanges';
 import { Vector } from '../math/p5.Vector';
+import { createFontFace, FontFaceClass, mountFontFace } from '#platform'
 
 /*
   API:
@@ -56,7 +57,7 @@ const fontFaceVariations = ['weight', 'stretch', 'style'];
 
 export class Font {
   constructor(p, fontFace, name, path, data) {
-    if (!(fontFace instanceof FontFace)) {
+    if (!(fontFace instanceof FontFaceClass)) {
       throw Error('FontFace is required');
     }
     this._pInst = p;
@@ -1043,14 +1044,7 @@ export class Font {
 async function create(pInst, name, path, descriptors, rawFont) {
   let face = createFontFace(name, path, descriptors, rawFont);
 
-  // load if we need to
-  if (face.status !== 'loaded') await face.load();
-
-  // add it to the document
-  document.fonts.add(face);
-
-  // ensure the font is ready to be rendered
-  await document.fonts.ready;
+  await mountFontFace(face);
 
   // return a new p5.Font
   return new Font(pInst, face, name, path, rawFont);
@@ -1061,39 +1055,6 @@ function sanitizeFontName(name) {
     name = "'" + String(name).replace(/'/g, "\\'") + "'";
   }
   return name;
-}
-
-function createFontFace(name, path, descriptors, rawFont) {
-  name = sanitizeFontName(name);
-  let fontArg = rawFont?._compressedData ?? rawFont?._data;
-  if (!fontArg) {
-    if (!validFontTypesRe.test(path)) {
-      throw Error(invalidFontError);
-    }
-    if (!path.startsWith('url(')) {
-      path = 'url(' + path + ')';
-    }
-    fontArg = path;
-  }
-
-  if ((rawFont?.fvar?.length ?? 0) > 0) {
-    descriptors = descriptors || {};
-    for (const [tag, minVal, , maxVal] of rawFont.fvar[0]) {
-      if (tag === 'wght') {
-        descriptors.weight = `${minVal} ${maxVal}`;
-      } else if (tag === 'wdth') {
-        descriptors.stretch = `${minVal}% ${maxVal}%`;
-      }
-      // TODO add other descriptors
-    }
-  }
-
-  // create/return the FontFace object
-  let face = new FontFace(name, fontArg, descriptors);
-  if (face.status === 'error') {
-    throw Error('Failed to create FontFace for "' + name + '"');
-  }
-  return face;
 }
 
 function extractFontName(font, path) {
@@ -1461,6 +1422,9 @@ function font(p5, fn) {
     }
 
     if (isCSS) {
+      if (typeof CSSStyleSheet === 'undefined') {
+        throw new Error('Cannot parse CSS without a real browser');
+      }
       const stylesheet = new CSSStyleSheet();
       await stylesheet.replace(path);
       const possibleFonts = [];

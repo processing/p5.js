@@ -1,0 +1,61 @@
+/*
+Node adapter, used in place of `platform.js` by the p5.node build.
+*/
+
+import { performance } from 'node:perf_hooks'
+
+// There is no document to wait for
+export const waitForDocumentReady = () => Promise.resolve();
+
+export const handleUncaughtErrors = callback => {
+  // Node rethrows unhandled promise rejections as uncaught exceptions, so they
+  // are caught here too
+  process.on('uncaughtExceptionMonitor', error => {
+    if (error instanceof Error) callback(error);
+  });
+};
+
+// TODO: maybe read process.argv[1]?
+export const getUserScript = () => undefined;
+
+// This prop is added in the wgpu code so we can identify it here
+export const isCanvasElement = data => data?.isP5WGPUCanvas === true;
+
+// TODO is this the right API?
+export const markP5Canvas = () => {};
+
+// TODO is this the right API?
+// TODO resize the window and surface once ngpu supports it
+export const setCanvasSize = (elt, w, h, density) => {
+  elt.width = w * density;
+  elt.height = h * density;
+};
+
+// TODO is this the right API?
+// No page to attach to on desktop
+export const attachCanvas = () => {};
+
+export function currentTimeMillis() {
+  return performance.now();
+}
+
+class FontFaceStub {
+  constructor(family) {
+    this.family = family
+  }
+  status = 'loaded';
+  load() {
+    return Promise.resolve();
+  }
+}
+
+export let FontFaceClass = FontFaceStub;
+
+export function createFontFace(name, path, descriptors, rawFont) {
+  // TODO: put stuff in here so that p5.Font.variations() and p5.Font.metadata() work
+  return new FontFaceStub(name)
+}
+
+export function mountFontFace(face) {
+  return Promise.resolve()
+}

@@ -81,6 +81,19 @@ export default defineConfig([
       // })
     ]
   },
+  //// Node build ////
+  {
+    input: 'src/app.js',
+    output: {
+      file: './lib/p5.node.esm.js',
+      format: 'esm',
+      banner
+    },
+    resolve: {
+      conditionNames: ['p5-node', 'import', 'default']
+    },
+    plugins
+  },
   //// Addon module builds (e.g. WebGPU) ////
   ...['webgpu'].map(module => ({
     input: `src/${module}/index.js`,

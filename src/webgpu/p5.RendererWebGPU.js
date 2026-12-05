@@ -37,6 +37,9 @@ const FRAME_STATE = {
   PROMOTED: 2
 };
 
+// NOTE: This should be made conditional on the environment, maybe with #platform import?
+import { Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } from "ngpu";
+
 function rendererWebGPU(p5, fn) {
   const { lineDefs } = getStrokeDefs((n, v, t) => `const ${n}: ${t} = ${v};\n`);
 
@@ -758,10 +761,15 @@ function rendererWebGPU(p5, fn) {
    * @webgpuOnly
    */
   p5.StorageList = StorageList;
+  if (!navigator.gpu) navigator.gpu = gpu;
 
   class RendererWebGPU extends Renderer3D {
     constructor(pInst, w, h, isMainCanvas, elt) {
-      super(pInst, w, h, isMainCanvas, elt);
+      let canvasEl = elt;
+      if (!canvasEl) {
+        canvasEl = new Canvas({ width: w, height: h });
+      }
+      super(pInst, w, h, isMainCanvas, canvasEl);
 
       this.rendererType = constants.WEBGPU;
       this._pInst.rendererType = this.rendererType;
@@ -3162,6 +3170,18 @@ function rendererWebGPU(p5, fn) {
     }
 
     uploadTextureFromSource({ gpuTexture }, source) {
+      // Raw pixels, e.g. an ImageData
+      // TODO check if this fixes #8703
+      if (source.data) {
+        this.uploadTextureFromData(
+          { gpuTexture },
+          source.data,
+          source.width,
+          source.height
+        );
+        return;
+      }
+
       const isVideo = source instanceof HTMLVideoElement;
       // Chrome throws if a video has no decoded frame yet
       if (isVideo && source.readyState < 2) return;
@@ -3198,6 +3218,18 @@ function rendererWebGPU(p5, fn) {
       // Force submission to ensure texture upload completes before usage
       this._hasPendingDraws = true;
       this.flushDraw();
+    }
+
+    // Avoiding p5.Image use here for portability
+    _getEmptyTexture() {
+      if (!this._emptyTexture) {
+        this._emptyTexture = new Texture(this, {
+          width: 1,
+          height: 1,
+          data: new Uint8ClampedArray([255, 255, 255, 255])
+        });
+      }
+      return this._emptyTexture;
     }
 
     setTextureParams(_texture) {}

@@ -35,19 +35,3 @@ export const _globalInit = () => {
     }
   }
 };
-
-// make a promise that resolves when the document is ready
-export const waitForDocumentReady = () => {
-  if (typeof document !== 'undefined') {
-    return new Promise((resolve, reject) => {
-      // if the page is ready, initialize p5 immediately
-      if (document.readyState === 'complete') {
-        resolve();
-        // if the page is still loading, add an event listener
-        // and initialize p5 as soon as it finishes loading
-      } else {
-        window.addEventListener('load', resolve, false);
-      }
-    });
-  }
-};

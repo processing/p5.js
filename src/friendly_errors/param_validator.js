@@ -6,6 +6,7 @@ import * as constants from '../core/constants.js';
 import * as z from 'zod/mini';
 import dataDoc from '../../docs/parameterData.json';
 import { FES } from './fes.js';
+import { isCanvasElement } from '#platform';
 import {
   errorStackParser,
   processStack,
@@ -80,7 +81,6 @@ function validateParams(p5, fn, lifecycles) {
 
   const webAPIObjects = [
     'AudioNode',
-    'HTMLCanvasElement',
     'HTMLElement',
     'KeyboardEvent',
     'MouseEvent',
@@ -100,6 +100,9 @@ function validateParams(p5, fn, lifecycles) {
   }
 
   const webAPISchemas = generateWebAPISchemas(webAPIObjects);
+  webAPISchemas.HTMLCanvasElement = z.custom(isCanvasElement, {
+    message: 'Expected a HTMLCanvasElement'
+  });
   // Add web API schemas to the schema map.
   Object.assign(schemaMap, webAPISchemas);
 
@@ -215,8 +218,8 @@ function validateParams(p5, fn, lifecycles) {
         );
       }
       // JavaScript classes, e.g. Request
-      else if (baseType.match(/^[A-Z]/) && baseType in window) {
-        typeSchema = z.instanceof(window[baseType]);
+      else if (baseType.match(/^[A-Z]/) && baseType in globalThis) {
+        typeSchema = z.instanceof(globalThis[baseType]);
       }
       // Generate a schema for a single parameter that can be of multiple
       // types / constants, i.e. `String|Number|Array`.
@@ -569,7 +572,8 @@ function validateParams(p5, fn, lifecycles) {
     } else {
       const [, stacktrace] = processStack(
         null,
-        errorStackParser.parse(Error()).slice(3)
+        errorStackParser.parse(Error()).slice(3),
+        p5
       );
       const locationStr = getFriendlyStack(stacktrace, true);
       FES.log`${locationStr} ${message}`();

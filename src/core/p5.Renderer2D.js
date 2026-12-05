@@ -7,6 +7,7 @@ import { Element } from '../dom/p5.Element';
 import { MediaElement } from '../dom/p5.MediaElement';
 import { RGBP3 } from '../color/color_constants';
 import FilterRenderer2D from '../image/filterRenderer2D';
+import { markP5Canvas, setCanvasSize, attachCanvas } from '#platform';
 import { Matrix } from '../math/p5.Matrix';
 import { PrimitiveToPath2DConverter } from '../shape/custom_shapes';
 import { DefaultFill, textCoreConstants } from '../type/textCore';
@@ -26,10 +27,10 @@ class Renderer2D extends Renderer {
       this.canvas.style.display = 'none';
     }
 
-    if (!this.elt.id) {
-      this.elt.id = `defaultCanvas${p5.sketchCount++}`;
-    }
-    this.elt.classList.add('p5Canvas');
+    markP5Canvas(
+      this.elt,
+      this.elt.id || `defaultCanvas${p5.sketchCount++}`
+    );
 
     // Extend renderer with methods of p5.Element with getters
     for (const p of Object.getOwnPropertyNames(Element.prototype)) {
@@ -43,24 +44,10 @@ class Renderer2D extends Renderer {
     }
 
     // Set canvas size
-    this.elt.width = w * this._pixelDensity;
-    this.elt.height = h * this._pixelDensity;
-    this.elt.style.width = `${w}px`;
-    this.elt.style.height = `${h}px`;
+    setCanvasSize(this.elt, w, h, this._pixelDensity);
 
     // Attach canvas element to DOM
-    if (this._pInst._userNode) {
-      // user input node case
-      this._pInst._userNode.appendChild(this.elt);
-    } else {
-      //create main element
-      if (document.getElementsByTagName('main').length === 0) {
-        let m = document.createElement('main');
-        document.body.appendChild(m);
-      }
-      //append canvas to main
-      document.getElementsByTagName('main')[0].appendChild(this.elt);
-    }
+    attachCanvas(this.elt, this._pInst._userNode);
 
     // Get and store drawing context
     this.drawingContext = this.canvas.getContext('2d', attributes);
@@ -139,10 +126,7 @@ class Renderer2D extends Renderer {
       }
     }
 
-    this.canvas.width = w * this._pixelDensity;
-    this.canvas.height = h * this._pixelDensity;
-    this.canvas.style.width = `${w}px`;
-    this.canvas.style.height = `${h}px`;
+    setCanvasSize(this.canvas, w, h, this._pixelDensity);
     this.drawingContext.scale(this._pixelDensity, this._pixelDensity);
 
     // reset canvas properties
