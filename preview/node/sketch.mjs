@@ -5,19 +5,63 @@ import webgpu from "../../dist/webgpu/index.js";
 p5.registerAddon(webgpu);
 
 const sketch = function (p) {
-  p.setup = async function () {
-		await p.createCanvas(800, 600, p.WEBGPU);
-	};
+  let galaxy
+  let layer
 
-	p.draw = function() {
-		p.background(200);
-		p.stroke("black");
-		p.fill("white");
-		p.rect(0, 0, 100, 100);
-		p.noStroke();
-		p.fill("green");
-		p.circle(0, 0, 50);
-	};
+  p.setup = async function() {
+    await p.createCanvas(600, 600, p.WEBGPU);
+
+    layer = p.createFramebuffer()
+
+    galaxy = p.buildColorShader(() => {
+      p.worldInputs.begin()
+      let t = p.transform3D()
+      let arms = 5
+      let currentArm = p.instanceIndex % arms
+      t = p.rotateZ(
+        t,
+        p.map(currentArm, 0, arms, 0, p.TWO_PI) +
+          p.instanceIndex * 0.0001 +
+          p.millis() * -0.001
+      )
+      t = p.translate(t, p.instanceIndex * 0.3, 0, 0)
+      let randomScale = p.map(p.instanceIndex, 0, 10000, 100, 0)
+      t = p.translate(
+        t,
+        p.map(p.noise(p.instanceIndex, 0), 0, 1, -1, 1) * randomScale,
+        p.map(p.noise(p.instanceIndex, 100), 0, 1, -1, 1) * randomScale,
+        p.map(p.noise(p.instanceIndex, 200), 0, 1, -1, 1) * randomScale,
+      )
+      p.worldInputs.position = p.transformPoint(t, p.worldInputs.position)
+      p.worldInputs.end()
+    }, { p })
+  }
+
+  p.draw = function() {
+    p.background(0)
+
+    layer.begin()
+    p.clear()
+    p.noStroke()
+    p.fill(140, 140, 255)
+    // p.orbitControl()
+    p.camera(0, 1000, 1000, 0, 0, 0)
+
+    p.shader(galaxy)
+
+    // translate(-200, 0)
+    // rotateY(millis() * 0.001)
+    p.instances(10000).sphere(5, 3, 3)
+    layer.end()
+
+    p.push()
+    p.imageMode(p.CENTER)
+    p.image(layer, 0, 0)
+    p.filter(p.BLUR, 5)
+    p.blendMode(p.ADD)
+    p.image(layer, 0, 0)
+    p.pop()
+  }
 };
 
 new p5(sketch);
