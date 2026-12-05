@@ -5,8 +5,8 @@ import webgpu from "../../dist/webgpu/index.js";
 p5.registerAddon(webgpu);
 
 const sketch = function (p) {
-  p.setup = function () {
-		p.createCanvas(800, 600, p.WEBGPU);
+  p.setup = async function () {
+		await p.createCanvas(800, 600, p.WEBGPU);
 	};
 
 	p.draw = function() {
