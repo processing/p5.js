@@ -73,3 +73,7 @@ export const attachCanvas = (elt, userNode) => {
     document.getElementsByTagName('main')[0].appendChild(elt);
   }
 };
+
+export function currentTimeMillis() {
+  return window.performance.now();
+}

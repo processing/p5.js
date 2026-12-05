@@ -4,6 +4,8 @@
  * @for p5
  */
 
+import { currentTimeMillis } from '#platform'
+
 function timeDate(p5, fn) {
   /**
    * Returns the current day as a number from 1–31.
@@ -239,7 +241,7 @@ function timeDate(p5, fn) {
       // Sketch has not started
       return 0;
     } else {
-      return window.performance.now() - this._millisStart;
+      return currentTimeMillis() - this._millisStart;
     }
   };
 

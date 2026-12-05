@@ -2,6 +2,8 @@
 Node adapter, used in place of `platform.js` by the p5.node build.
 */
 
+import { performance } from 'node:perf_hooks'
+
 // There is no document to wait for
 export const waitForDocumentReady = () => Promise.resolve();
 
@@ -32,3 +34,7 @@ export const setCanvasSize = (elt, w, h, density) => {
 // TODO is this the right API?
 // No page to attach to on desktop
 export const attachCanvas = () => {};
+
+export function currentTimeMillis() {
+  return performance.now();
+}
