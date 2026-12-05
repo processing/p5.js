@@ -1461,6 +1461,9 @@ function font(p5, fn) {
     }
 
     if (isCSS) {
+      if (typeof CSSStyleSheet === 'undefined') {
+        throw new Error('Cannot parse CSS without a real browser');
+      }
       const stylesheet = new CSSStyleSheet();
       await stylesheet.replace(path);
       const possibleFonts = [];
