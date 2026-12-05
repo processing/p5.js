@@ -7,9 +7,20 @@ p5.registerAddon(webgpu);
 const sketch = function (p) {
   let galaxy
   let layer
+  let font
+  let txt
 
   p.setup = async function() {
     await p.createCanvas(600, 600, p.WEBGPU);
+    font = await p.loadFont('https://fonts.gstatic.com/s/inter/v20/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuFuYMZhrib2Bg-4.ttf')
+
+    txt = p.createFramebuffer({ width: 100, height: 20, density: 1 })
+    txt.draw(() => {
+      p.textFont(font)
+      p.textSize(20)
+      p.textAlign(CENTER, CENTER)
+      p.text('p5 2.4', 0, 0)
+    })
 
     layer = p.createFramebuffer()
 

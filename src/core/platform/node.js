@@ -38,3 +38,24 @@ export const attachCanvas = () => {};
 export function currentTimeMillis() {
   return performance.now();
 }
+
+class FontFaceStub {
+  constructor(family) {
+    this.family = family
+  }
+  status = 'loaded';
+  load() {
+    return Promise.resolve();
+  }
+}
+
+export let FontFaceClass = FontFaceStub;
+
+export function createFontFace(name, path, descriptors, rawFont) {
+  // TODO: put stuff in here so that p5.Font.variations() and p5.Font.metadata() work
+  return new FontFaceStub(name)
+}
+
+export function mountFontFace(face) {
+  return Promise.resolve()
+}
