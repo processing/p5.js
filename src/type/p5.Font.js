@@ -44,15 +44,13 @@ import { createFontFace, FontFaceClass, mountFontFace } from '#platform'
 import Typr from './lib/Typr.js';
 
 import { createFromCommands } from '@davepagurek/bezier-path';
+import { validFontTypes, invalidFontError } from './fontTypes';
 
 const pathArgCounts = { M: 2, L: 2, C: 6, Q: 4 };
-const validFontTypes = ['ttf', 'otf', 'woff']; //, 'woff2'];
-const validFontTypesRe = new RegExp(`\\.(${validFontTypes.join('|')})`, 'i');
 const extractFontNameRe = new RegExp(
   `([^/]+)(\\.(?:${validFontTypes.join('|')}))`,
   'i'
 );
-const invalidFontError = 'Sorry, only TTF, OTF and WOFF files are supported.'; // and WOFF2
 const fontFaceVariations = ['weight', 'stretch', 'style'];
 
 export class Font {
@@ -783,11 +781,11 @@ export class Font {
         } else if (
           renderer._textMeasurer().getStyleProperty('fontVariationSettings')
         ) {
-          const match = new RegExp(`\\b${tag}s+(d+)`).exec(
+          const match = new RegExp(`\\b${tag}["']?\\s+(\\d+(?:\\.\\d+)?)`).exec(
             renderer._textMeasurer().getStyleProperty('fontVariationSettings')
           );
           if (match) {
-            return parseInt(match[1]);
+            return parseFloat(match[1]);
           } else {
             return defaultVal;
           }
@@ -1050,13 +1048,6 @@ async function create(pInst, name, path, descriptors, rawFont) {
 
   // return a new p5.Font
   return new Font(pInst, face, name, path, rawFont);
-}
-
-function sanitizeFontName(name) {
-  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name)) {
-    name = "'" + String(name).replace(/'/g, "\\'") + "'";
-  }
-  return name;
 }
 
 function extractFontName(font, path) {
@@ -1593,7 +1584,6 @@ export const arrayCommandsToObjects = commands =>
     }
   });
 
-export { sanitizeFontName as _sanitizeFontName };
 export default font;
 
 if (typeof p5 !== 'undefined') {

@@ -1848,7 +1848,7 @@ export class Renderer3D extends Renderer {
   _beforeDrawText() {}
   _afterDrawText() {}
 
-  _createTextMeasurer() {
+  _createCanvasTextMeasurer() {
     return new HiddenCanvasTextMeasurer(() => this.canvas);
   }
 

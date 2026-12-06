@@ -39,6 +39,9 @@ export function currentTimeMillis() {
   return performance.now();
 }
 
+// There are no canvases to measure text with, so use the font data
+export const defaultTextMeasurer = 'fontData';
+
 class FontFaceStub {
   constructor(family) {
     this.family = family

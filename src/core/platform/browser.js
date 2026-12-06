@@ -4,6 +4,11 @@ through this module, so that non-browser builds can swap in
 alternate implementations instead.
 */
 
+import { validFontTypesRe, invalidFontError } from "../../type/fontTypes";
+
+// How text is measured by default: with a canvas, or with font data
+export const defaultTextMeasurer = 'canvas';
+
 // make a promise that resolves when the document is ready
 export const waitForDocumentReady = () => {
   if (typeof document !== "undefined") {
@@ -79,6 +84,13 @@ export function currentTimeMillis() {
 }
 
 export const FontFaceClass = FontFace;
+
+export function sanitizeFontName(name) {
+  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name)) {
+    name = "'" + String(name).replace(/'/g, "\\'") + "'";
+  }
+  return name;
+}
 
 export function createFontFace(name, path, descriptors, rawFont) {
   name = sanitizeFontName(name);

@@ -2232,7 +2232,8 @@ function textCore(p5, fn) {
       style: fontStyle,
       weight: fontWeight,
       variant: fontVariant,
-      lineHeight
+      lineHeight,
+      font: textFont.font
     });
   };
 

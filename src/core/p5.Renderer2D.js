@@ -888,7 +888,15 @@ class Renderer2D extends Renderer {
     return this.drawingContext;
   }
 
-  _createTextMeasurer() {
+  _createTextMeasurer(name) {
+    // Text is drawn with the canvas here, so it has to be measured with it too
+    if (name !== 'canvas') {
+      throw new Error(`2D mode can only measure text with the 'canvas' measurer`);
+    }
+    return super._createTextMeasurer(name);
+  }
+
+  _createCanvasTextMeasurer() {
     return new MainCanvasTextMeasurer(
       () => this.textCanvas(),
       () => this.textDrawingContext()
