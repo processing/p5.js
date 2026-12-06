@@ -42,6 +42,14 @@ export function currentTimeMillis() {
 // There are no canvases to measure text with, so use the font data
 export const defaultTextMeasurer = 'fontData';
 
+// There is no ImageData in node, but anything with a width, height and data
+// is accepted in its place
+export const createImageData = (width, height) => ({
+  width,
+  height,
+  data: new Uint8ClampedArray(width * height * 4)
+});
+
 class FontFaceStub {
   constructor(family) {
     this.family = family

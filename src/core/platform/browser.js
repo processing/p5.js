@@ -9,6 +9,8 @@ import { validFontTypesRe, invalidFontError } from "../../type/fontTypes";
 // How text is measured by default: with a canvas, or with font data
 export const defaultTextMeasurer = 'canvas';
 
+export const createImageData = (width, height) => new ImageData(width, height);
+
 // make a promise that resolves when the document is ready
 export const waitForDocumentReady = () => {
   if (typeof document !== "undefined") {
