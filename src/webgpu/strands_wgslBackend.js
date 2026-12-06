@@ -3,7 +3,7 @@ import randomWGSL from './shaders/functions/randomWGSL';
 import randomVertWGSL from './shaders/functions/randomVertWGSL';
 import randomComputeWGSL from './shaders/functions/randomComputeWGSL';
 import inverseWGSL from './shaders/functions/inverseWGSL';
-import { NodeType, OpCodeToSymbol, BlockType, OpCode, NodeTypeToName, isStructType, BaseType, StatementType, DataType, INSTANCE_ID_VARYING_NAME, HOOK_PARAM_PREFIX } from "../strands/ir_types";
+import { NodeType, OpCodeToSymbol, BlockType, OpCode, NodeTypeToName, isStructType, BaseType, StatementType, DataType, INSTANCE_ID_VARYING_NAME, HOOK_PARAM_PREFIX, formatFloatLiteral } from "../strands/ir_types";
 import { getNodeDataFromID, extractNodeTypeInfo } from "../strands/ir_dag";
 import * as FES from '../strands/strands_FES';
 import * as build from '../strands/ir_builders';
@@ -12,6 +12,8 @@ function shouldCreateTemp(dag, nodeID) {
   const nodeType = dag.nodeTypes[nodeID];
   if (nodeType !== NodeType.OPERATION) return false;
   if (dag.baseTypes[nodeID] === BaseType.SAMPLER2D) return false;
+  // A snapshot must be read where it is recorded, even if used only once.
+  if (dag.opCodes[nodeID] === OpCode.Unary.SNAPSHOT) return true;
   const uses = dag.usedBy[nodeID] || [];
   return uses.length > 1;
 }
@@ -583,7 +585,7 @@ export const wgslBackend = {
     switch (node.nodeType) {
       case NodeType.LITERAL:
         if (node.baseType === BaseType.FLOAT) {
-          return node.value.toFixed(4);
+          return formatFloatLiteral(node.value);
         } else {
           return node.value;
         }
@@ -737,6 +739,13 @@ export const wgslBackend = {
           const lName = this.generateExpression(generationContext, dag, lID);
           const rName = this.generateExpression(generationContext, dag, rID);
           return `${lName}.${rName}`;
+        }
+        if (node.opCode === OpCode.Unary.SNAPSHOT) {
+          return this.generateExpression(
+            generationContext,
+            dag,
+            node.dependsOn[0]
+          );
         }
         if (node.opCode === OpCode.Unary.SWIZZLE) {
           const parentID = node.dependsOn[0];
