@@ -34,6 +34,14 @@ function pointer(p5, fn, lifecycles) {
         },
         { signal: this._removeSignal }
       );
+    } else if (setImmediate) {
+      // TEMP TODO: May need a slightly more cross platform solution
+      setImmediate(() => {
+        if (!this._renderer.elt.addEventListener) return;
+        for (const event of events) {
+          this._renderer.elt.addEventListener(event, this[`_on${event}`].bind(this));
+        }
+      });
     }
   };
 
