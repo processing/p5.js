@@ -32,7 +32,7 @@
     "escodegen": "^2.1.0",
     "gifenc": "^1.0.3",
     "libtess": "^1.2.2",
-    "ngpu": "https://pkg.pr.new/limzykenneth/ngpu/@limzykenneth/ngpu@471ac56",
+    "ngpu": "https://pkg.pr.new/limzykenneth/ngpu/@limzykenneth/ngpu@20c2f47",
     "omggif": "^1.0.10",
     "pako": "^2.1.0",
     "tl-util": "npm:@limzykenneth/tl-util@0.0.1",
