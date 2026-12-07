@@ -30,6 +30,7 @@ import {
 import { baseComputeShader } from './shaders/compute';
 
 import { warnExperimental } from '../core/experimental';
+import { mainCanvasAlphaMode } from '#platform';
 
 const FRAME_STATE = {
   PENDING: 0,
@@ -900,7 +901,7 @@ function rendererWebGPU(p5, fn) {
         device: this.device,
         format: this.presentationFormat,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
-        alphaMode: 'premultiplied'
+        alphaMode: mainCanvasAlphaMode
       });
 
       // TODO disablable stencil

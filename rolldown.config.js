@@ -94,6 +94,19 @@ export default defineConfig([
     },
     plugins
   },
+  //// Node build of the WebGPU addon ////
+  {
+    input: 'src/webgpu/index.js',
+    output: {
+      file: './lib/p5.webgpu.node.esm.js',
+      format: 'esm'
+    },
+    resolve: {
+      conditionNames: ['p5-node', 'import', 'default']
+    },
+    external: ['../core/main', 'ngpu'],
+    plugins
+  },
   //// Addon module builds (e.g. WebGPU) ////
   ...['webgpu'].map(module => ({
     input: `src/${module}/index.js`,

@@ -9,6 +9,9 @@ import { validFontTypesRe, invalidFontError } from "../../type/fontTypes";
 // How text is measured by default: with a canvas, or with font data
 export const defaultTextMeasurer = 'canvas';
 
+// How the main WebGPU canvas is composited with the page
+export const mainCanvasAlphaMode = 'premultiplied';
+
 export const createImageData = (width, height) => new ImageData(width, height);
 
 // make a promise that resolves when the document is ready

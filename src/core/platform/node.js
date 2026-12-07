@@ -42,6 +42,9 @@ export function currentTimeMillis() {
 // There are no canvases to measure text with, so use the font data
 export const defaultTextMeasurer = 'fontData';
 
+// Transparent main canvases aren't supported on node
+export const mainCanvasAlphaMode = 'opaque';
+
 // There is no ImageData in node, but anything with a width, height and data
 // is accepted in its place
 export const createImageData = (width, height) => ({
