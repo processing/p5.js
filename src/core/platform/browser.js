@@ -60,6 +60,10 @@ export const markP5Canvas = (elt, id) => {
   elt.classList.add("p5Canvas");
 };
 
+export const disableTouchActions = (elt) => {
+  elt.style["touch-action"] = "none";
+};
+
 // TODO is this the right API?
 export const setCanvasSize = (elt, w, h, density) => {
   elt.width = w * density;

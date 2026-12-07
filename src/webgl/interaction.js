@@ -6,6 +6,7 @@
 
 import * as constants from '../core/constants';
 import { Vector } from '../math/p5.Vector';
+import { disableTouchActions } from '#platform';
 
 function interaction(p5, fn) {
   /**
@@ -195,9 +196,9 @@ function interaction(p5, fn) {
 
     // disable default touch behavior on the canvas element and add
     // 'touchActionsDisabled' flag to p5 instance
-    const { disableTouchActions = true } = options;
-    if (this.touchActionsDisabled !== true && disableTouchActions) {
-      this.canvas.style['touch-action'] = 'none';
+    const { disableTouchActions: shouldDisableTouchActions = true } = options;
+    if (this.touchActionsDisabled !== true && shouldDisableTouchActions) {
+      disableTouchActions(this.canvas);
       this.touchActionsDisabled = true;
     }
 

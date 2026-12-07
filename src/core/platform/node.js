@@ -24,6 +24,8 @@ export const isCanvasElement = data => data?.isP5WGPUCanvas === true;
 // TODO is this the right API?
 export const markP5Canvas = () => {};
 
+export const disableTouchActions = () => {};
+
 // TODO is this the right API?
 // TODO resize the window and surface once ngpu supports it
 export const setCanvasSize = (elt, w, h, density) => {
