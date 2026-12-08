@@ -1,15 +1,17 @@
 import {
   swizzleTrap,
+  swizzleWriteLanes,
+  swizzleWriteNode,
   primitiveConstructorNode,
   variableNode,
   arrayAccessNode,
   arrayAssignmentNode,
   createStructArrayElementProxy
 } from './ir_builders';
-import { BaseType, NodeType, OpCode } from './ir_types';
+import { BaseType, NodeType } from './ir_types';
 import { getNodeDataFromID, createNodeData, getOrCreateNode } from './ir_dag';
 import { recordInBasicBlock } from './ir_cfg';
-import { dimensionMismatchError } from './strands_FES';
+import { dimensionMismatchError, userError } from './strands_FES';
 export class StrandsNode {
   constructor(id, dimension, strandsContext) {
     this.id = id;
@@ -46,7 +48,7 @@ export class StrandsNode {
     };
   }
   bridge(value) {
-    const { dag, cfg } = this.strandsContext;
+    const { dag } = this.strandsContext;
     const orig = getNodeDataFromID(dag, this.id);
     const baseType = orig?.baseType ?? BaseType.FLOAT;
 
@@ -76,24 +78,7 @@ export class StrandsNode {
           this._originalIdentifier
         );
       }
-      // Create a variable node for the target (the varying variable)
-      const { id: targetVarID } = variableNode(
-        this.strandsContext,
-        {
-          baseType: this._originalBaseType,
-          dimension: this._originalDimension
-        },
-        this._originalIdentifier
-      );
-
-      // Create assignment node for GLSL generation
-      const assignmentNode = createNodeData({
-        nodeType: NodeType.ASSIGNMENT,
-        dependsOn: [targetVarID, newValueID],
-        phiBlocks: []
-      });
-      const assignmentID = getOrCreateNode(dag, assignmentNode);
-      recordInBasicBlock(cfg, cfg.currentBlock, assignmentID);
+      this._storeVarying(newValueID);
 
       // Simply update this node to be a variable node with the identifier
       // This ensures it always generates the variable name in expressions
@@ -113,97 +98,73 @@ export class StrandsNode {
     return this;
   }
   bridgeSwizzle(swizzlePattern, value) {
-    const { dag, cfg } = this.strandsContext;
-    const orig = getNodeDataFromID(dag, this.id);
-    const baseType = orig?.baseType ?? BaseType.FLOAT;
-
-    let newValueID;
-    if (value?.isStrandsNode) {
-      newValueID = value.id;
-    } else {
-      const newVal = primitiveConstructorNode(
-        this.strandsContext,
-        { baseType, dimension: this.dimension },
-        value
-      );
-      newValueID = newVal.id;
-    }
-
-    // For varying variables, create swizzle assignment
-    if (this._originalIdentifier) {
-      const valueDim = value?.isStrandsNode
-        ? value.dimension
-        : Array.isArray(value)
-          ? value.length
-          : 1;
-      if (valueDim !== swizzlePattern.length && valueDim !== 1) {
-        dimensionMismatchError(
-          swizzlePattern.length,
-          valueDim,
-          `${this._originalIdentifier}.${swizzlePattern}`
+    if (!this._originalIdentifier) {
+      const { dag } = this.strandsContext;
+      const orig = getNodeDataFromID(dag, this.id);
+      const baseType = orig?.baseType ?? BaseType.FLOAT;
+      const newVal = value?.isStrandsNode
+        ? value
+        : primitiveConstructorNode(
+          this.strandsContext,
+          { baseType, dimension: this.dimension },
+          value
         );
-      }
-      // Create a variable node for the target with swizzle
-      const { id: targetVarID } = variableNode(
-        this.strandsContext,
-        {
-          baseType: this._originalBaseType,
-          dimension: this._originalDimension
-        },
-        this._originalIdentifier
-      );
 
-      // Create a swizzle node for the target (myVarying.xyz)
-      const swizzleNode = createNodeData({
-        nodeType: NodeType.OPERATION,
-        opCode: OpCode.Unary.SWIZZLE,
-        baseType: this._originalBaseType,
-        dimension: swizzlePattern.length, // xyz = 3, xy = 2, etc.
-        swizzle: swizzlePattern,
-        dependsOn: [targetVarID]
-      });
-      const swizzleID = getOrCreateNode(dag, swizzleNode);
-
-      // Create assignment node: myVarying.xyz = value
-      const assignmentNode = createNodeData({
-        nodeType: NodeType.ASSIGNMENT,
-        dependsOn: [swizzleID, newValueID],
-        phiBlocks: []
-      });
-      const assignmentID = getOrCreateNode(dag, assignmentNode);
-      recordInBasicBlock(cfg, cfg.currentBlock, assignmentID);
-
-      // Simply update this node to be a variable node with the identifier
-      // This ensures it always generates the variable name in expressions
-      const variableNodeData = createNodeData({
-        nodeType: NodeType.VARIABLE,
-        baseType: this._originalBaseType,
-        dimension: this._originalDimension,
-        identifier: this._originalIdentifier
-      });
-      const variableID = getOrCreateNode(dag, variableNodeData);
-
-      this.id = variableID; // Point to the variable node, not the assignment node
-    } else {
-      this.id = newValueID; // For non-varying variables, just update to new value
+      // For non-varying variables, just update to the new value.
+      this.id = newVal.id;
+      return this;
     }
 
-    return this;
+    const name = `${this._originalIdentifier}.${swizzlePattern}`;
+    const lanes = swizzleWriteLanes(swizzlePattern, this._originalDimension);
+    if (!lanes) {
+      userError(
+        'type error',
+        `Can't assign to \`${name}\`. A swizzle assignment has to use ` +
+          'components from just one of xyzw, rgba or stpq, use each ' +
+          'component at most once, and only use components that this ' +
+          `${this._originalDimension}-component value has.`
+      );
+    }
+
+    const ctx = this.strandsContext;
+    const base = this.getValue();
+    const { id: newID } = swizzleWriteNode(ctx, base, lanes, value, name);
+    this._storeVarying(newID);
+
+    return value;
   }
   getValue() {
     if (this._originalIdentifier) {
-      const { id, dimension } = variableNode(
-        this.strandsContext,
-        {
-          baseType: this._originalBaseType,
-          dimension: this._originalDimension
-        },
-        this._originalIdentifier
-      );
+      const { id, dimension } = this._varyingReference();
       return createStrandsNode(id, dimension, this.strandsContext);
     }
 
     return this;
+  }
+
+  _varyingReference() {
+    return variableNode(
+      this.strandsContext,
+      {
+        baseType: this._originalBaseType,
+        dimension: this._originalDimension
+      },
+      this._originalIdentifier
+    );
+  }
+  _storeVarying(valueID) {
+    const { dag, cfg } = this.strandsContext;
+    const { id: targetVarID } = this._varyingReference();
+    const assignmentID = getOrCreateNode(
+      dag,
+      createNodeData({
+        nodeType: NodeType.ASSIGNMENT,
+        dependsOn: [targetVarID, valueID],
+        phiBlocks: []
+      })
+    );
+    recordInBasicBlock(cfg, cfg.currentBlock, assignmentID);
   }
 
   get(index) {

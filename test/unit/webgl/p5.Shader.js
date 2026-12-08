@@ -5250,6 +5250,140 @@ suite('p5.Shader', function () {
       });
     });
 
+    suite('reading and writing shared variables (#9412)', () => {
+      const renderRGB = callback => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        const testShader = myp5.baseMaterialShader().modify(callback, { myp5 });
+        myp5.noStroke();
+        myp5.shader(testShader);
+        myp5.plane(myp5.width, myp5.height);
+        return myp5.get(25, 25).slice(0, 3);
+      };
+      const assertRGB = (actual, expected, message) => {
+        assert.approximately(actual[0], expected[0], 5, message);
+        assert.approximately(actual[1], expected[1], 5, message);
+        assert.approximately(actual[2], expected[2], 5, message);
+      };
+
+      suite('swizzle assignment', () => {
+        test('writes a number, node or array to the named components', () => {
+          const forms = [
+            [
+              '.xy = number',
+              () => {
+                let v = myp5.sharedVec3();
+                myp5.getPixelInputs(inputs => {
+                  v = [0.25, 0.5, 0.75];
+                  v.xy = 0.9;
+                  inputs.color = [v, 1];
+                  return inputs;
+                });
+              },
+              [230, 230, 191]
+            ],
+            [
+              '.xy = node',
+              () => {
+                let v = myp5.sharedVec3();
+                const one = myp5.uniformFloat(() => 1);
+                myp5.getPixelInputs(inputs => {
+                  v = [0.25, 0.5, 0.75];
+                  v.xy = one * 0.9;
+                  inputs.color = [v, 1];
+                  return inputs;
+                });
+              },
+              [230, 230, 191]
+            ],
+            [
+              '.bgr = array',
+              () => {
+                let v = myp5.sharedVec3();
+                myp5.getPixelInputs(inputs => {
+                  v = [0.25, 0.5, 0.75];
+                  v.bgr = [0.1, 0.2, 0.3];
+                  inputs.color = [v, 1];
+                  return inputs;
+                });
+              },
+              [77, 51, 26]
+            ],
+            [
+              '.st = array',
+              () => {
+                let v = myp5.sharedVec3();
+                myp5.getPixelInputs(inputs => {
+                  v = [0.25, 0.5, 0.75];
+                  v.st = [0.9, 0.1];
+                  inputs.color = [v, 1];
+                  return inputs;
+                });
+              },
+              [230, 26, 191]
+            ]
+          ];
+          for (const [name, callback, expected] of forms) {
+            assertRGB(renderRGB(callback), expected, name);
+          }
+        });
+
+        test('evaluates to the assigned value', () => {
+          const rgb = renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              const y = (v.x = 0.9);
+              inputs.color = [y, v.x, v.z, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [230, 230, 191]);
+        });
+
+        test('rejects invalid swizzles', () => {
+          const invalid = [
+            [
+              'v.xx',
+              () => {
+                let v = myp5.sharedVec3();
+                myp5.getPixelInputs(inputs => {
+                  v.xx = 0.5;
+                  return inputs;
+                });
+              }
+            ],
+            [
+              'v.w',
+              () => {
+                let v = myp5.sharedVec3();
+                myp5.getPixelInputs(inputs => {
+                  v.w = 0.5;
+                  return inputs;
+                });
+              }
+            ],
+            [
+              'v.xg',
+              () => {
+                let v = myp5.sharedVec3();
+                myp5.getPixelInputs(inputs => {
+                  v.xg = [0.5, 0.5];
+                  return inputs;
+                });
+              }
+            ]
+          ];
+          for (const [name, callback] of invalid) {
+            myp5.createCanvas(50, 50, myp5.WEBGL);
+            assert.throws(
+              () => myp5.baseMaterialShader().modify(callback, { myp5 }),
+              `Can't assign to \`${name}\``
+            );
+          }
+        });
+      });
+    });
+
     suite('filter shader hooks', () => {
       test('handle getColor hook with non-struct return type', () => {
         myp5.createCanvas(50, 50, myp5.WEBGL);

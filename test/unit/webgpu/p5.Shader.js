@@ -2250,6 +2250,72 @@ suite('WebGPU p5.Shader', function () {
       });
     });
 
+    suite('reading and writing shared variables (#9412)', () => {
+      const renderRGB = async callback => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        assert.instanceOf(myp5._renderer, p5.RendererWebGPU);
+        const testShader = myp5.baseMaterialShader().modify(callback, { myp5 });
+        myp5.noStroke();
+        myp5.shader(testShader);
+        myp5.plane(myp5.width, myp5.height);
+        return [...(await myp5.get(25, 25))].slice(0, 3);
+      };
+      const assertRGB = (actual, expected, message) => {
+        assert.approximately(actual[0], expected[0], 5, message);
+        assert.approximately(actual[1], expected[1], 5, message);
+        assert.approximately(actual[2], expected[2], 5, message);
+      };
+
+      suite('swizzle assignment', () => {
+        test('writes stpq components', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              v.st = [0.9, 0.1];
+              inputs.color = [v, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [230, 26, 191]);
+        });
+
+        test('writes a component of an int vector', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedIVec3();
+            myp5.getPixelInputs(inputs => {
+              v = myp5.ivec3(1, 2, 3);
+              v.x = 5;
+              inputs.color = [
+                myp5.float(v.x) * 0.1,
+                myp5.float(v.y) * 0.1,
+                myp5.float(v.z) * 0.1,
+                1
+              ];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [128, 51, 77]);
+        });
+
+        test('rejects mixed component sets', async () => {
+          await myp5.createCanvas(50, 50, myp5.WEBGPU);
+          assert.instanceOf(myp5._renderer, p5.RendererWebGPU);
+          const callback = () => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v.xg = [0.5, 0.5];
+              return inputs;
+            });
+          };
+          assert.throws(
+            () => myp5.baseMaterialShader().modify(callback, { myp5 }),
+            "Can't assign to `v.xg`"
+          );
+        });
+      });
+    });
+
     suite.todo('filter shader hooks', () => {
       test('handle getColor hook with non-struct return type', async () => {
         await myp5.createCanvas(50, 50, myp5.WEBGPU);
