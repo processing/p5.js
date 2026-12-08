@@ -101,7 +101,7 @@ const sketch = function (p) {
     p.noStroke()
     p.fill(140, 140, 255)
     p.orbitControl()
-    p.camera(0, 1000, 1000, 0, 0, 0)
+    // p.camera(0, 1000, 1000, 0, 0, 0)
 
     p.shader(galaxy)
 
