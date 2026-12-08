@@ -2266,6 +2266,80 @@ suite('WebGPU p5.Shader', function () {
         assert.approximately(actual[2], expected[2], 5, message);
       };
 
+      suite('scalars', () => {
+        test('keep values read before =, += and ++', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedFloat();
+            myp5.getPixelInputs(inputs => {
+              v = 0.25;
+              const a = v;
+              v = 0.5;
+              const b = v;
+              v += 0.25;
+              v++;
+              inputs.color = [a, b, v - 1, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [64, 128, 191]);
+        });
+      });
+
+      suite('vectors', () => {
+        test('share component writes with aliases', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              const old = v;
+              const alias = old;
+              v.x = 0.9;
+              inputs.color = [old.x, alias.x, old.z, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [230, 230, 191]);
+        });
+
+        test('copy on component writes inside for', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              const old = v;
+              for (let i = 0; i < 2; i++) {
+                v.x += 0.25;
+              }
+              inputs.color = [old.x, v.x, 0, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [64, 191, 0]);
+        });
+
+        test('keep aliases through a for that only reads', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedVec3();
+            let w = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              w = [0.25, 0.5, 0.75];
+              const oldV = v;
+              const oldW = w;
+              let r = 0;
+              for (let i = 0; i < 2; i++) {
+                r = (v.y + w.y) * 0.5;
+              }
+              v.x = 0.9;
+              oldW.x = 0.9;
+              inputs.color = [oldV.x, w.x, r, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [230, 230, 128]);
+        });
+      });
+
       suite('swizzle assignment', () => {
         test('writes stpq components', async () => {
           const rgb = await renderRGB(() => {
@@ -2312,6 +2386,49 @@ suite('WebGPU p5.Shader', function () {
             () => myp5.baseMaterialShader().modify(callback, { myp5 }),
             "Can't assign to `v.xg`"
           );
+        });
+      });
+
+      suite('between hooks', () => {
+        test('keep a vertex value saved before a reassignment', async () => {
+          const rgb = await renderRGB(() => {
+            let saved = myp5.varyingVec3();
+            let current = myp5.varyingVec3();
+            myp5.getWorldInputs(inputs => {
+              current = [0.25, 0.5, 0.75];
+              const old = current;
+              current = [0.9, 0.9, 0.9];
+              saved = old;
+              return inputs;
+            });
+            myp5.getFinalColor(color => [saved.x, saved.y, current.z, 1]);
+          });
+          assertRGB(rgb, [64, 128, 230]);
+        });
+
+        test('unused reads do not create varyings', async () => {
+          await myp5.createCanvas(50, 50, myp5.WEBGPU);
+          assert.instanceOf(myp5._renderer, p5.RendererWebGPU);
+          const testShader = myp5.baseMaterialShader().modify(
+            () => {
+              let count = myp5.sharedInt();
+              myp5.getWorldInputs(inputs => {
+                count = 1;
+                return inputs;
+              });
+              myp5.getFinalColor(color => {
+                /* oxlint-disable-next-line no-unused-vars */
+                const unused = count;
+                return [0.25, 0.5, 0.75, 1];
+              });
+            },
+            { myp5 }
+          );
+          assert.deepEqual(testShader.hooks.varyingVariables, []);
+          myp5.noStroke();
+          myp5.shader(testShader);
+          myp5.plane(myp5.width, myp5.height);
+          assertRGB([...(await myp5.get(25, 25))], [64, 128, 191]);
         });
       });
     });

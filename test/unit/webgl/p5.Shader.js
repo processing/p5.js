@@ -5265,6 +5265,316 @@ suite('p5.Shader', function () {
         assert.approximately(actual[2], expected[2], 5, message);
       };
 
+      suite('scalars', () => {
+        test('keep values read before =, += and ++', () => {
+          const rgb = renderRGB(() => {
+            let v = myp5.sharedFloat();
+            myp5.getPixelInputs(inputs => {
+              v = 0.25;
+              const a = v;
+              v = 0.5;
+              const b = v;
+              v += 0.25;
+              v++;
+              inputs.color = [a, b, v - 1, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [64, 128, 191]);
+        });
+
+        test('swap through a temporary', () => {
+          const rgb = renderRGB(() => {
+            let a = myp5.sharedFloat();
+            let b = myp5.sharedFloat();
+            myp5.getPixelInputs(inputs => {
+              a = 0.25;
+              b = 0.75;
+              const t = a;
+              a = b;
+              b = t;
+              inputs.color = [a, b, 0, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [191, 64, 0]);
+        });
+
+        test('assignments evaluate to the assigned value', () => {
+          const rgb = renderRGB(() => {
+            let v = myp5.sharedFloat();
+            myp5.getPixelInputs(inputs => {
+              v = 0.25;
+              const y = (v = 0.5);
+              const z = (v += 0.25);
+              v = 0;
+              inputs.color = [y, z, v, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [128, 191, 0]);
+        });
+
+        test('are read again in each for loop condition', () => {
+          const rgb = renderRGB(() => {
+            let v = myp5.sharedFloat();
+            myp5.getPixelInputs(inputs => {
+              v = 0.5;
+              let count = 0;
+              for (let i = 0; i < v; i += 0.25) {
+                count += 0.125;
+                v = v - 0.25;
+              }
+              inputs.color = [count, v, 0, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [32, 64, 0]);
+        });
+
+        test('keep a saved value used as an if condition', () => {
+          const rgb = renderRGB(() => {
+            let flag = myp5.sharedBool();
+            myp5.getPixelInputs(inputs => {
+              flag = true;
+              const wasSet = flag;
+              flag = false;
+              let r = 0;
+              if (wasSet) {
+                r = 1;
+              }
+              inputs.color = [r, 0, 0, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [255, 0, 0]);
+        });
+      });
+
+      suite('vectors', () => {
+        test('share component writes with aliases', () => {
+          const rgb = renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              const old = v;
+              const alias = old;
+              v.x = 0.9;
+              inputs.color = [old.x, alias.x, old.z, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [230, 230, 191]);
+        });
+
+        test('take component writes through an alias', () => {
+          const rgb = renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              const alias = v;
+              alias.x = 0.9;
+              return inputs;
+            });
+            myp5.getFinalColor(color => [v, 1]);
+          });
+          assertRGB(rgb, [230, 128, 191]);
+        });
+
+        test('detach aliases on = and +=', () => {
+          const rgb = renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              const old = v;
+              v = [0.1, 0.1, 0.1];
+              const mid = v;
+              v += [0.1, 0.1, 0.1];
+              inputs.color = [old.x, mid.x, v.x, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [64, 26, 51]);
+        });
+
+        test('ignore writes through a detached alias', () => {
+          const rgb = renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              const old = v;
+              v = [0.1, 0.1, 0.1];
+              const fresh = v;
+              old.x = 0.9;
+              inputs.color = [old.x, fresh.x, 0, 1];
+              return inputs;
+            });
+            myp5.getFinalColor(color => [v.x, color.x, color.y, 1]);
+          });
+          assertRGB(rgb, [26, 230, 26]);
+        });
+
+        test('keep a component read before a write', () => {
+          const rgb = renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              const x = v.x;
+              v.x = 0.9;
+              inputs.color = [x, v.x, 0, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [64, 230, 0]);
+        });
+
+        test('copy on component writes inside if and for, like local vectors', () => {
+          const cases = [
+            [
+              'if',
+              () => {
+                let v = myp5.sharedVec3();
+                const one = myp5.uniformFloat(() => 1);
+                myp5.getPixelInputs(inputs => {
+                  v = [0.25, 0.5, 0.75];
+                  const old = v;
+                  if (one > 0.5) {
+                    v.x = 0.9;
+                  }
+                  inputs.color = [old.x, v.x, 0, 1];
+                  return inputs;
+                });
+              },
+              () => {
+                const one = myp5.uniformFloat(() => 1);
+                myp5.getPixelInputs(inputs => {
+                  let v = [0.25, 0.5, 0.75];
+                  const old = v;
+                  if (one > 0.5) {
+                    v.x = 0.9;
+                  }
+                  inputs.color = [old.x, v.x, 0, 1];
+                  return inputs;
+                });
+              },
+              [64, 230, 0]
+            ],
+            [
+              'for',
+              () => {
+                let v = myp5.sharedVec3();
+                myp5.getPixelInputs(inputs => {
+                  v = [0.25, 0.5, 0.75];
+                  const old = v;
+                  for (let i = 0; i < 2; i++) {
+                    v.x += 0.25;
+                  }
+                  inputs.color = [old.x, v.x, 0, 1];
+                  return inputs;
+                });
+              },
+              () => {
+                myp5.getPixelInputs(inputs => {
+                  let v = [0.25, 0.5, 0.75];
+                  const old = v;
+                  for (let i = 0; i < 2; i++) {
+                    v.x += 0.25;
+                  }
+                  inputs.color = [old.x, v.x, 0, 1];
+                  return inputs;
+                });
+              },
+              [64, 191, 0]
+            ]
+          ];
+          for (const [name, shared, local, expected] of cases) {
+            assertRGB(renderRGB(local), expected, `local, ${name}`);
+            assertRGB(renderRGB(shared), expected, `shared, ${name}`);
+          }
+        });
+
+        test('keep aliases through an if or for that only reads', () => {
+          const cases = [
+            [
+              'write to v after if',
+              () => {
+                let v = myp5.sharedVec3();
+                const one = myp5.uniformFloat(() => 1);
+                myp5.getPixelInputs(inputs => {
+                  v = [0.25, 0.5, 0.75];
+                  const old = v;
+                  let r = 0;
+                  if (one > 0.5) {
+                    r = v.y;
+                  }
+                  v.x = 0.9;
+                  inputs.color = [old.x, v.x, r, 1];
+                  return inputs;
+                });
+              }
+            ],
+            [
+              'write to v after for',
+              () => {
+                let v = myp5.sharedVec3();
+                myp5.getPixelInputs(inputs => {
+                  v = [0.25, 0.5, 0.75];
+                  const old = v;
+                  let r = 0;
+                  for (let i = 0; i < 2; i++) {
+                    r = v.y;
+                  }
+                  v.x = 0.9;
+                  inputs.color = [old.x, v.x, r, 1];
+                  return inputs;
+                });
+              }
+            ],
+            [
+              'write to alias after for',
+              () => {
+                let v = myp5.sharedVec3();
+                myp5.getPixelInputs(inputs => {
+                  v = [0.25, 0.5, 0.75];
+                  const old = v;
+                  let r = 0;
+                  for (let i = 0; i < 2; i++) {
+                    r = v.y;
+                  }
+                  old.x = 0.9;
+                  inputs.color = [v.x, old.x, r, 1];
+                  return inputs;
+                });
+              }
+            ]
+          ];
+          for (const [name, callback] of cases) {
+            assertRGB(renderRGB(callback), [230, 230, 128], name);
+          }
+        });
+
+        test('compile a helper writing to an alias in a for loop', () => {
+          const rgb = renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              // The helper hides the write from the loop lowering. Like other
+              // component writes in a for body, it doesn't reach v.
+              const setX = (vector, value) => {
+                vector.x = value;
+              };
+              v = [0.25, 0.5, 0.75];
+              const old = v;
+              for (let i = 0; i < 1; i++) {
+                setX(old, 0.9);
+              }
+              inputs.color = [v.x, old.x, 0, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [64, 230, 0]);
+        });
+      });
+
       suite('swizzle assignment', () => {
         test('writes a number, node or array to the named components', () => {
           const forms = [
@@ -5380,6 +5690,48 @@ suite('p5.Shader', function () {
               `Can't assign to \`${name}\``
             );
           }
+        });
+      });
+
+      suite('between hooks', () => {
+        test('keep a vertex value saved before a reassignment', () => {
+          const rgb = renderRGB(() => {
+            let saved = myp5.varyingVec3();
+            let current = myp5.varyingVec3();
+            myp5.getWorldInputs(inputs => {
+              current = [0.25, 0.5, 0.75];
+              const old = current;
+              current = [0.9, 0.9, 0.9];
+              saved = old;
+              return inputs;
+            });
+            myp5.getFinalColor(color => [saved.x, saved.y, current.z, 1]);
+          });
+          assertRGB(rgb, [64, 128, 230]);
+        });
+
+        test('unused reads do not create varyings', () => {
+          myp5.createCanvas(50, 50, myp5.WEBGL);
+          const testShader = myp5.baseMaterialShader().modify(
+            () => {
+              let count = myp5.sharedInt();
+              myp5.getWorldInputs(inputs => {
+                count = 1;
+                return inputs;
+              });
+              myp5.getFinalColor(color => {
+                /* oxlint-disable-next-line no-unused-vars */
+                const unused = count;
+                return [0.25, 0.5, 0.75, 1];
+              });
+            },
+            { myp5 }
+          );
+          assert.deepEqual(testShader.hooks.varyingVariables, []);
+          myp5.noStroke();
+          myp5.shader(testShader);
+          myp5.plane(myp5.width, myp5.height);
+          assertRGB(myp5.get(25, 25), [64, 128, 191]);
         });
       });
     });

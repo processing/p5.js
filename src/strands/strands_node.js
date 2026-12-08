@@ -4,13 +4,14 @@ import {
   swizzleWriteNode,
   primitiveConstructorNode,
   variableNode,
+  snapshotNode,
   arrayAccessNode,
   arrayAssignmentNode,
   createStructArrayElementProxy
 } from './ir_builders';
 import { BaseType, NodeType } from './ir_types';
 import { getNodeDataFromID, createNodeData, getOrCreateNode } from './ir_dag';
-import { recordInBasicBlock } from './ir_cfg';
+import { recordInBasicBlock, blockDominates } from './ir_cfg';
 import { dimensionMismatchError, userError } from './strands_FES';
 export class StrandsNode {
   constructor(id, dimension, strandsContext) {
@@ -21,6 +22,9 @@ export class StrandsNode {
     // Schema for struct storage buffers (set by uniformStorage when buffer has a struct layout).
     // When set, buf.get(idx) returns a field proxy instead of a scalar StrandsNode.
     this._schema = null;
+
+    // For varying variables, the value that reads currently share.
+    this._current = null;
     this.isStrandsNode = true;
 
     // Store original identifier for varying variables
@@ -53,8 +57,10 @@ export class StrandsNode {
     const baseType = orig?.baseType ?? BaseType.FLOAT;
 
     let newValueID;
+    let newValueDimension;
     if (value?.isStrandsNode) {
       newValueID = value.id;
+      newValueDimension = value.dimension;
     } else {
       const newVal = primitiveConstructorNode(
         this.strandsContext,
@@ -62,6 +68,7 @@ export class StrandsNode {
         value
       );
       newValueID = newVal.id;
+      newValueDimension = newVal.dimension;
     }
 
     // For varying variables, we need both assignment generation AND a way to reference by identifier
@@ -80,6 +87,9 @@ export class StrandsNode {
       }
       this._storeVarying(newValueID);
 
+      // Reassignment detaches earlier reads.
+      this._current = null;
+
       // Simply update this node to be a variable node with the identifier
       // This ensures it always generates the variable name in expressions
       const variableNodeData = createNodeData({
@@ -91,6 +101,10 @@ export class StrandsNode {
       const variableID = getOrCreateNode(dag, variableNodeData);
 
       this.id = variableID; // Point to the variable node for expression generation
+
+      return value?.isStrandsNode
+        ? value
+        : createStrandsNode(newValueID, newValueDimension, this.strandsContext);
     } else {
       this.id = newValueID; // For non-varying variables, just update to new value
     }
@@ -132,17 +146,44 @@ export class StrandsNode {
     const { id: newID } = swizzleWriteNode(ctx, base, lanes, value, name);
     this._storeVarying(newID);
 
+    if (base === this._current?.proxy && this._currentIsAtThisLevel()) {
+      // Mutate the shared value so earlier reads see the write.
+      base.id = newID;
+      this._current.block = ctx.cfg.currentBlock;
+    } else if (this._readsAreValues()) {
+      // Mutating a value read outside this branch would leak into paths that
+      // skip it.
+      this._setCurrentValue(newID);
+    } else {
+      this._current = null;
+    }
+
     return value;
   }
   getValue() {
     if (this._originalIdentifier) {
-      const { id, dimension } = this._varyingReference();
-      return createStrandsNode(id, dimension, this.strandsContext);
+      if (!this._readsAreValues()) {
+        const { id, dimension } = this._varyingReference();
+        return createStrandsNode(id, dimension, this.strandsContext);
+      }
+      if (this._restoreCurrent()) {
+        return this._current.proxy;
+      }
+
+      const { id: varyingID } = this._varyingReference();
+      const { id } = snapshotNode(this.strandsContext, varyingID);
+      return this._setCurrentValue(id, this._current);
     }
 
     return this;
   }
 
+  // Reads outside hooks, and in for loop headers, which run on every
+  // iteration, refer to the variable itself.
+  _readsAreValues() {
+    const ctx = this.strandsContext;
+    return !!ctx.activeHook && ctx.loopPhase !== 'header';
+  }
   _varyingReference() {
     return variableNode(
       this.strandsContext,
@@ -165,6 +206,63 @@ export class StrandsNode {
       })
     );
     recordInBasicBlock(cfg, cfg.currentBlock, assignmentID);
+
+    // Older values no longer match the varying.
+    if (this._current) this._current.previous = null;
+  }
+  _setCurrentValue(id, previous = null) {
+    const ctx = this.strandsContext;
+    const current = {
+      proxy: null,
+      hook: ctx.activeHook,
+      block: ctx.cfg.currentBlock,
+      conditionalDepth: ctx.conditionalDepth,
+      loop: ctx.activeLoop,
+      previous
+    };
+    current.proxy = createStrandsNode(id, this._originalDimension, ctx, newID => {
+      if (!this._restoreCurrent() || this._current !== current) {
+        // No longer current, so the write stays local to this value.
+        current.detached = true;
+        return;
+      }
+      this._storeVarying(newID);
+      current.block = ctx.cfg.currentBlock;
+      current.conditionalDepth = ctx.conditionalDepth;
+    });
+    this._current = current;
+    return current.proxy;
+  }
+
+  // Values from another loop aren't shared, because a later iteration may
+  // start after the varying has changed.
+  _currentIsVisible(current = this._current) {
+    const ctx = this.strandsContext;
+    return (
+      !!current &&
+      !current.detached &&
+      current.hook === ctx.activeHook &&
+      current.loop === ctx.activeLoop &&
+      blockDominates(ctx.cfg, current.block, ctx.cfg.currentBlock)
+    );
+  }
+
+  // Falls back to the newest visible earlier value, e.g. the one from before a
+  // loop that only reads the varying.
+  _restoreCurrent() {
+    let current = this._current;
+    while (current && !this._currentIsVisible(current)) {
+      current = current.previous;
+    }
+    if (current) this._current = current;
+    return !!current;
+  }
+  _currentIsAtThisLevel() {
+    const ctx = this.strandsContext;
+    return (
+      this._currentIsVisible() &&
+      this._current.conditionalDepth === ctx.conditionalDepth
+    );
   }
 
   get(index) {
