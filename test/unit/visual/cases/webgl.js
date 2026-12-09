@@ -1906,7 +1906,7 @@ visualSuite('WebGL', function () {
     });
 
     visualTest(
-      'minifier-style && and || statements act as conditionals',
+      'minifier-style AND and OR statements act as conditionals',
       (p5, screenshot) => {
         p5.createCanvas(50, 50, p5.WEBGL);
         const shader = p5.baseFilterShader().modify(
