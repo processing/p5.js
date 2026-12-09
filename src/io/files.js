@@ -693,7 +693,7 @@ function files(p5, fn) {
       let { data } = await request(path, 'text');
       const cb = () => {
         const parsedDOM = parser.parseFromString(data, 'application/xml');
-        data = new p5.XML(parsedDOM);
+        data = new p5.XML(parsedDOM.documentElement);
         if (successCallback) return successCallback(data);
         return data;
       };
@@ -2137,5 +2137,5 @@ function files(p5, fn) {
 export default files;
 
 if (typeof p5 !== 'undefined') {
-  files(p5, p5.prototype);
+  p5.registerAddon(files);
 }
