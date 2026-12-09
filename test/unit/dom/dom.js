@@ -877,6 +877,61 @@ suite('DOM', function () {
         assert.isTrue(testElement.option(option).disabled);
       }
     });
+
+    test('calling disable(false) should re-enable all the radio inputs', function () {
+      const options = ['Monday', 'Friday', 'Saturday', 'Sunday'];
+      const testElement = mockP5Prototype.createRadio();
+      for (const option of options) testElement.option(option);
+
+      testElement.disable();
+      testElement.disable(false);
+      for (const option of options) {
+        const optionEl = testElement.option(option);
+        assert.isFalse(optionEl.disabled);
+        assert.isFalse(optionEl.hasAttribute('disabled'));
+      }
+    });
+
+    test('calling disable(true) should disable all the radio inputs', function () {
+      const options = ['Monday', 'Friday', 'Saturday', 'Sunday'];
+      const testElement = mockP5Prototype.createRadio();
+      for (const option of options) testElement.option(option);
+
+      testElement.disable(true);
+      for (const option of options) {
+        const optionEl = testElement.option(option);
+        assert.isTrue(optionEl.disabled);
+        assert.isTrue(optionEl.hasAttribute('disabled'));
+      }
+    });
+
+    test('calling selected(value) should check only that option', function () {
+      const options = ['Monday', 'Friday', 'Saturday', 'Sunday'];
+      const testElement = mockP5Prototype.createRadio();
+      for (const option of options) testElement.option(option);
+
+      testElement.selected('Friday');
+      assert.isFalse(testElement.option('Monday').checked);
+      assert.isTrue(testElement.option('Friday').checked);
+      assert.isFalse(testElement.option('Saturday').checked);
+      assert.isFalse(testElement.option('Sunday').checked);
+
+      testElement.selected('Sunday');
+      assert.isFalse(testElement.option('Friday').checked);
+      assert.isTrue(testElement.option('Sunday').checked);
+      assert.deepEqual(testElement.value(), 'Sunday');
+    });
+
+    test('calling selected(value) should not set the checked attribute', function () {
+      const options = ['Monday', 'Friday', 'Saturday', 'Sunday'];
+      const testElement = mockP5Prototype.createRadio();
+      for (const option of options) testElement.option(option);
+
+      testElement.selected('Friday');
+      for (const option of options) {
+        assert.isFalse(testElement.option(option).hasAttribute('checked'));
+      }
+    });
   });
 
   suite('p5.prototype.createColorPicker', function () {
