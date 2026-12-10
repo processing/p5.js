@@ -621,102 +621,11 @@ function material(p5, fn) {
    * }
    * ```
    *
-   * You can also make filters that do not need any content to be drawn first!
-   * There is a lot you can draw just using, for example, the position of the pixel.
-   * `inputs.texCoord` has an `x` and a `y` property, each with a number between 0 and 1.
-   *
-   * ```js example
-   * function setup() {
-   *   createCanvas(50, 50, WEBGL);
-   *   let myFilter = buildFilterShader(gradient);
-   *   describe('A gradient with red, green, yellow, and black');
-   *   filter(myFilter);
-   * }
-   *
-   * function gradient() {
-   *   filterColor.begin();
-   *   filterColor.set([filterColor.texCoord.x, filterColor.texCoord.y, 0, 1]);
-   *   filterColor.end();
-   * }
-   * ```
-   *
-   * ```js example
-   * function setup() {
-   *   createCanvas(50, 50, WEBGL);
-   *   let myFilter = buildFilterShader(gradient);
-   *   describe('A gradient from red to blue');
-   *   filter(myFilter);
-   * }
-   *
-   * function gradient() {
-   *   filterColor.begin();
-   *   filterColor.set(mix(
-   *     [1, 0, 0, 1], // Red
-   *     [0, 0, 1, 1], // Blue
-   *     filterColor.texCoord.x // x coordinate, from 0 to 1
-   *   ));
-   *   filterColor.end();
-   * }
-   * ```
-   *
-   * You can also animate your filters over time using the `millis()` function.
-   *
-   * ```js example
-   * let myFilter;
-   * function setup() {
-   *   createCanvas(50, 50, WEBGL);
-   *   myFilter = buildFilterShader(gradient);
-   *   describe('A moving, repeating gradient from red to blue');
-   * }
-   *
-   * function gradient() {
-   *   let time = millis();
-   *   filterColor.begin();
-   *   filterColor.set(mix(
-   *     [1, 0, 0, 1], // Red
-   *     [0, 0, 1, 1], // Blue
-   *     sin(filterColor.texCoord.x*15 + time*0.004)/2+0.5
-   *   ));
-   *   filterColor.end();
-   * }
-   *
-   * function draw() {
-   *   filter(myFilter);
-   * }
-   * ```
-   *
-   * We can use the `noise()` function built into strands to generate a color for each pixel.  (Again no need here for underlying content for the filter to operate on.)  Again we'll animate by using the millis() function to get an up-to-date time value.
-   *
-   * ```js example
-   * let myFilter;
-   *
-   * function setup() {
-   *   createCanvas(100, 100, WEBGL);
-   *   myFilter = buildFilterShader(noiseShaderCallback);
-   *   describe('Evolving animated cloud-like noise in cyan and magenta');
-   * }
-   *
-   * function noiseShaderCallback() {
-   *   let time = millis();
-   *   filterColor.begin();
-   *   let coord = filterColor.texCoord;
-   *
-   *   //generate a value roughly between 0 and 1
-   *   let noiseVal = noise(coord.x, coord.y, time / 2000);
-   *
-   *   let result = mix(
-   *     [1, 0, 1, 1], // Magenta
-   *     [0, 1, 1, 1], // Cyan
-   *     noiseVal
-   *   );
-   *   filterColor.set(result);
-   *   filterColor.end();
-   * }
-   *
-   * function draw() {
-   *   filter(myFilter);
-   * }
-   * ```
+   * If your shader doesn't need to read what has already been drawn, such as a
+   * gradient or a noise pattern that depends only on the position of each pixel,
+   * use <a href="#/p5/buildColorFieldShader">`buildColorFieldShader()`</a> with
+   * <a href="#/p5/colorField">`colorField()`</a> instead. A color field doesn't
+   * read the canvas, so it is a simpler way to draw those effects.
    *
    * Like the `modify()` method on shaders,
    * advanced users can also fill in `filterColor` using <a href="https://developer.mozilla.org/en-US/docs/Games/Techniques/3D_on_the_web/GLSL_Shaders" target="_blank">GLSL</a>
@@ -748,6 +657,173 @@ function material(p5, fn) {
     'p5.prototype.buildFilterShader',
     markExperimental('p5.strands', p5)
   );
+
+  /**
+   * Creates a <a href="#/p5.Shader">p5.Shader</a> that colors every pixel of
+   * the canvas based on its position, to be used with
+   * <a href="#/p5/colorField">`colorField()`</a>.
+   *
+   * Use it for things like gradients, noise and warping, where the color of
+   * each pixel depends on where the pixel is, not on what was already drawn.
+   * Unlike a <a href="#/p5/buildFilterShader">filter shader</a>, a color field
+   * doesn't read the existing canvas.
+   *
+   * The main way to use `buildColorFieldShader` is to pass a function in as a
+   * parameter. This will let you create a shader using p5.strands.
+   *
+   * In your function, use <a href="#/p5/fieldColor">`fieldColor`</a>. Call
+   * `fieldColor.begin()`, work out a color for the current pixel, pass it to
+   * `fieldColor.set()`, then call `fieldColor.end()`. There is a lot you can
+   * draw just using, for example, the position of the pixel.
+   * `fieldColor.texCoord` has an `x` and a `y` property, each with a number
+   * between 0 and 1.
+   *
+   * ```js example
+   * function setup() {
+   *   createCanvas(50, 50, WEBGL);
+   *   let myField = buildColorFieldShader(gradient);
+   *   describe('A gradient with red, green, yellow, and black');
+   *   colorField(myField);
+   * }
+   *
+   * function gradient() {
+   *   fieldColor.begin();
+   *   fieldColor.set([fieldColor.texCoord.x, fieldColor.texCoord.y, 0, 1]);
+   *   fieldColor.end();
+   * }
+   * ```
+   *
+   * ```js example
+   * function setup() {
+   *   createCanvas(50, 50, WEBGL);
+   *   let myField = buildColorFieldShader(gradient);
+   *   describe('A gradient from red to blue');
+   *   colorField(myField);
+   * }
+   *
+   * function gradient() {
+   *   fieldColor.begin();
+   *   fieldColor.set(mix(
+   *     [1, 0, 0, 1], // Red
+   *     [0, 0, 1, 1], // Blue
+   *     fieldColor.texCoord.x // x coordinate, from 0 to 1
+   *   ));
+   *   fieldColor.end();
+   * }
+   * ```
+   *
+   * You can also animate your field over time using the `millis()` function.
+   *
+   * ```js example
+   * let myField;
+   * function setup() {
+   *   createCanvas(50, 50, WEBGL);
+   *   myField = buildColorFieldShader(gradient);
+   *   describe('A moving, repeating gradient from red to blue');
+   * }
+   *
+   * function gradient() {
+   *   let time = millis();
+   *   fieldColor.begin();
+   *   fieldColor.set(mix(
+   *     [1, 0, 0, 1], // Red
+   *     [0, 0, 1, 1], // Blue
+   *     sin(fieldColor.texCoord.x*15 + time*0.004)/2+0.5
+   *   ));
+   *   fieldColor.end();
+   * }
+   *
+   * function draw() {
+   *   colorField(myField);
+   * }
+   * ```
+   *
+   * We can use the `noise()` function built into strands to generate a color
+   * for each pixel. Again we'll animate by using the `millis()` function to get
+   * an up-to-date time value.
+   *
+   * ```js example
+   * let myField;
+   *
+   * function setup() {
+   *   createCanvas(100, 100, WEBGL);
+   *   myField = buildColorFieldShader(noiseShaderCallback);
+   *   describe('Evolving animated cloud-like noise in cyan and magenta');
+   * }
+   *
+   * function noiseShaderCallback() {
+   *   let time = millis();
+   *   fieldColor.begin();
+   *   let coord = fieldColor.texCoord;
+   *
+   *   //generate a value roughly between 0 and 1
+   *   let noiseVal = noise(coord.x, coord.y, time / 2000);
+   *
+   *   let result = mix(
+   *     [1, 0, 1, 1], // Magenta
+   *     [0, 1, 1, 1], // Cyan
+   *     noiseVal
+   *   );
+   *   fieldColor.set(result);
+   *   fieldColor.end();
+   * }
+   *
+   * function draw() {
+   *   colorField(myField);
+   * }
+   * ```
+   *
+   * @method buildColorFieldShader
+   * @beta
+   * @submodule p5.strands
+   * @param {Function} callback A function building a p5.strands shader.
+   * @param {Object} [scope] An optional scope object passed to .modify().
+   * @returns {p5.Shader} The color field shader.
+   */
+  fn.buildColorFieldShader = function (callback, scope) {
+    this._assert3d('buildColorFieldShader');
+    return this._renderer.baseColorFieldShader().modify(callback, scope);
+  };
+  p5.registerDecorator('p5.prototype.buildColorFieldShader', markExperimental('p5.strands', p5));
+
+  /**
+   * Fills the whole canvas, or the active
+   * <a href="#/p5.Framebuffer">p5.Framebuffer</a>, using a color field shader
+   * made with <a href="#/p5/buildColorFieldShader">`buildColorFieldShader()`</a>.
+   *
+   * The field is drawn independently of the camera and any transformations.
+   * It follows the current <a href="#/p5/blendMode">`blendMode()`</a>, so
+   * fields that use transparency can be layered. Geometry drawn afterwards is
+   * not affected by the field's depth.
+   *
+   * @method colorField
+   * @beta
+   * @param {p5.Shader} fieldShader A shader made with `buildColorFieldShader()`.
+   *
+   * @example
+   * let myField;
+   *
+   * function setup() {
+   *   createCanvas(100, 100, WEBGL);
+   *   myField = buildColorFieldShader(gradient);
+   *   describe('A gradient that is black at the top left, red at the top right, green at the bottom left and yellow at the bottom right.');
+   * }
+   *
+   * function gradient() {
+   *   fieldColor.begin();
+   *   fieldColor.set([fieldColor.texCoord, 0, 1]);
+   *   fieldColor.end();
+   * }
+   *
+   * function draw() {
+   *   colorField(myField);
+   * }
+   */
+  fn.colorField = function (fieldShader) {
+    this._assert3d('colorField');
+    this._renderer.colorField(fieldShader);
+    return this;
+  };
 
   /**
    * Creates a <a href="#/p5.Shader">p5.Shader</a> object to be used with the
