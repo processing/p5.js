@@ -9,6 +9,7 @@ import { Renderer3D } from '../core/p5.Renderer3D';
 import { Vector } from '../math/p5.Vector';
 import { Geometry } from './p5.Geometry';
 import { Matrix } from '../math/p5.Matrix';
+import { FES } from '../friendly_errors/fes';
 
 function primitives3D(p5, fn) {
   /**
@@ -1682,10 +1683,8 @@ function primitives3D(p5, fn) {
 
       if (detail <= 50) {
         arcGeom._edgesToVertices(arcGeom);
-      } else if (this.states.strokeColor) {
-        console.log(
-          `Cannot apply a stroke to an ${shape} with more than 50 detail`
-        );
+      } else if (this.states.strokeColor && !p5.disableFriendlyErrors) {
+        FES.warn`Cannot apply a stroke to an ${shape} with more than 50 detail`();
       }
 
       arcGeom.gid = gid;
@@ -2242,11 +2241,8 @@ function primitives3D(p5, fn) {
       planeGeom.computeFaces().computeNormals();
       if (detailX <= 1 && detailY <= 1) {
         planeGeom._makeTriangleEdges()._edgesToVertices();
-      } else if (this.states.strokeColor) {
-        console.log(
-          'Cannot draw stroke on plane objects with more' +
-            ' than 1 detailX or 1 detailY'
-        );
+      } else if (this.states.strokeColor && !this.geometryBuilder && !p5.disableFriendlyErrors) {
+        FES.warn`Cannot draw stroke on plane objects with more than 1 detailX or 1 detailY`();
       }
       planeGeom.gid = gid;
       this.geometryBufferCache.ensureCached(planeGeom);
@@ -2327,11 +2323,8 @@ function primitives3D(p5, fn) {
       boxGeom.computeNormals();
       if (detailX <= 4 && detailY <= 4) {
         boxGeom._edgesToVertices();
-      } else if (this.states.strokeColor) {
-        console.log(
-          'Cannot draw stroke on box objects with more' +
-            ' than 4 detailX or 4 detailY'
-        );
+      } else if (this.states.strokeColor && !this.geometryBuilder && !p5.disableFriendlyErrors) {
+        FES.warn`Cannot draw stroke on box objects with more than 4 detailX or 4 detailY`();
       }
       //initialize our geometry buffer with
       //the key val pair:
@@ -2392,11 +2385,8 @@ function primitives3D(p5, fn) {
       ellipsoidGeom.computeFaces();
       if (detailX <= 24 && detailY <= 24) {
         ellipsoidGeom._makeTriangleEdges()._edgesToVertices();
-      } else if (this.states.strokeColor) {
-        console.log(
-          'Cannot draw stroke on ellipsoids with more' +
-            ' than 24 detailX or 24 detailY'
-        );
+      } else if (this.states.strokeColor && !this.geometryBuilder && !p5.disableFriendlyErrors) {
+        FES.warn`Cannot draw stroke on ellipsoids with more than 24 detailX or 24 detailY`();
       }
       ellipsoidGeom.gid = gid;
       this.geometryBufferCache.ensureCached(ellipsoidGeom);
@@ -2440,11 +2430,8 @@ function primitives3D(p5, fn) {
       // normals are computed in call to _truncatedCone
       if (detailX <= 24 && detailY <= 16) {
         cylinderGeom._makeTriangleEdges()._edgesToVertices();
-      } else if (this.states.strokeColor) {
-        console.log(
-          'Cannot draw stroke on cylinder objects with more' +
-            ' than 24 detailX or 16 detailY'
-        );
+      } else if (this.states.strokeColor && !this.geometryBuilder && !p5.disableFriendlyErrors) {
+        FES.warn`Cannot draw stroke on cylinder objects with more than 24 detailX or 16 detailY`();
       }
       cylinderGeom.gid = gid;
       this.geometryBufferCache.ensureCached(cylinderGeom);
@@ -2477,11 +2464,8 @@ function primitives3D(p5, fn) {
       );
       if (detailX <= 24 && detailY <= 16) {
         coneGeom._makeTriangleEdges()._edgesToVertices();
-      } else if (this.states.strokeColor) {
-        console.log(
-          'Cannot draw stroke on cone objects with more' +
-            ' than 24 detailX or 16 detailY'
-        );
+      } else if (this.states.strokeColor && !this.geometryBuilder && !p5.disableFriendlyErrors) {
+        FES.warn`Cannot draw stroke on cone objects with more than 24 detailX or 16 detailY`();
       }
       coneGeom.gid = gid;
       this.geometryBufferCache.ensureCached(coneGeom);
@@ -2545,11 +2529,8 @@ function primitives3D(p5, fn) {
       torusGeom.computeFaces();
       if (detailX <= 24 && detailY <= 16) {
         torusGeom._makeTriangleEdges()._edgesToVertices();
-      } else if (this.states.strokeColor) {
-        console.log(
-          'Cannot draw strokes on torus object with more' +
-            ' than 24 detailX or 16 detailY'
-        );
+      } else if (this.states.strokeColor && !this.geometryBuilder && !p5.disableFriendlyErrors) {
+        FES.warn`Cannot draw strokes on torus object with more than 24 detailX or 16 detailY`();
       }
       torusGeom.gid = gid;
       this.geometryBufferCache.ensureCached(torusGeom);
