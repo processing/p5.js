@@ -765,7 +765,7 @@ function rendererWebGPU(p5, fn) {
   class RendererWebGPU extends Renderer3D {
     constructor(pInst, w, h, isMainCanvas, elt) {
       let canvasEl = elt;
-      if (!canvasEl) {
+      if (!canvasEl && Canvas) {
         canvasEl = new Canvas({ width: w, height: h });
       }
       super(pInst, w, h, isMainCanvas, canvasEl);

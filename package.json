@@ -134,5 +134,8 @@
       "test"
     ]
   },
-  "types": "./types/p5.d.ts"
+  "types": "./types/p5.d.ts",
+  "allowScripts": {
+    "@playwright/browser-chromium@1.63.0": true
+  }
 }
