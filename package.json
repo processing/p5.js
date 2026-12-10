@@ -68,8 +68,8 @@
   "browser": "./lib/p5.min.js",
   "imports": {
     "#platform": {
-      "p5-node": "./src/core/platform/node.js",
-      "default": "./src/core/platform/browser.js"
+      "node": "./dist/core/platform/node.js",
+      "default": "./dist/core/platform/browser.js"
     }
   },
   "exports": {

@@ -1,6 +1,5 @@
-// import p5 from "../../dist/app.node.js";
-import p5 from "../../lib/p5.node.esm.js";
-import webgpu from "../../lib/p5.webgpu.node.esm.js";
+import p5 from "../../dist/app.js";
+import webgpu from "../../dist/webgpu/index.js";
 
 p5.registerAddon(webgpu);
 

@@ -30,7 +30,7 @@ import {
 import { baseComputeShader } from './shaders/compute';
 
 import { warnExperimental } from '../core/experimental';
-import { mainCanvasAlphaMode } from '#platform';
+import { mainCanvasAlphaMode, ngpu } from '#platform';
 
 const FRAME_STATE = {
   PENDING: 0,
@@ -38,10 +38,8 @@ const FRAME_STATE = {
   PROMOTED: 2
 };
 
-// NOTE: This should be made conditional on the environment, maybe with #platform import?
-import { Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } from "ngpu";
-
 function rendererWebGPU(p5, fn) {
+  const { Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } = ngpu;
   const { lineDefs } = getStrokeDefs((n, v, t) => `const ${n}: ${t} = ${v};\n`);
 
   // RendererWebGPU depends on these other classes being set up prior,

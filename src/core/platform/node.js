@@ -75,3 +75,9 @@ export function createFontFace(name, path, descriptors, rawFont) {
 export function mountFontFace(face) {
   return Promise.resolve()
 }
+
+// ngpu
+import { Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } from "ngpu";
+export const ngpu = {
+  Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode
+};

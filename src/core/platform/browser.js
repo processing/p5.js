@@ -144,3 +144,13 @@ export async function mountFontFace(face) {
   // ensure the font is ready to be rendered
   await document.fonts.ready;
 }
+
+export const ngpu = {
+  Canvas: null,
+  gpu: navigator.gpu,
+  // These are individually defined to accommodate Linux not supporting WebGPU yet
+  GPUTextureUsage: globalThis.GPUTextureUsage,
+  GPUShaderStage: globalThis.GPUShaderStage,
+  GPUBufferUsage: globalThis.GPUBufferUsage,
+  GPUMapMode: globalThis.GPUMapMode
+};

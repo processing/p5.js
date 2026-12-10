@@ -13,7 +13,6 @@ accessibility(p5);
 import color from './color';
 color(p5);
 
-// core
 // currently, it only contains the test for parameter validation
 import friendlyErrors from './friendly_errors';
 if (typeof IS_MINIFIED === 'undefined') {
