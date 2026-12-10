@@ -1029,7 +1029,13 @@ function environment(p5, fn, lifecycles) {
    *
    * For example, calling `getURLParams()` in a sketch hosted at the URL
    * `https://p5js.org?year=2014&month=May&day=15` returns
-   * `{ year: 2014, month: 'May', day: 15 }`.
+   * `{ year: '2014', month: 'May', day: '15' }`.
+   *
+   * All values are returned as strings. Values are decoded, so
+   * `?name=Hello%20World` and `?name=Hello+World` both return
+   * `{ name: 'Hello World' }`. A parameter without a value, such as `debug`
+   * in `?debug&x=1`, returns an empty string: `{ debug: '', x: '1' }`. If a
+   * parameter appears more than once, the last value is used.
    *
    * @method getURLParams
    * @return {Object} URL params
@@ -1056,16 +1062,7 @@ function environment(p5, fn, lifecycles) {
    * This example does not render anything.
    */
   fn.getURLParams = function () {
-    const re = /[?&]([^&=]+)(?:[&=])([^&=]+)/gim;
-    let m;
-    const v = {};
-    while ((m = re.exec(location.search)) != null) {
-      if (m.index === re.lastIndex) {
-        re.lastIndex++;
-      }
-      v[m[1]] = m[2];
-    }
-    return v;
+    return Object.fromEntries(new URLSearchParams(location.search));
   };
 
   /**
