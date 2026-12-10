@@ -1,15 +1,18 @@
 import {
   swizzleTrap,
+  swizzleWriteLanes,
+  swizzleWriteNode,
   primitiveConstructorNode,
   variableNode,
+  snapshotNode,
   arrayAccessNode,
   arrayAssignmentNode,
   createStructArrayElementProxy
 } from './ir_builders';
-import { BaseType, NodeType, OpCode } from './ir_types';
+import { BaseType, NodeType } from './ir_types';
 import { getNodeDataFromID, createNodeData, getOrCreateNode } from './ir_dag';
-import { recordInBasicBlock } from './ir_cfg';
-import { dimensionMismatchError } from './strands_FES';
+import { recordInBasicBlock, blockDominates } from './ir_cfg';
+import { dimensionMismatchError, userError } from './strands_FES';
 export class StrandsNode {
   constructor(id, dimension, strandsContext) {
     this.id = id;
@@ -19,6 +22,9 @@ export class StrandsNode {
     // Schema for struct storage buffers (set by uniformStorage when buffer has a struct layout).
     // When set, buf.get(idx) returns a field proxy instead of a scalar StrandsNode.
     this._schema = null;
+
+    // For varying variables, the value that reads currently share.
+    this._current = null;
     this.isStrandsNode = true;
 
     // Store original identifier for varying variables
@@ -46,13 +52,15 @@ export class StrandsNode {
     };
   }
   bridge(value) {
-    const { dag, cfg } = this.strandsContext;
+    const { dag } = this.strandsContext;
     const orig = getNodeDataFromID(dag, this.id);
     const baseType = orig?.baseType ?? BaseType.FLOAT;
 
     let newValueID;
+    let newValueDimension;
     if (value?.isStrandsNode) {
       newValueID = value.id;
+      newValueDimension = value.dimension;
     } else {
       const newVal = primitiveConstructorNode(
         this.strandsContext,
@@ -60,6 +68,7 @@ export class StrandsNode {
         value
       );
       newValueID = newVal.id;
+      newValueDimension = newVal.dimension;
     }
 
     // For varying variables, we need both assignment generation AND a way to reference by identifier
@@ -76,24 +85,10 @@ export class StrandsNode {
           this._originalIdentifier
         );
       }
-      // Create a variable node for the target (the varying variable)
-      const { id: targetVarID } = variableNode(
-        this.strandsContext,
-        {
-          baseType: this._originalBaseType,
-          dimension: this._originalDimension
-        },
-        this._originalIdentifier
-      );
+      this._storeVarying(newValueID);
 
-      // Create assignment node for GLSL generation
-      const assignmentNode = createNodeData({
-        nodeType: NodeType.ASSIGNMENT,
-        dependsOn: [targetVarID, newValueID],
-        phiBlocks: []
-      });
-      const assignmentID = getOrCreateNode(dag, assignmentNode);
-      recordInBasicBlock(cfg, cfg.currentBlock, assignmentID);
+      // Reassignment detaches earlier reads.
+      this._current = null;
 
       // Simply update this node to be a variable node with the identifier
       // This ensures it always generates the variable name in expressions
@@ -106,6 +101,10 @@ export class StrandsNode {
       const variableID = getOrCreateNode(dag, variableNodeData);
 
       this.id = variableID; // Point to the variable node for expression generation
+
+      return value?.isStrandsNode
+        ? value
+        : createStrandsNode(newValueID, newValueDimension, this.strandsContext);
     } else {
       this.id = newValueID; // For non-varying variables, just update to new value
     }
@@ -113,97 +112,157 @@ export class StrandsNode {
     return this;
   }
   bridgeSwizzle(swizzlePattern, value) {
-    const { dag, cfg } = this.strandsContext;
-    const orig = getNodeDataFromID(dag, this.id);
-    const baseType = orig?.baseType ?? BaseType.FLOAT;
+    if (!this._originalIdentifier) {
+      const { dag } = this.strandsContext;
+      const orig = getNodeDataFromID(dag, this.id);
+      const baseType = orig?.baseType ?? BaseType.FLOAT;
+      const newVal = value?.isStrandsNode
+        ? value
+        : primitiveConstructorNode(
+          this.strandsContext,
+          { baseType, dimension: this.dimension },
+          value
+        );
 
-    let newValueID;
-    if (value?.isStrandsNode) {
-      newValueID = value.id;
-    } else {
-      const newVal = primitiveConstructorNode(
-        this.strandsContext,
-        { baseType, dimension: this.dimension },
-        value
-      );
-      newValueID = newVal.id;
+      // For non-varying variables, just update to the new value.
+      this.id = newVal.id;
+      return this;
     }
 
-    // For varying variables, create swizzle assignment
-    if (this._originalIdentifier) {
-      const valueDim = value?.isStrandsNode
-        ? value.dimension
-        : Array.isArray(value)
-          ? value.length
-          : 1;
-      if (valueDim !== swizzlePattern.length && valueDim !== 1) {
-        dimensionMismatchError(
-          swizzlePattern.length,
-          valueDim,
-          `${this._originalIdentifier}.${swizzlePattern}`
-        );
-      }
-      // Create a variable node for the target with swizzle
-      const { id: targetVarID } = variableNode(
-        this.strandsContext,
-        {
-          baseType: this._originalBaseType,
-          dimension: this._originalDimension
-        },
-        this._originalIdentifier
+    const name = `${this._originalIdentifier}.${swizzlePattern}`;
+    const lanes = swizzleWriteLanes(swizzlePattern, this._originalDimension);
+    if (!lanes) {
+      userError(
+        'type error',
+        `Can't assign to \`${name}\`. A swizzle assignment has to use ` +
+          'components from just one of xyzw, rgba or stpq, use each ' +
+          'component at most once, and only use components that this ' +
+          `${this._originalDimension}-component value has.`
       );
+    }
 
-      // Create a swizzle node for the target (myVarying.xyz)
-      const swizzleNode = createNodeData({
-        nodeType: NodeType.OPERATION,
-        opCode: OpCode.Unary.SWIZZLE,
-        baseType: this._originalBaseType,
-        dimension: swizzlePattern.length, // xyz = 3, xy = 2, etc.
-        swizzle: swizzlePattern,
-        dependsOn: [targetVarID]
-      });
-      const swizzleID = getOrCreateNode(dag, swizzleNode);
+    const ctx = this.strandsContext;
+    const base = this.getValue();
+    const { id: newID } = swizzleWriteNode(ctx, base, lanes, value, name);
+    this._storeVarying(newID);
 
-      // Create assignment node: myVarying.xyz = value
-      const assignmentNode = createNodeData({
-        nodeType: NodeType.ASSIGNMENT,
-        dependsOn: [swizzleID, newValueID],
-        phiBlocks: []
-      });
-      const assignmentID = getOrCreateNode(dag, assignmentNode);
-      recordInBasicBlock(cfg, cfg.currentBlock, assignmentID);
-
-      // Simply update this node to be a variable node with the identifier
-      // This ensures it always generates the variable name in expressions
-      const variableNodeData = createNodeData({
-        nodeType: NodeType.VARIABLE,
-        baseType: this._originalBaseType,
-        dimension: this._originalDimension,
-        identifier: this._originalIdentifier
-      });
-      const variableID = getOrCreateNode(dag, variableNodeData);
-
-      this.id = variableID; // Point to the variable node, not the assignment node
+    if (base === this._current?.proxy && this._currentIsAtThisLevel()) {
+      // Mutate the shared value so earlier reads see the write.
+      base.id = newID;
+      this._current.block = ctx.cfg.currentBlock;
+    } else if (this._readsAreValues()) {
+      // Mutating a value read outside this branch would leak into paths that
+      // skip it.
+      this._setCurrentValue(newID);
     } else {
-      this.id = newValueID; // For non-varying variables, just update to new value
+      this._current = null;
+    }
+
+    return value;
+  }
+  getValue() {
+    if (this._originalIdentifier) {
+      if (!this._readsAreValues()) {
+        const { id, dimension } = this._varyingReference();
+        return createStrandsNode(id, dimension, this.strandsContext);
+      }
+      if (this._restoreCurrent()) {
+        return this._current.proxy;
+      }
+
+      const { id: varyingID } = this._varyingReference();
+      const { id } = snapshotNode(this.strandsContext, varyingID);
+      return this._setCurrentValue(id, this._current);
     }
 
     return this;
   }
-  getValue() {
-    if (this._originalIdentifier) {
-      const { id, dimension } = variableNode(
-        this.strandsContext,
-        {
-          baseType: this._originalBaseType,
-          dimension: this._originalDimension
-        },
-        this._originalIdentifier
-      );
-      return createStrandsNode(id, dimension, this.strandsContext);
-    }
 
-    return this;
+  // Reads outside hooks, and in for loop headers, which run on every
+  // iteration, refer to the variable itself.
+  _readsAreValues() {
+    const ctx = this.strandsContext;
+    return !!ctx.activeHook && ctx.loopPhase !== 'header';
+  }
+  _varyingReference() {
+    return variableNode(
+      this.strandsContext,
+      {
+        baseType: this._originalBaseType,
+        dimension: this._originalDimension
+      },
+      this._originalIdentifier
+    );
+  }
+  _storeVarying(valueID) {
+    const { dag, cfg } = this.strandsContext;
+    const { id: targetVarID } = this._varyingReference();
+    const assignmentID = getOrCreateNode(
+      dag,
+      createNodeData({
+        nodeType: NodeType.ASSIGNMENT,
+        dependsOn: [targetVarID, valueID],
+        phiBlocks: []
+      })
+    );
+    recordInBasicBlock(cfg, cfg.currentBlock, assignmentID);
+
+    // Older values no longer match the varying.
+    if (this._current) this._current.previous = null;
+  }
+  _setCurrentValue(id, previous = null) {
+    const ctx = this.strandsContext;
+    const current = {
+      proxy: null,
+      hook: ctx.activeHook,
+      block: ctx.cfg.currentBlock,
+      conditionalDepth: ctx.conditionalDepth,
+      loop: ctx.activeLoop,
+      previous
+    };
+    current.proxy = createStrandsNode(id, this._originalDimension, ctx, newID => {
+      if (!this._restoreCurrent() || this._current !== current) {
+        // No longer current, so the write stays local to this value.
+        current.detached = true;
+        return;
+      }
+      this._storeVarying(newID);
+      current.block = ctx.cfg.currentBlock;
+      current.conditionalDepth = ctx.conditionalDepth;
+    });
+    this._current = current;
+    return current.proxy;
+  }
+
+  // Values from another loop aren't shared, because a later iteration may
+  // start after the varying has changed.
+  _currentIsVisible(current = this._current) {
+    const ctx = this.strandsContext;
+    return (
+      !!current &&
+      !current.detached &&
+      current.hook === ctx.activeHook &&
+      current.loop === ctx.activeLoop &&
+      blockDominates(ctx.cfg, current.block, ctx.cfg.currentBlock)
+    );
+  }
+
+  // Falls back to the newest visible earlier value, e.g. the one from before a
+  // loop that only reads the varying.
+  _restoreCurrent() {
+    let current = this._current;
+    while (current && !this._currentIsVisible(current)) {
+      current = current.previous;
+    }
+    if (current) this._current = current;
+    return !!current;
+  }
+  _currentIsAtThisLevel() {
+    const ctx = this.strandsContext;
+    return (
+      this._currentIsVisible() &&
+      this._current.conditionalDepth === ctx.conditionalDepth
+    );
   }
 
   get(index) {
