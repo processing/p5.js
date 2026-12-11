@@ -30,6 +30,7 @@ import {
 import { baseComputeShader } from './shaders/compute';
 
 import { warnExperimental } from '../core/experimental';
+import { mainCanvasAlphaMode, ngpu } from '#platform';
 
 const FRAME_STATE = {
   PENDING: 0,
@@ -38,6 +39,7 @@ const FRAME_STATE = {
 };
 
 function rendererWebGPU(p5, fn) {
+  const { Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } = ngpu;
   const { lineDefs } = getStrokeDefs((n, v, t) => `const ${n}: ${t} = ${v};\n`);
 
   // RendererWebGPU depends on these other classes being set up prior,
@@ -758,10 +760,15 @@ function rendererWebGPU(p5, fn) {
    * @webgpuOnly
    */
   p5.StorageList = StorageList;
+  if (!navigator.gpu) navigator.gpu = gpu;
 
   class RendererWebGPU extends Renderer3D {
     constructor(pInst, w, h, isMainCanvas, elt) {
-      super(pInst, w, h, isMainCanvas, elt);
+      let canvasEl = elt;
+      if (!canvasEl && Canvas) {
+        canvasEl = new Canvas({ width: w, height: h });
+      }
+      super(pInst, w, h, isMainCanvas, canvasEl);
 
       this.rendererType = constants.WEBGPU;
       this._pInst.rendererType = this.rendererType;
@@ -892,7 +899,7 @@ function rendererWebGPU(p5, fn) {
         device: this.device,
         format: this.presentationFormat,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
-        alphaMode: 'premultiplied'
+        alphaMode: mainCanvasAlphaMode
       });
 
       // TODO disablable stencil
@@ -3162,6 +3169,18 @@ function rendererWebGPU(p5, fn) {
     }
 
     uploadTextureFromSource({ gpuTexture }, source) {
+      // Raw pixels, e.g. an ImageData
+      // TODO check if this fixes #8703
+      if (source.data) {
+        this.uploadTextureFromData(
+          { gpuTexture },
+          source.data,
+          source.width,
+          source.height
+        );
+        return;
+      }
+
       const isVideo = source instanceof HTMLVideoElement;
       // Chrome throws if a video has no decoded frame yet
       if (isVideo && source.readyState < 2) return;
@@ -3198,6 +3217,18 @@ function rendererWebGPU(p5, fn) {
       // Force submission to ensure texture upload completes before usage
       this._hasPendingDraws = true;
       this.flushDraw();
+    }
+
+    // Avoiding p5.Image use here for portability
+    _getEmptyTexture() {
+      if (!this._emptyTexture) {
+        this._emptyTexture = new Texture(this, {
+          width: 1,
+          height: 1,
+          data: new Uint8ClampedArray([255, 255, 255, 255])
+        });
+      }
+      return this._emptyTexture;
     }
 
     setTextureParams(_texture) {}

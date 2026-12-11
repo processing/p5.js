@@ -1,5 +1,5 @@
+// PATCH: Mocking the pako module to just have inflate for a smaller package size
 import { inflate } from 'pako';
-// Mocking the pako module to just have inflate for a smaller package size
 const pako = { inflate };
 
 var Typr = {};
@@ -2739,7 +2739,8 @@ Typr['U'] = (function () {
       CBLC = font['CBLC'],
       CBDT = font['CBDT'],
       sbix = font['sbix'],
-      upng = window['UPNG'];
+      // PATCH: there is no `window` in node, so only look for UPNG if there is one
+      upng = typeof window !== 'undefined' ? window['UPNG'] : undefined;
 
     var strike = null;
     if (CBLC && upng)
@@ -3931,4 +3932,5 @@ Typr['U'] = (function () {
   };
 })();
 
+// PATCH: export Typr as a module
 export default Typr;

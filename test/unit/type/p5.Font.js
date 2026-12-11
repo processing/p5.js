@@ -1,5 +1,5 @@
 import p5 from '../../../src/app.js';
-import { _sanitizeFontName } from '../../../src/type/p5.Font.js';
+import { sanitizeFontName as _sanitizeFontName } from '../../../src/core/platform/browser.js';
 
 suite('p5.Font', function () {
   var myp5;
@@ -70,6 +70,51 @@ suite('p5.Font', function () {
       });
       expect(pts.length).toBeGreaterThan(simplifiedPts.length);
     });
+  });
+});
+
+suite('p5.Font variable font axes', function () {
+  let myp5, font;
+
+  beforeEach(async function () {
+    myp5 = new p5(function (p) {
+      p.setup = function () {};
+      p.draw = function () {};
+    });
+    font = await myp5.loadFont(
+      'test/unit/assets/BricolageGrotesque-Variable.ttf'
+    );
+  });
+
+  afterEach(function () {
+    myp5.remove();
+  });
+
+  // The axes in the order the font lists them
+  const axesFor = (settings, fontWeight = 400) => {
+    const renderer = {
+      states: { fontWeight },
+      _textMeasurer: () => ({ getStyleProperty: () => settings })
+    };
+    const tags = font.data.fvar[0].map(axis => axis[0]);
+    const axes = font._currentAxes(renderer);
+    return Object.fromEntries(tags.map((tag, i) => [tag, axes[i]]));
+  };
+
+  test('axes other than weight and width come from fontVariationSettings', function () {
+    assert.equal(axesFor('"opsz" 12, "wght" 300').opsz, 12);
+    assert.equal(axesFor('opsz 20').opsz, 20);
+    assert.equal(axesFor("'opsz' 14.5").opsz, 14.5);
+  });
+
+  test('axes use their default without a setting for them', function () {
+    const defaultOpsz = font.data.fvar[0].find(axis => axis[0] === 'opsz')[2];
+    assert.equal(axesFor(undefined).opsz, defaultOpsz);
+    assert.equal(axesFor('"wght" 300').opsz, defaultOpsz);
+  });
+
+  test('the weight still comes from the font weight', function () {
+    assert.equal(axesFor('"opsz" 12', 650).wght, 650);
   });
 });
 

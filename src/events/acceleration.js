@@ -9,11 +9,15 @@ function acceleration(p5, fn, lifecycles) {
   lifecycles.presetup = function () {
     const events = ['deviceorientation', 'devicemotion'];
 
-    for (const event of events) {
-      window.addEventListener(event, this[`_on${event}`].bind(this), {
-        passive: false,
-        signal: this._removeSignal
-      });
+    // TODO: maybe move to platform-dependent if there's a way to do this in
+    // node
+    if (typeof window !== 'undefined') {
+      for (const event of events) {
+        window.addEventListener(event, this[`_on${event}`].bind(this), {
+          passive: false,
+          signal: this._removeSignal
+        });
+      }
     }
 
     // Initialize device orientation value

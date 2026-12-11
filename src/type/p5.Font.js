@@ -7,6 +7,7 @@ import * as constants from '../core/constants';
 import { UnicodeRange } from '@japont/unicode-range';
 import { unicodeRanges } from './unicodeRanges';
 import { Vector } from '../math/p5.Vector';
+import { createFontFace, FontFaceClass, mountFontFace } from '#platform'
 
 /*
   API:
@@ -43,20 +44,18 @@ import { Vector } from '../math/p5.Vector';
 import Typr from './lib/Typr.js';
 
 import { createFromCommands } from '@davepagurek/bezier-path';
+import { validFontTypes, invalidFontError } from './fontTypes';
 
 const pathArgCounts = { M: 2, L: 2, C: 6, Q: 4 };
-const validFontTypes = ['ttf', 'otf', 'woff']; //, 'woff2'];
-const validFontTypesRe = new RegExp(`\\.(${validFontTypes.join('|')})`, 'i');
 const extractFontNameRe = new RegExp(
   `([^/]+)(\\.(?:${validFontTypes.join('|')}))`,
   'i'
 );
-const invalidFontError = 'Sorry, only TTF, OTF and WOFF files are supported.'; // and WOFF2
 const fontFaceVariations = ['weight', 'stretch', 'style'];
 
 export class Font {
   constructor(p, fontFace, name, path, data) {
-    if (!(fontFace instanceof FontFace)) {
+    if (!(fontFace instanceof FontFaceClass)) {
       throw Error('FontFace is required');
     }
     this._pInst = p;
@@ -779,12 +778,14 @@ export class Font {
           // TODO: map from keywords (normal, ultra-condensed, etc) to values
           // return renderer.states.fontStretch
           return 100;
-        } else if (renderer.textCanvas().style.fontVariationSettings) {
-          const match = new RegExp(`\\b${tag}s+(d+)`).exec(
-            renderer.textCanvas().style.fontVariationSettings
+        } else if (
+          renderer._textMeasurer().getStyleProperty('fontVariationSettings')
+        ) {
+          const match = new RegExp(`\\b${tag}["']?\\s+(\\d+(?:\\.\\d+)?)`).exec(
+            renderer._textMeasurer().getStyleProperty('fontVariationSettings')
           );
           if (match) {
-            return parseInt(match[1]);
+            return parseFloat(match[1]);
           } else {
             return defaultVal;
           }
@@ -970,12 +971,12 @@ export class Font {
 
   _measureTextDefault(renderer, str) {
     let { textAlign, textBaseline } = renderer.states;
-    let ctx = renderer.textDrawingContext();
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    let metrics = ctx.measureText(str);
-    ctx.textAlign = textAlign;
-    ctx.textBaseline = textBaseline;
+    let measurer = renderer._textMeasurer();
+    measurer.setAlign('left');
+    measurer.setBaseline('alphabetic');
+    let metrics = measurer.measure(str);
+    measurer.setAlign(textAlign);
+    measurer.setBaseline(textBaseline);
     return metrics;
   }
 
@@ -1043,57 +1044,10 @@ export class Font {
 async function create(pInst, name, path, descriptors, rawFont) {
   let face = createFontFace(name, path, descriptors, rawFont);
 
-  // load if we need to
-  if (face.status !== 'loaded') await face.load();
-
-  // add it to the document
-  document.fonts.add(face);
-
-  // ensure the font is ready to be rendered
-  await document.fonts.ready;
+  await mountFontFace(face);
 
   // return a new p5.Font
   return new Font(pInst, face, name, path, rawFont);
-}
-
-function sanitizeFontName(name) {
-  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name)) {
-    name = "'" + String(name).replace(/'/g, "\\'") + "'";
-  }
-  return name;
-}
-
-function createFontFace(name, path, descriptors, rawFont) {
-  name = sanitizeFontName(name);
-  let fontArg = rawFont?._compressedData ?? rawFont?._data;
-  if (!fontArg) {
-    if (!validFontTypesRe.test(path)) {
-      throw Error(invalidFontError);
-    }
-    if (!path.startsWith('url(')) {
-      path = 'url(' + path + ')';
-    }
-    fontArg = path;
-  }
-
-  if ((rawFont?.fvar?.length ?? 0) > 0) {
-    descriptors = descriptors || {};
-    for (const [tag, minVal, , maxVal] of rawFont.fvar[0]) {
-      if (tag === 'wght') {
-        descriptors.weight = `${minVal} ${maxVal}`;
-      } else if (tag === 'wdth') {
-        descriptors.stretch = `${minVal}% ${maxVal}%`;
-      }
-      // TODO add other descriptors
-    }
-  }
-
-  // create/return the FontFace object
-  let face = new FontFace(name, fontArg, descriptors);
-  if (face.status === 'error') {
-    throw Error('Failed to create FontFace for "' + name + '"');
-  }
-  return face;
 }
 
 function extractFontName(font, path) {
@@ -1461,6 +1415,9 @@ function font(p5, fn) {
     }
 
     if (isCSS) {
+      if (typeof CSSStyleSheet === 'undefined') {
+        throw new Error('Cannot parse CSS without a real browser');
+      }
       const stylesheet = new CSSStyleSheet();
       await stylesheet.replace(path);
       const possibleFonts = [];
@@ -1627,7 +1584,6 @@ export const arrayCommandsToObjects = commands =>
     }
   });
 
-export { sanitizeFontName as _sanitizeFontName };
 export default font;
 
 if (typeof p5 !== 'undefined') {
