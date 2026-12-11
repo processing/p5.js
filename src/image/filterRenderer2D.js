@@ -1,5 +1,6 @@
 import { Shader } from '../webgl/p5.Shader';
 import { Texture } from '../webgl/p5.Texture';
+import { Framebuffer } from '../webgl/p5.Framebuffer';
 import { Image } from './p5.Image';
 import {
   getWebGLShaderAttributes,

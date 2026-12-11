@@ -5337,6 +5337,28 @@ suite('p5.Shader', function () {
         assert.isNumber(pixelColor[1]);
         assert.isNumber(pixelColor[2]);
       });
+
+      test('custom sampler2D uniform works on a 2D canvas filter shader (#9459)', () => {
+        myp5.createCanvas(50, 50); // 2D canvas, not WEBGL
+
+        const testShader = myp5.createFilterShader(`
+          precision highp float;
+          uniform sampler2D tex0;
+          uniform sampler2D myTexture;
+          varying vec2 vTexCoord;
+          void main() {
+            gl_FragColor = texture2D(myTexture, vTexCoord);
+          }
+        `);
+
+        const img = myp5.createImage(2, 1);
+
+        // Used to throw `ReferenceError: Framebuffer is not defined` because
+        // filterRenderer2D.js's getTexture() referenced Framebuffer without
+        // importing it, which only ever got hit for custom sampler2D
+        // uniforms (not the built-in tex0).
+        assert.doesNotThrow(() => testShader.setUniform('myTexture', img));
+      });
     });
 
     suite('noise()', () => {
