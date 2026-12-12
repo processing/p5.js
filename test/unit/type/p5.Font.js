@@ -136,4 +136,10 @@ suite('sanitizeFontName', function () {
   test('names with commas need quotes', function () {
     assert.equal(_sanitizeFontName('Foo,Bar'), "'Foo,Bar'");
   });
+
+  test('quotes and backslashes are escaped', function () {
+    assert.equal(_sanitizeFontName("It's"), "'It\\'s'");
+    assert.equal(_sanitizeFontName('Foo\\'), "'Foo\\\\'");
+    assert.equal(_sanitizeFontName("a\\'b"), "'a\\\\\\'b'");
+  });
 });

@@ -96,7 +96,7 @@ export const FontFaceClass = FontFace;
 
 export function sanitizeFontName(name) {
   if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(name)) {
-    name = "'" + String(name).replace(/'/g, "\\'") + "'";
+    name = "'" + String(name).replace(/[\\']/g, "\\$&") + "'";
   }
   return name;
 }
