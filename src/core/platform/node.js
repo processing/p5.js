@@ -55,6 +55,15 @@ export const createImageData = (width, height) => ({
   data: new Uint8ClampedArray(width * height * 4)
 });
 
+// TODO: implement with a pixel buffer backend
+export const createImageBackend = () => {
+  throw new Error('Images are not supported on node yet');
+};
+
+export const decodeImage = () => {
+  throw new Error('Images are not supported on node yet');
+};
+
 class FontFaceStub {
   constructor(family) {
     this.family = family

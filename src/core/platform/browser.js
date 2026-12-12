@@ -5,6 +5,7 @@ alternate implementations instead.
 */
 
 import { validFontTypesRe, invalidFontError } from "../../type/fontTypes";
+import CanvasImageBackend from "../../image/canvasImageBackend";
 
 // How text is measured by default: with a canvas, or with font data
 export const defaultTextMeasurer = 'canvas';
@@ -13,6 +14,28 @@ export const defaultTextMeasurer = 'canvas';
 export const mainCanvasAlphaMode = 'premultiplied';
 
 export const createImageData = (width, height) => new ImageData(width, height);
+
+export const createImageBackend = (width, height) =>
+  new CanvasImageBackend(width, height);
+
+export const decodeImage = (data, contentType) =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+    const blob = new Blob([data], { type: contentType });
+    const url = URL.createObjectURL(blob);
+
+    img.onerror = e => {
+      URL.revokeObjectURL(url);
+      reject(e);
+    };
+
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(img);
+    };
+
+    img.src = url;
+  });
 
 // make a promise that resolves when the document is ready
 export const waitForDocumentReady = () => {

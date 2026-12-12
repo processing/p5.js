@@ -806,6 +806,18 @@ class MediaElement extends Element {
     this._ensureCanvas();
     p5.prototype.copy.apply(this, args);
   }
+  // TODO: replace this with a real backend once we add node video support
+  get _backend() {
+    const ctx = this.drawingContext;
+    return {
+      mask: draw => {
+        const currBlend = ctx.globalCompositeOperation;
+        ctx.globalCompositeOperation = 'destination-in';
+        draw();
+        ctx.globalCompositeOperation = currBlend;
+      }
+    };
+  }
   mask(...args) {
     this.loadPixels();
     this.setModified(true);

@@ -7,6 +7,7 @@
 import canvas from '../core/helpers';
 import * as constants from '../core/constants';
 import { request } from '../io/files';
+import { decodeImage, createImageData } from '#platform';
 import * as omggif from 'omggif';
 import { GIFEncoder, quantize, nearestColorIndex } from 'gifenc';
 
@@ -151,29 +152,12 @@ function loadingDisplaying(p5, fn) {
         await _createGif(data, pImg);
       } else {
         // Non-GIF Section
-        const img = await new Promise((resolve, reject) => {
-          const img = new Image();
-          const blob = new Blob([data], { type: contentType });
-          const url = URL.createObjectURL(blob);
+        const img = await decodeImage(data, contentType);
 
-          img.onerror = e => {
-            URL.revokeObjectURL(url);
-            reject(e);
-          };
+        pImg.width = img.width;
+        pImg.height = img.height;
 
-          img.onload = () => {
-            URL.revokeObjectURL(url);
-            resolve(img);
-          };
-
-          img.src = url;
-        });
-
-        pImg.width = pImg.canvas.width = img.width;
-        pImg.height = pImg.canvas.height = img.height;
-
-        // Draw the image into the backing canvas of the p5.Image
-        pImg.drawingContext.drawImage(img, 0, 0);
+        pImg._backend.load(img);
       }
 
       const cb = () => {
@@ -653,8 +637,9 @@ function loadingDisplaying(p5, fn) {
     // TODO: Replace with ImageDecoder once it is widely available
     // https://developer.mozilla.org/en-US/docs/Web/API/ImageDecoder
     const gifReader = new omggif.GifReader(arrayBuffer);
-    pImg.width = pImg.canvas.width = gifReader.width;
-    pImg.height = pImg.canvas.height = gifReader.height;
+    pImg.width = gifReader.width;
+    pImg.height = gifReader.height;
+    pImg._backend.setSize(pImg.width, pImg.height);
     const frames = [];
     const numFrames = gifReader.numFrames();
 
@@ -679,7 +664,7 @@ function loadingDisplaying(p5, fn) {
 
     for (let j = 0; j < numFrames; j++) {
       const frameInfo = gifReader.frameInfo(j);
-      const prevFrameData = pImg.drawingContext.getImageData(
+      const prevFrameData = pImg._backend.getPixels(
         0,
         0,
         pImg.width,
@@ -687,15 +672,16 @@ function loadingDisplaying(p5, fn) {
       );
       framePixels = prevFrameData.data.slice();
       loadGIFFrameIntoImage(j, gifReader);
-      const imageData = new ImageData(framePixels, pImg.width, pImg.height);
-      pImg.drawingContext.putImageData(imageData, 0, 0);
+      const frameImageData = createImageData(pImg.width, pImg.height);
+      frameImageData.data.set(framePixels);
+      pImg._backend.setPixels(frameImageData, 0, 0);
       let frameDelay = frameInfo.delay;
       // To maintain the default of 10FPS when frameInfo.delay equals to 0
       if (frameDelay === 0) {
         frameDelay = 10;
       }
       frames.push({
-        image: pImg.drawingContext.getImageData(0, 0, pImg.width, pImg.height),
+        image: pImg._backend.getPixels(0, 0, pImg.width, pImg.height),
         delay: frameDelay * 10 //GIF stores delay in one-hundredth of a second, shift to ms
       });
 
@@ -714,7 +700,7 @@ function loadingDisplaying(p5, fn) {
       //          4-7 -    To be defined.
       if (frameInfo.disposal === 2) {
         // Restore background color
-        pImg.drawingContext.clearRect(
+        pImg._backend.clear(
           frameInfo.x,
           frameInfo.y,
           frameInfo.width,
@@ -722,15 +708,12 @@ function loadingDisplaying(p5, fn) {
         );
       } else if (frameInfo.disposal === 3) {
         // Restore previous
-        pImg.drawingContext.putImageData(
-          prevFrameData,
-          0,
-          0,
-          frameInfo.x,
-          frameInfo.y,
-          frameInfo.width,
-          frameInfo.height
-        );
+        pImg._backend.setPixels(prevFrameData, 0, 0, {
+          x: frameInfo.x,
+          y: frameInfo.y,
+          w: frameInfo.width,
+          h: frameInfo.height
+        });
       }
     }
 
@@ -750,7 +733,7 @@ function loadingDisplaying(p5, fn) {
 
     // we used the pImg for painting and saving during load
     // so we have to reset it to the first frame
-    pImg.drawingContext.putImageData(frames[0].image, 0, 0);
+    pImg._backend.setPixels(frames[0].image, 0, 0);
 
     if (frames.length > 1) {
       pImg.gifProperties = {
