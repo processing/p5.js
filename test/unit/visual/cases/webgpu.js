@@ -290,7 +290,7 @@ visualSuite('WebGPU', function () {
     });
 
     visualTest(
-      'minifier-style && and || statements act as conditionals',
+      'minifier-style AND and OR statements act as conditionals',
       async function (p5, screenshot) {
         await p5.createCanvas(50, 50, p5.WEBGPU);
         const shader = p5.baseFilterShader().modify(
