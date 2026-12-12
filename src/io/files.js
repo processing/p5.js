@@ -1151,15 +1151,11 @@ function files(p5, fn) {
         default:
           datatype = 'text';
       }
-    }
-    switch (datatype) {
-      case 'binary':
+      } else if (datatype === 'binary') {
         datatype = 'blob';
-        break;
-      case 'xml':
+      } else if (datatype === 'xml') {
         datatype = 'text';
-        break;
-    }
+      }
 
     const req = new Request(path, {
       method
