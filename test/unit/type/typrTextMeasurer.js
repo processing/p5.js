@@ -96,9 +96,11 @@ suite('TyprTextMeasurer', function () {
 
     // Browsers lay text out slightly differently from what the font data
     // says (hinting, subpixel positioning, kerning from tables we don't read),
-    // so values only have to be close
+    // so values only have to be close. Font metric rounding also varies by
+    // platform (e.g. Linux vs macOS Chrome), which can shift baselines by
+    // around a pixel
     const closeTo = (actual, expected, label) => {
-      const tolerance = 1 + Math.abs(expected) * 0.03;
+      const tolerance = 1.5 + Math.abs(expected) * 0.03;
       assert.closeTo(actual, expected, tolerance, label);
     };
 
