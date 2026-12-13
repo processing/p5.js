@@ -132,12 +132,7 @@ function loadingDisplaying(p5, fn) {
     try {
       let pImg = new p5.Image(1, 1, this);
 
-      const req = new Request(path, {
-        method: 'GET',
-        mode: 'cors'
-      });
-
-      const { data, headers } = await request(req, 'bytes');
+      const { data, headers } = await request(path, 'bytes');
 
       // GIF section
       const contentType = headers.get('content-type');

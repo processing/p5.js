@@ -9,6 +9,7 @@ import { Graphics } from '../core/p5.Graphics';
 import { parse } from './csv';
 import { downloadFile, _checkFileExtension } from './utilities';
 import { FES, TL } from '../friendly_errors/fes';
+import { fetchResource } from '#platform';
 
 class HTTPError extends Error {
   status;
@@ -19,7 +20,7 @@ class HTTPError extends Error {
 export async function request(path, type) {
   let errorFileType = TL.tl`file`;
   try {
-    const res = await fetch(path);
+    const res = await fetchResource(path);
 
     if (res.ok) {
       let data;

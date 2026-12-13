@@ -8,7 +8,11 @@
  * drawing images to the main display canvas.
  */
 import Filters from './filters';
-import { createImageBackend, createImageData } from '#platform';
+import {
+  createImageBackend,
+  createImageData,
+  currentTimeMillis
+} from '#platform';
 import { Renderer } from '../core/p5.Renderer';
 import { downloadFile, _checkFileExtension } from '../io/utilities';
 
@@ -78,7 +82,7 @@ class Image {
    */
   _animateGif(pInst) {
     const props = this.gifProperties;
-    const curTime = pInst._lastRealFrameTime || window.performance.now();
+    const curTime = pInst._lastRealFrameTime || currentTimeMillis();
     if (props.lastChangeTime === 0) {
       props.lastChangeTime = curTime;
     }

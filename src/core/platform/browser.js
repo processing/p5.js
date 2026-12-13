@@ -15,6 +15,10 @@ export const mainCanvasAlphaMode = 'premultiplied';
 
 export const createImageData = (width, height) => new ImageData(width, height);
 
+// Fetches a path or URL, resolving to a Response
+export const fetchResource = path =>
+  fetch(path, { method: 'GET', mode: 'cors' });
+
 export const createImageBackend = (width, height) =>
   new CanvasImageBackend(width, height);
 

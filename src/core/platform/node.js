@@ -3,6 +3,9 @@ Node adapter, used in place of `platform.js` by the p5.node build.
 */
 
 import { performance } from 'node:perf_hooks'
+import { readFile } from 'node:fs/promises';
+import { decodeImage as decodeImageBytes, guessImageMimeType } from "ngpu";
+import PixelBufferImageBackend from '../../image/pixelBufferImageBackend';
 
 // There is no document to wait for
 export const waitForDocumentReady = () => Promise.resolve();
@@ -55,13 +58,35 @@ export const createImageData = (width, height) => ({
   data: new Uint8ClampedArray(width * height * 4)
 });
 
-// TODO: implement with a pixel buffer backend
-export const createImageBackend = () => {
-  throw new Error('Images are not supported on node yet');
-};
+export const createImageBackend = (width, height) =>
+  new PixelBufferImageBackend(width, height);
 
-export const decodeImage = () => {
-  throw new Error('Images are not supported on node yet');
+// Decodes in ngpu. Resolves to {width, height, data}, with data as straight
+// alpha RGBA bytes.
+export const decodeImage = async data => decodeImageBytes(data);
+
+// Fetches a path or URL, resolving to a Response. fetch() on node only takes
+// absolute URLs, so anything else is read from disk. Relative paths are
+// relative to the current working directory.
+export const fetchResource = async path => {
+  if (typeof path !== 'string' || /^(https?|data|blob):/i.test(path)) {
+    return fetch(path);
+  }
+  let bytes;
+  try {
+    bytes = await readFile(path);
+  } catch (e) {
+    if (e.code === 'ENOENT') {
+      return new Response(null, { status: 404, statusText: 'Not Found' });
+    }
+    throw e;
+  }
+  // Local files have no server to report a content type, and extensions can
+  // be wrong, so images are identified from their bytes
+  const headers = {};
+  const type = guessImageMimeType(bytes);
+  if (type) headers['content-type'] = type;
+  return new Response(bytes, { headers });
 };
 
 class FontFaceStub {
