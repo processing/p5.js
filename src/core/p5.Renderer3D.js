@@ -1808,6 +1808,32 @@ export class Renderer3D extends Renderer {
     this.textures.set(src, tex);
     return tex;
   }
+  
+  freeTexture(input){
+    if(!input) return;
+    if(input instanceof Framebuffer){
+      return;
+    }
+    const texture = this.textures.get(input);
+    if(texture){
+      texture.remove();
+      this.textures.delete(input);
+    }
+
+    // Also clean up derived environments
+    const diffused = this.diffusedTextures.get(input);
+    if(diffused){
+      diffused.remove()
+      this.diffusedTextures.delete(input);
+    }
+
+    const specular = this.specularTextures.get(input);
+    if(specular){
+      specular.remove()
+      this.specularTextures.delete(input)
+    }
+  }
+
 
   //////////////////////////////////////////////
   // Buffers
