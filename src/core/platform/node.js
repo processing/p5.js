@@ -4,7 +4,11 @@ Node adapter, used in place of `platform.js` by the p5.node build.
 
 import { performance } from 'node:perf_hooks'
 import { readFile } from 'node:fs/promises';
-import { decodeImage as decodeImageBytes, guessImageMimeType } from "ngpu";
+import {
+  decodeImage as decodeImageBytes,
+  guessImageMimeType,
+  resizeImage
+} from "ngpu";
 import PixelBufferImageBackend from '../../image/pixelBufferImageBackend';
 
 // There is no document to wait for
@@ -58,8 +62,10 @@ export const createImageData = (width, height) => ({
   data: new Uint8ClampedArray(width * height * 4)
 });
 
+const nativeHooks = { resizeImage };
+
 export const createImageBackend = (width, height) =>
-  new PixelBufferImageBackend(width, height);
+  new PixelBufferImageBackend(width, height, nativeHooks);
 
 // Decodes in ngpu. Resolves to {width, height, data}, with data as straight
 // alpha RGBA bytes.

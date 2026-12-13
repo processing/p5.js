@@ -907,7 +907,12 @@ class Image {
   }
 
   _copyHelper(dstImage, srcImage, sx, sy, sw, sh, dx, dy, dw, dh) {
-    const s = srcImage.canvas.width / srcImage.width;
+    // Images draw through their backend, other sources (like graphics) through
+    // their canvas
+    const srcSurface = srcImage._backend ?? srcImage;
+    const s =
+      (srcSurface.canvas ? srcSurface.canvas.width : srcSurface.width) /
+      srcImage.width;
     // adjust coord system for 3D when renderer
     // ie top-left = -width/2, -height/2
     let sxMod = 0;
@@ -936,7 +941,7 @@ class Image {
       dstImage.pop();
     } else {
       dstImage._backend.composite(
-        srcImage,
+        srcSurface,
         { x: s * (sx + sxMod), y: s * (sy + syMod), w: s * sw, h: s * sh },
         { x: dx, y: dy, w: dw, h: dh }
       );

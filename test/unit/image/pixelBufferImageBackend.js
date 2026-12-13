@@ -73,10 +73,30 @@ suite('PixelBufferImageBackend', function () {
     assert.equal(source.data.length, 2 * 3 * 4);
   });
 
-  test('operations that need compositing throw', function () {
+  test('resize hands the pixels to native code and takes the result', function () {
+    const calls = [];
+    const nativeHooks = {
+      resizeImage: (...args) => {
+        calls.push(args);
+        return new Uint8Array(4 * 4 * 4).fill(7);
+      }
+    };
+    const backend = new PixelBufferImageBackend(2, 2, nativeHooks);
+    backend.resize(4, 4);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].slice(1), [2, 2, 4, 4]);
+    assert.equal(backend.width, 4);
+    assert.equal(backend.height, 4);
+    assert.deepEqual(Array.from(backend.getPixels(3, 3, 1, 1).data), [7, 7, 7, 7]);
+  });
+
+  test('operations that are not implemented throw', function () {
     const backend = new PixelBufferImageBackend(1, 1);
-    assert.throws(() => backend.resize(2, 2), /not supported on node yet/);
+    assert.throws(() => backend.composite(), /not supported on node yet/);
+    assert.throws(() => backend.replace(), /not supported on node yet/);
     assert.throws(() => backend.filter(), /not supported on node yet/);
     assert.throws(() => backend.mask(), /not supported on node yet/);
+    assert.throws(() => backend.blend(), /not supported on node yet/);
+    assert.throws(() => backend.encode(), /not supported on node yet/);
   });
 });

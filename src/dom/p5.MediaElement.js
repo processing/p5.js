@@ -810,6 +810,7 @@ class MediaElement extends Element {
   get _backend() {
     const ctx = this.drawingContext;
     return {
+      canvas: this.canvas,
       mask: draw => {
         const currBlend = ctx.globalCompositeOperation;
         ctx.globalCompositeOperation = 'destination-in';

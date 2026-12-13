@@ -1,11 +1,15 @@
 /*
-Node image backend: pixels live in a straight-alpha RGBA Uint8ClampedArray,
-which is what the WebGPU renderer uploads with queue.writeTexture, so there is
-no conversion on upload.
-
-Operations that need resampling, compositing or encoding aren't implemented
-yet and throw.
+Node image backend: pixels are just an RGBA Uint8ClampedArray with
+unmultiplied alpha, like p5's `pixels`. This is also the format we upload data
+to the GPU in.
 */
+
+// A Uint8Array view of the Uint8ClampedArray data, used to send to native
+// functions that need this format
+const asBytes = data => new Uint8Array(data.buffer, data.byteOffset, data.length);
+// The reverse, for bringing back the results from native functions
+const asClamped = bytes =>
+  new Uint8ClampedArray(bytes.buffer, bytes.byteOffset, bytes.length);
 
 // Copies the w x h block at (sx, sy) in src to (dx, dy) in dst, skipping
 // whatever falls outside of either buffer
@@ -25,7 +29,8 @@ const copyRect = (src, sw, sh, sx, sy, dst, dw, dh, dx, dy, w, h) => {
 };
 
 class PixelBufferImageBackend {
-  constructor(width, height) {
+  constructor(width, height, nativeHooks) {
+    this._nativeHooks = nativeHooks;
     this.setSize(width, height);
   }
 
@@ -81,8 +86,18 @@ class PixelBufferImageBackend {
     return { width: this._width, height: this._height, data: this.data };
   }
 
-  resize() {
-    throw new Error('p5.Image.resize is not supported on node yet');
+  resize(width, height) {
+    this.data = asClamped(
+      this._nativeHooks.resizeImage(
+        asBytes(this.data),
+        this._width,
+        this._height,
+        width,
+        height
+      )
+    );
+    this._width = width;
+    this._height = height;
   }
 
   composite() {
