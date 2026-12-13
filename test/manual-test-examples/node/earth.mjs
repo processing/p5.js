@@ -5,7 +5,7 @@ Run `npm run build` in the p5.js root, then run this file with node:
 
   node test/manual-test-examples/node/earth.mjs
 
-Loads a map of the continents from a URL (a network fetch) and uses it only to
+Loads a map of the continents (a local file by default) and uses it only to
 separate land from water. Everything else is done in a p5.strands shader.
 
 Based on a #WCCChallenge submission for the theme "earth":
@@ -30,9 +30,15 @@ const sketch = function (p) {
     atmosphere = p.createFramebuffer({ antialias: false });
     globe = p.createFramebuffer({ antialias: false });
 
-    mapImg = await p.loadImage(
-      "https://upload.wikimedia.org/wikipedia/commons/b/bb/Blank_Map_of_The_World_Mercator_Projection_%28With_Borders_and_Antartica%29.png"
-    );
+    // Loads a local copy of the map. Paths are relative to the working
+    // directory, so run this from the p5.js root.
+    mapImg = await p.loadImage("test/manual-test-examples/node/assets/earth-map.png");
+
+    // Uncomment this (and comment out the local file above) to test fetching
+    // the image from the internet
+    // mapImg = await p.loadImage(
+    //   "https://upload.wikimedia.org/wikipedia/commons/b/bb/Blank_Map_of_The_World_Mercator_Projection_%28With_Borders_and_Antartica%29.png"
+    // );
 
     globeShader = p.buildMaterialShader(() => {
       // The sketch was written when noise() was a single octave of simplex
