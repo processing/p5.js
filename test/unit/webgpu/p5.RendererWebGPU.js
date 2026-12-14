@@ -183,7 +183,7 @@ suite('WebGPU p5.RendererWebGPU', function () {
       myp5._renderer.uploadTextureFromSource(handle, video);
       expect(copySpy).toHaveBeenCalledWith(
         { source: video },
-        { texture: handle.gpuTexture },
+        { texture: handle.gpuTexture, premultipliedAlpha: true },
         [640, 480]
       );
     });
@@ -255,6 +255,164 @@ suite('WebGPU p5.RendererWebGPU', function () {
       myp5._renderer.getTexture(myp5.createVideo(''));
       expect(writeSpy).toHaveBeenCalled();
       expect(writeSpy.mock.calls[0][1].byteLength).to.equal(4);
+    });
+  });
+
+  suite('image alpha', function () {
+    // An opaque red texel next to a transparent one, scaled up so the sampler
+    // blends between them. Red over white is still red at any alpha, so the red
+    // channel should stay at 255 across the edge. If the texture isn't
+    // premultiplied, the red gets blended toward the transparent texel's black
+    // and the edge comes out darker.
+    test('does not darken the edge between opaque and transparent texels', async function () {
+      const img = myp5.createImage(2, 1);
+      img.loadPixels();
+      img.pixels.set([255, 0, 0, 255, 0, 0, 0, 0]);
+      img.updatePixels();
+
+      myp5.background(255);
+      myp5.noStroke();
+      myp5.image(img, -20, -5, 40, 10);
+
+      await myp5.loadPixels();
+      const row = 25;
+      const channel = (x, c) => myp5.pixels[(row * myp5.width + x) * 4 + c];
+
+      // The texel centers are at x = 15 and x = 35, so everything in between
+      // is a blend of the two
+      for (let x = 15; x <= 35; x++) {
+        expect(channel(x, 0), `red at x=${x}`).to.be.at.least(253);
+      }
+
+      // Make sure we're actually looking at a half blended pixel
+      expect(channel(25, 1)).to.be.within(100, 155);
+    });
+
+    // Same idea with a real image: zoom in on the left edge of the cat's
+    // transparent hole, where partly transparent pixels turn into fully
+    // transparent ones, and compare each pixel to blending the texels ourselves.
+    test('blends the edge of a real image like we would on the CPU', async function () {
+      const img = await myp5.loadImage(
+        'test/manual-test-examples/node/assets/cat-with-hole.png'
+      );
+      img.loadPixels();
+      const bg = [60, 140, 220];
+      const [sx, sy, sw, sh] = [124, 30, 5, 5];
+
+      myp5.background(...bg);
+      myp5.noStroke();
+      myp5.image(img, -25, -25, 50, 50, sx, sy, sw, sh);
+      await myp5.loadPixels();
+
+      // Premultiplied RGBA of one texel
+      const texel = (tx, ty) => {
+        tx = Math.min(Math.max(tx, 0), img.width - 1);
+        ty = Math.min(Math.max(ty, 0), img.height - 1);
+        const i = (ty * img.width + tx) * 4;
+        const a = img.pixels[i + 3] / 255;
+        return [
+          img.pixels[i] * a,
+          img.pixels[i + 1] * a,
+          img.pixels[i + 2] * a,
+          a
+        ];
+      };
+
+      let worst = 0;
+      for (let y = 0; y < myp5.height; y++) {
+        for (let x = 0; x < myp5.width; x++) {
+          // Where this pixel lands in the image, with texel centers on
+          // whole numbers
+          const u = sx + ((x + 0.5) * sw) / myp5.width - 0.5;
+          const v = sy + ((y + 0.5) * sh) / myp5.height - 0.5;
+          const [u0, v0] = [Math.floor(u), Math.floor(v)];
+          const [fu, fv] = [u - u0, v - v0];
+
+          const mixed = [0, 0, 0, 0];
+          for (const [dx, dy, w] of [
+            [0, 0, (1 - fu) * (1 - fv)],
+            [1, 0, fu * (1 - fv)],
+            [0, 1, (1 - fu) * fv],
+            [1, 1, fu * fv]
+          ]) {
+            const t = texel(u0 + dx, v0 + dy);
+            for (let c = 0; c < 4; c++) mixed[c] += t[c] * w;
+          }
+
+          for (let c = 0; c < 3; c++) {
+            const expected = mixed[c] + bg[c] * (1 - mixed[3]);
+            const actual = myp5.pixels[(y * myp5.width + x) * 4 + c];
+            worst = Math.max(worst, Math.abs(actual - expected));
+          }
+        }
+      }
+      expect(worst, 'largest difference from the CPU blend').to.be.at.most(4);
+    });
+
+    // On node there's no canvas, so images upload their raw pixels
+    test('premultiplies raw image pixels on upload', function () {
+      const writeSpy = vi.spyOn(myp5._renderer.queue, 'writeTexture');
+      const handle = myp5._renderer.createTexture({ width: 2, height: 1 });
+      const pixels = new Uint8ClampedArray([200, 100, 50, 128, 10, 20, 30, 0]);
+      myp5._renderer.uploadTextureFromSource(
+        handle,
+        { width: 2, height: 1, data: pixels },
+        { premultiply: true }
+      );
+      expect(Array.from(writeSpy.mock.calls[0][1])).to.deep.equal([
+        100, 50, 25, 128, 0, 0, 0, 0
+      ]);
+      // The original pixels shouldn't change
+      expect(Array.from(pixels)).to.deep.equal([200, 100, 50, 128, 10, 20, 30, 0]);
+      vi.restoreAllMocks();
+    });
+
+    test('does not touch raw data that is not an image', function () {
+      const writeSpy = vi.spyOn(myp5._renderer.queue, 'writeTexture');
+      const handle = myp5._renderer.createTexture({ width: 1, height: 1 });
+      const data = new Uint8ClampedArray([200, 100, 50, 128]);
+      myp5._renderer.uploadTextureFromSource(handle, {
+        width: 1,
+        height: 1,
+        data
+      });
+      expect(Array.from(writeSpy.mock.calls[0][1])).to.deep.equal([
+        200, 100, 50, 128
+      ]);
+      vi.restoreAllMocks();
+    });
+
+    // Textures are premultiplied, but hooks should still get unmultiplied
+    // colors, like in WebGL
+    test('hooks see unmultiplied colors from a translucent texture', async function () {
+      const img = myp5.createImage(1, 1);
+      img.loadPixels();
+      img.pixels.set([200, 100, 50, 128]);
+      img.updatePixels();
+
+      const shader = myp5.buildMaterialShader(
+        () => {
+          myp5.getPixelInputs(inputs => {
+            // Output the color the hook got so we can read it back
+            inputs.emissiveMaterial = inputs.color.rgb;
+            inputs.color = [0, 0, 0, 1];
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.background(0);
+      myp5.noStroke();
+      myp5.shader(shader);
+      myp5.texture(img);
+      myp5.rect(-25, -25, 50, 50);
+
+      await myp5.loadPixels();
+      const i = (25 * myp5.width + 25) * 4;
+      expect(myp5.pixels[i]).to.be.closeTo(200, 3);
+      expect(myp5.pixels[i + 1]).to.be.closeTo(100, 3);
+      expect(myp5.pixels[i + 2]).to.be.closeTo(50, 3);
     });
   });
 

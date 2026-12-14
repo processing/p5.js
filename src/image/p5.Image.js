@@ -8,6 +8,11 @@
  * drawing images to the main display canvas.
  */
 import Filters from './filters';
+import {
+  createImageBackend,
+  createImageData,
+  currentTimeMillis
+} from '#platform';
 import { Renderer } from '../core/p5.Renderer';
 import { downloadFile, _checkFileExtension } from '../io/utilities';
 
@@ -15,10 +20,7 @@ class Image {
   constructor(width, height) {
     this.width = width;
     this.height = height;
-    this.canvas = document.createElement('canvas');
-    this.canvas.width = this.width;
-    this.canvas.height = this.height;
-    this.drawingContext = this.canvas.getContext('2d');
+    this._backend = createImageBackend(this.width, this.height);
     this._pixelsState = this;
     this._pixelDensity = 1;
     //Object for working with GIFs, defaults to null
@@ -26,6 +28,14 @@ class Image {
     //For WebGL Texturing only: used to determine whether to reupload texture to GPU
     this._modified = false;
     this.pixels = [];
+  }
+
+  get canvas() {
+    return this._backend.canvas;
+  }
+
+  get drawingContext() {
+    return this._backend.drawingContext;
   }
 
   // This will get overwritten when exported as part of p5.
@@ -57,8 +67,8 @@ class Image {
       this._pixelDensity = density;
 
       // Adjust logical dimensions based on physical canvas dimensions and pixel density
-      this.width = this.canvas.width / density;
-      this.height = this.canvas.height / density;
+      this.width = this._backend.width / density;
+      this.height = this._backend.height / density;
 
       return this; // Return the image instance for chaining if needed
     } else {
@@ -72,7 +82,7 @@ class Image {
    */
   _animateGif(pInst) {
     const props = this.gifProperties;
-    const curTime = pInst._lastRealFrameTime || window.performance.now();
+    const curTime = pInst._lastRealFrameTime || currentTimeMillis();
     if (props.lastChangeTime === 0) {
       props.lastChangeTime = curTime;
     }
@@ -90,7 +100,7 @@ class Image {
           props.playing = false;
         } else {
           const ind = props.displayIndex % props.numFrames;
-          this.drawingContext.putImageData(props.frames[ind].image, 0, 0);
+          this._backend.setPixels(props.frames[ind].image, 0, 0);
           props.displayIndex = ind;
           this.setModified(true);
         }
@@ -171,7 +181,7 @@ class Image {
     const pd = this._pixelDensity;
     const w = this.width * pd;
     const h = this.height * pd;
-    const imageData = this.drawingContext.getImageData(0, 0, w, h);
+    const imageData = this._backend.getPixels(0, 0, w, h);
     // @todo this should actually set pixels per object, so diff buffers can
     // have diff pixel arrays.
     pixelsState.imageData = imageData;
@@ -289,7 +299,7 @@ class Image {
         pixelsState.imageData;
     }
 
-    this.drawingContext.putImageData(pixelsState.imageData, x, y, 0, 0, w, h);
+    this._backend.setPixels(pixelsState.imageData, x, y, { x: 0, y: 0, w, h });
     this.setModified(true);
   }
 
@@ -404,7 +414,6 @@ class Image {
     // return Renderer2D.prototype.get.apply(this, arguments);
     const pixelsState = this._pixelsState;
     const pd = this._pixelDensity;
-    const canvas = this.canvas;
 
     if (typeof x === 'undefined' && typeof y === 'undefined') {
       // get()
@@ -417,7 +426,12 @@ class Image {
 
       if (typeof w === 'undefined' && typeof h === 'undefined') {
         // get(x,y)
-        if (x < 0 || y < 0 || x >= canvas.width || y >= canvas.height) {
+        if (
+          x < 0 ||
+          y < 0 ||
+          x >= this._backend.width ||
+          y >= this._backend.height
+        ) {
           return [0, 0, 0, 0];
         }
 
@@ -428,16 +442,18 @@ class Image {
 
     const region = new Image(w * pd, h * pd);
     region.pixelDensity(pd);
-    region.canvas
-      .getContext('2d')
-      .drawImage(canvas, x, y, w * pd, h * pd, 0, 0, w * pd, h * pd);
+    region._backend.composite(
+      this._backend,
+      { x, y, w: w * pd, h: h * pd },
+      { x: 0, y: 0, w: w * pd, h: h * pd }
+    );
 
     return region;
   }
 
   _getPixel(x, y) {
     let imageData, index;
-    imageData = this.drawingContext.getImageData(x, y, 1, 1).data;
+    imageData = this._backend.getPixels(x, y, 1, 1).data;
     index = 0;
     return [
       imageData[index + 0],
@@ -574,12 +590,14 @@ class Image {
     y = Math.floor(y);
     const pixelsState = this._pixelsState;
     if (imgOrCol instanceof Image) {
-      this.drawingContext.save();
-      this.drawingContext.setTransform(1, 0, 0, 1, 0, 0);
-      this.drawingContext.scale(this._pixelDensity, this._pixelDensity);
-      this.drawingContext.clearRect(x, y, imgOrCol.width, imgOrCol.height);
-      this.drawingContext.drawImage(imgOrCol.canvas, x, y);
-      this.drawingContext.restore();
+      this._backend.replace(
+        imgOrCol._backend,
+        x,
+        y,
+        this._pixelDensity,
+        imgOrCol.width,
+        imgOrCol.height
+      );
     } else {
       let r = 0,
         g = 0,
@@ -737,10 +755,6 @@ class Image {
     const canvasWidth = Math.floor(width * pd);
     const canvasHeight = Math.floor(height * pd);
 
-    const tempCanvas = document.createElement('canvas');
-    tempCanvas.width = canvasWidth;
-    tempCanvas.height = canvasHeight;
-
     if (this.gifProperties) {
       const props = this.gifProperties;
       //adapted from github.com/LinusU/resize-image-data
@@ -759,47 +773,16 @@ class Image {
         }
       };
       for (let i = 0; i < props.numFrames; i++) {
-        const resizedImageData = this.drawingContext.createImageData(
-          canvasWidth,
-          canvasHeight
-        );
+        const resizedImageData = createImageData(canvasWidth, canvasHeight);
         nearestNeighbor(props.frames[i].image, resizedImageData);
         props.frames[i].image = resizedImageData;
       }
     }
 
-    tempCanvas
-      .getContext('2d')
-      .drawImage(
-        this.canvas,
-        0,
-        0,
-        this.canvas.width,
-        this.canvas.height,
-        0,
-        0,
-        canvasWidth,
-        canvasHeight
-      );
+    this._backend.resize(canvasWidth, canvasHeight);
 
-    // Resize the original canvas, which will clear its contents
     this.width = width;
     this.height = height;
-    this.canvas.width = canvasWidth;
-    this.canvas.height = canvasHeight;
-
-    //Copy the image back
-    this.drawingContext.drawImage(
-      tempCanvas,
-      0,
-      0,
-      canvasWidth,
-      canvasHeight,
-      0,
-      0,
-      canvasWidth,
-      canvasHeight
-    );
 
     if (this.pixels.length > 0) {
       this.loadPixels();
@@ -924,7 +907,12 @@ class Image {
   }
 
   _copyHelper(dstImage, srcImage, sx, sy, sw, sh, dx, dy, dw, dh) {
-    const s = srcImage.canvas.width / srcImage.width;
+    // Images draw through their backend, other sources (like graphics) through
+    // their canvas
+    const srcSurface = srcImage._backend ?? srcImage;
+    const s =
+      (srcSurface.canvas ? srcSurface.canvas.width : srcSurface.width) /
+      srcImage.width;
     // adjust coord system for 3D when renderer
     // ie top-left = -width/2, -height/2
     let sxMod = 0;
@@ -952,16 +940,10 @@ class Image {
       );
       dstImage.pop();
     } else {
-      dstImage.drawingContext.drawImage(
-        srcImage.canvas,
-        s * (sx + sxMod),
-        s * (sy + syMod),
-        s * sw,
-        s * sh,
-        dx,
-        dy,
-        dw,
-        dh
+      dstImage._backend.composite(
+        srcSurface,
+        { x: s * (sx + sxMod), y: s * (sy + syMod), w: s * sw, h: s * sh },
+        { x: dx, y: dy, w: dw, h: dh }
       );
     }
   }
@@ -1000,7 +982,6 @@ class Image {
     if (p5Image === undefined) {
       p5Image = this;
     }
-    const currBlend = this.drawingContext.globalCompositeOperation;
 
     let imgScaleFactor = this._pixelDensity;
     let maskScaleFactor = 1;
@@ -1020,31 +1001,25 @@ class Image {
       imgScaleFactor * this.height
     ];
 
-    this.drawingContext.globalCompositeOperation = 'destination-in';
     if (this.gifProperties) {
       for (let i = 0; i < this.gifProperties.frames.length; i++) {
-        this.drawingContext.putImageData(
-          this.gifProperties.frames[i].image,
-          0,
-          0
-        );
-        this.copy(...copyArgs);
-        this.gifProperties.frames[i].image = this.drawingContext.getImageData(
+        this._backend.setPixels(this.gifProperties.frames[i].image, 0, 0);
+        this._backend.mask(() => this.copy(...copyArgs));
+        this.gifProperties.frames[i].image = this._backend.getPixels(
           0,
           0,
           imgScaleFactor * this.width,
           imgScaleFactor * this.height
         );
       }
-      this.drawingContext.putImageData(
+      this._backend.setPixels(
         this.gifProperties.frames[this.gifProperties.displayIndex].image,
         0,
         0
       );
     } else {
-      this.copy(...copyArgs);
+      this._backend.mask(() => this.copy(...copyArgs));
     }
-    this.drawingContext.globalCompositeOperation = currBlend;
     this.setModified(true);
   }
 
@@ -1233,7 +1208,7 @@ class Image {
    * }
    */
   filter(operation, value) {
-    Filters.apply(this.canvas, Filters[operation], value);
+    this._backend.filter(Filters[operation], value);
     this.setModified(true);
   }
 
@@ -1357,13 +1332,10 @@ class Image {
    * @param  {(BLEND|DARKEST|LIGHTEST|DIFFERENCE|MULTIPLY|EXCLUSION|SCREEN|REPLACE|OVERLAY|HARD_LIGHT|SOFT_LIGHT|DODGE|BURN|ADD|NORMAL)} blendMode
    */
   blend(...args) {
-    const currBlend = this.drawingContext.globalCompositeOperation;
     const blendMode = args[args.length - 1];
     const copyArgs = Array.prototype.slice.call(args, 0, args.length - 1);
 
-    this.drawingContext.globalCompositeOperation = blendMode;
-    this.copy(...copyArgs);
-    this.drawingContext.globalCompositeOperation = currBlend;
+    this._backend.blend(blendMode, () => this.copy(...copyArgs));
     this.setModified(true);
   }
 
@@ -1447,7 +1419,6 @@ class Image {
     if (this.gifProperties) {
       encodeAndDownloadGif(this, filename);
     } else {
-      let htmlCanvas = this.canvas;
       extension =
         extension || _checkFileExtension(filename, extension)[1] || 'png';
 
@@ -1466,16 +1437,14 @@ class Image {
           break;
       }
 
-      htmlCanvas.toBlob(blob => {
+      this._backend.encode(mimeType).then(blob => {
         downloadFile(blob, filename, extension);
-      }, mimeType);
+      });
     }
   }
 
   async toBlob() {
-    return new Promise(resolve => {
-      this.canvas.toBlob(resolve);
-    });
+    return this._backend.encode();
   }
 
   // GIF Section
@@ -1515,7 +1484,7 @@ class Image {
       props.lastChangeTime = 0;
       props.loopCount = 0;
       props.displayIndex = 0;
-      this.drawingContext.putImageData(props.frames[0].image, 0, 0);
+      this._backend.setPixels(props.frames[0].image, 0, 0);
     }
   }
 
@@ -1598,7 +1567,7 @@ class Image {
         props.timeDisplayed = 0;
         props.lastChangeTime = 0;
         props.displayIndex = index;
-        this.drawingContext.putImageData(props.frames[index].image, 0, 0);
+        this._backend.setPixels(props.frames[index].image, 0, 0);
       } else {
         this._friendlyError(
           'Cannot set GIF to a frame number that is higher than total number of frames or below zero.',
