@@ -38,6 +38,22 @@ const FRAME_STATE = {
   PROMOTED: 2
 };
 
+// Textures store premultiplied alpha so that filtering works properly, like in
+// WebGL. copyExternalImageToTexture can do that for us with its
+// premultipliedAlpha option, but writeTexture just copies the bytes as they
+// are, so for raw pixels we have to do it ourselves.
+function premultiplyPixels(data) {
+  const out = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    out[i] = Math.round((data[i] * a) / 255);
+    out[i + 1] = Math.round((data[i + 1] * a) / 255);
+    out[i + 2] = Math.round((data[i + 2] * a) / 255);
+    out[i + 3] = a;
+  }
+  return out;
+}
+
 function rendererWebGPU(p5, fn) {
   const { Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } = ngpu;
   const { lineDefs } = getStrokeDefs((n, v, t) => `const ${n}: ${t} = ${v};\n`);
@@ -3168,7 +3184,11 @@ function rendererWebGPU(p5, fn) {
       return { gpuTexture, view: gpuTexture.createView() };
     }
 
-    uploadTextureFromSource({ gpuTexture }, source) {
+    uploadTextureFromSource(
+      { gpuTexture },
+      source,
+      { premultiply = false } = {}
+    ) {
       // Raw pixels, e.g. an ImageData
       // TODO check if this fixes #8703
       if (source.data) {
@@ -3176,7 +3196,8 @@ function rendererWebGPU(p5, fn) {
           { gpuTexture },
           source.data,
           source.width,
-          source.height
+          source.height,
+          premultiply
         );
         return;
       }
@@ -3188,7 +3209,7 @@ function rendererWebGPU(p5, fn) {
       try {
         this.queue.copyExternalImageToTexture(
           { source },
-          { texture: gpuTexture },
+          { texture: gpuTexture, premultipliedAlpha: true },
           [source.videoWidth || source.width, source.videoHeight || source.height]
         );
       } catch (e) {
@@ -3206,10 +3227,18 @@ function rendererWebGPU(p5, fn) {
       this.flushDraw();
     }
 
-    uploadTextureFromData({ gpuTexture }, data, width, height) {
+    // Some raw data isn't colors, like the packed font data, so only
+    // premultiply when we know it's image pixels.
+    uploadTextureFromData(
+      { gpuTexture },
+      data,
+      width,
+      height,
+      premultiply = false
+    ) {
       this.queue.writeTexture(
         { texture: gpuTexture },
-        data,
+        premultiply ? premultiplyPixels(data) : data,
         { bytesPerRow: width * 4, rowsPerImage: height },
         { width, height, depthOrArrayLayers: 1 }
       );
