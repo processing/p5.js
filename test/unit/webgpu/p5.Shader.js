@@ -2317,6 +2317,31 @@ suite('WebGPU p5.Shader', function () {
           assertRGB(rgb, [64, 191, 0]);
         });
 
+        test('copy on component writes through an alias made inside an if', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedVec3();
+            let w = myp5.sharedVec3();
+            const one = myp5.uniformFloat(() => 1);
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              w = [0.25, 0.5, 0.75];
+              const oldV = v;
+              const oldW = w;
+              if (one > 0.5) {
+                const a = v;
+                a.x = 0.9;
+              }
+              if (one < 0.5) {
+                const b = w;
+                b.x = 0.9;
+              }
+              inputs.color = [v.x, oldV.x, w.x + oldW.x, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [230, 64, 128]);
+        });
+
         test('keep aliases through a for that only reads', async () => {
           const rgb = await renderRGB(() => {
             let v = myp5.sharedVec3();

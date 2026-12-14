@@ -146,14 +146,10 @@ export class StrandsNode {
     const { id: newID } = swizzleWriteNode(ctx, base, lanes, value, name);
     this._storeVarying(newID);
 
-    if (base === this._current?.proxy && this._currentIsAtThisLevel()) {
-      // Mutate the shared value so earlier reads see the write.
+    if (base === this._current?.proxy) {
+      // Let aliases see the component write.
       base.id = newID;
       this._current.block = ctx.cfg.currentBlock;
-    } else if (this._readsAreValues()) {
-      // Mutating a value read outside this branch would leak into paths that
-      // skip it.
-      this._setCurrentValue(newID);
     } else {
       this._current = null;
     }
@@ -167,7 +163,12 @@ export class StrandsNode {
         return createStrandsNode(id, dimension, this.strandsContext);
       }
       if (this._restoreCurrent()) {
-        return this._current.proxy;
+        if (this._currentIsAtThisLevel()) {
+          return this._current.proxy;
+        }
+
+        // Keep writes inside the branch from affecting earlier aliases.
+        return this._setCurrentValue(this._current.proxy.id, this._current);
       }
 
       const { id: varyingID } = this._varyingReference();

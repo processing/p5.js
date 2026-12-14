@@ -5485,12 +5485,72 @@ suite('p5.Shader', function () {
                 });
               },
               [64, 191, 0]
+            ],
+            [
+              'alias made inside if',
+              () => {
+                let v = myp5.sharedVec3();
+                const one = myp5.uniformFloat(() => 1);
+                myp5.getPixelInputs(inputs => {
+                  v = [0.25, 0.5, 0.75];
+                  const old = v;
+                  let r = 0;
+                  if (one > 0.5) {
+                    const inner = v;
+                    v.x = 0.9;
+                    r = inner.x;
+                  }
+                  inputs.color = [r, v.x, old.x, 1];
+                  return inputs;
+                });
+              },
+              () => {
+                const one = myp5.uniformFloat(() => 1);
+                myp5.getPixelInputs(inputs => {
+                  let v = [0.25, 0.5, 0.75];
+                  const old = v;
+                  let r = 0;
+                  if (one > 0.5) {
+                    const inner = v;
+                    v.x = 0.9;
+                    r = inner.x;
+                  }
+                  inputs.color = [r, v.x, old.x, 1];
+                  return inputs;
+                });
+              },
+              [230, 230, 64]
             ]
           ];
           for (const [name, shared, local, expected] of cases) {
             assertRGB(renderRGB(local), expected, `local, ${name}`);
             assertRGB(renderRGB(shared), expected, `shared, ${name}`);
           }
+        });
+
+        test('copy on component writes through an alias made inside an if', () => {
+          const rgb = renderRGB(() => {
+            let v = myp5.sharedVec3();
+            let w = myp5.sharedVec3();
+            const one = myp5.uniformFloat(() => 1);
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              w = [0.25, 0.5, 0.75];
+              const oldV = v;
+              const oldW = w;
+              if (one > 0.5) {
+                const a = v;
+                a.x = 0.9;
+              }
+              if (one < 0.5) {
+                const b = w;
+                b.x = 0.9;
+              }
+              inputs.color = [v.x, oldV.x, w.x + oldW.x, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [230, 64, 128]);
         });
 
         test('keep aliases through an if or for that only reads', () => {
