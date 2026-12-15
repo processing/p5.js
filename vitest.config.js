@@ -1,11 +1,13 @@
 import { defineConfig, configDefaults } from 'vitest/config';
 import glsl from 'vite-plugin-glsl';
 import { playwright } from '@vitest/browser-playwright';
+import { msw } from 'msw/vite'
 
 const plugins = [
   glsl({
     minify: true
-  })
+  }),
+  msw()
 ];
 
 const hardwareWebGPUArgs = [
