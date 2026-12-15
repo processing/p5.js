@@ -1,10 +1,10 @@
 import { defineConfig, configDefaults } from 'vitest/config';
-import { string } from 'rollup-plugin-string';
+import glsl from 'vite-plugin-glsl';
 import { playwright } from '@vitest/browser-playwright';
 
 const plugins = [
-  string({
-    include: ['src/webgl/shaders/**/*']
+  glsl({
+    minify: true
   })
 ];
 

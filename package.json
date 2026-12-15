@@ -57,9 +57,9 @@
     "pixelmatch": "^7.2.0",
     "pkg-pr-new": "^0.0.80",
     "rolldown": "^1.2.0",
-    "rollup-plugin-string": "^3.0.0",
     "typescript": "^5.9.2",
     "vite": "^8.1.5",
+    "vite-plugin-glsl": "^1.6.4",
     "vitest": "^4.1.10"
   },
   "license": "LGPL-2.1",
