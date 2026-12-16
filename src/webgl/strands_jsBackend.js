@@ -151,20 +151,30 @@ export function createCpuHelpers(pInst) {
     return Array.isArray(value) ? out : out[0];
   };
 
-  const truncIndex = index => {
-    const i = Math.trunc(Number(index));
-    if (!Number.isFinite(i) || i < 0) {
+  // Indices are assumed to be valid integers
+  const checkIndex = (item, index) => {
+    if (item === undefined && !pInst?.constructor?.disableFriendlyErrors) {
       FES.userError(
         'type error',
         `Storage index out of bounds (${index}) in the CPU compute fallback.`
       );
     }
-    return i;
   };
 
-  // Read a struct field, converting p5 types to plain values for math.
+  const readArray = (buffer, index) => {
+    const value = buffer.data[index];
+    checkIndex(value, index);
+    return value;
+  };
+
+  const writeArray = (buffer, index, value) => {
+    checkIndex(buffer.data[index], index);
+    buffer.data[index] = value;
+  };
+
   const readFieldValue = (buffer, index, field) => {
-    const item = buffer.data[truncIndex(index)];
+    const item = buffer.data[index];
+    checkIndex(item, index);
     const value = item[field.name];
     if (value?.isVector) {
       return Array.from({ length: field.dim }, (_, i) =>
@@ -180,13 +190,14 @@ export function createCpuHelpers(pInst) {
 
   // Write a struct field, preserving the stored representation.
   const writeFieldValue = (buffer, index, field, value) => {
-    const item = buffer.data[truncIndex(index)];
+    const item = buffer.data[index];
+    checkIndex(item, index);
     const current = item[field.name];
     const parts = asComponents(value);
     if (current?.isVector) {
       const channels = ['x', 'y', 'z', 'w'];
       for (let i = 0; i < field.dim; i++) {
-        current[channels[i]] = Number(parts.length === 1 ? parts[0] : parts[i]);
+        current[channels[i]] = parts.length === 1 ? parts[0] : parts[i];
       }
       return;
     }
@@ -199,7 +210,7 @@ export function createCpuHelpers(pInst) {
       while (item[field.name].length < field.dim) item[field.name].push(0);
       return;
     }
-    item[field.name] = Number(parts[0]);
+    item[field.name] = parts[0];
   };
 
   const maxesForMode = () => {
@@ -222,18 +233,19 @@ export function createCpuHelpers(pInst) {
   };
 
   const writeSwiz = (buffer, index, field, pattern, value) => {
-    const i = truncIndex(index);
+    const item = buffer.data[index];
+    checkIndex(item, index);
     if (field === null) {
-      if (!Array.isArray(buffer.data[i])) {
+      if (!Array.isArray(item)) {
         FES.userError(
           'type error',
           `Cannot assign to "${pattern}" on a scalar storage value in the CPU compute fallback.`
         );
       }
-      buffer.data[i] = swizSet(buffer.data[i], pattern, value);
+      buffer.data[index] = swizSet(item, pattern, value);
       return;
     }
-    const current = buffer.data[i][field.name];
+    const current = item[field.name];
     if (current?.isVector) {
       const channels = ['x', 'y', 'z', 'w'];
       const parts = Array.from(
@@ -242,20 +254,18 @@ export function createCpuHelpers(pInst) {
       );
       const next = swizSet(parts, pattern, value);
       for (let k = 0; k < field.dim; k++) {
-        current[channels[k]] = Number(next[k]);
+        current[channels[k]] = next[k];
       }
       return;
     }
     if (current?.isColor) {
-      buffer.data[i][field.name] = makeColor(
-        swizSet(current._getRGBA(), pattern, value)
-      );
+      item[field.name] = makeColor(swizSet(current._getRGBA(), pattern, value));
       return;
     }
     if (Array.isArray(current)) {
       const next = swizSet(current, pattern, value);
       while (next.length < field.dim) next.push(0);
-      buffer.data[i][field.name] = next.slice(0, field.dim);
+      item[field.name] = next.slice(0, field.dim);
       return;
     }
     FES.userError(
@@ -544,7 +554,8 @@ export function createCpuHelpers(pInst) {
     unop,
     swiz,
     swizSet,
-    truncIndex,
+    readArray,
+    writeArray,
     readFieldValue,
     writeFieldValue,
     writeSwiz,
@@ -717,7 +728,7 @@ function emitArrayRead(g, dag, node) {
   if (node.identifier) {
     return `H.readFieldValue(__s[${JSON.stringify(name)}], ${index}, ${fieldLiteral(g, name, node.identifier)})`;
   }
-  return `__s[${JSON.stringify(name)}].data[H.truncIndex(${index})]`;
+  return `H.readArray(__s[${JSON.stringify(name)}], ${index})`;
 }
 
 function emitFunctionCall(g, dag, node) {
@@ -791,7 +802,7 @@ function emitAssignStatement(g, dag, nodeID) {
     if (target.identifier) {
       return `H.writeFieldValue(__s[${JSON.stringify(name)}], ${index}, ${fieldLiteral(g, name, target.identifier)}, ${source});`;
     }
-    return `__s[${JSON.stringify(name)}].data[H.truncIndex(${index})] = ${source};`;
+    return `H.writeArray(__s[${JSON.stringify(name)}], ${index}, ${source});`;
   }
   if (
     target.nodeType === NodeType.OPERATION &&

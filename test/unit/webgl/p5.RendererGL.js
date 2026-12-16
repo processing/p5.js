@@ -3720,6 +3720,20 @@ void main() {
         expect(result[0].position.y).to.be.closeTo(2, 0.001);
       });
 
+      test('reports an out-of-bounds struct index', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const particles = myp5.createStorage([
+          { position: myp5.createVector(0, 0), velocity: myp5.createVector(1, 2) }
+        ]);
+        const shader = myp5.buildComputeShader(
+          () => {
+          const d = myp5.uniformStorage(particles);
+          const i = myp5.index.x + 5;
+          d[i].position = d[i].position + d[i].velocity;
+        }, { myp5, particles });
+        expect(() => myp5.compute(shader, 1)).to.throw(/out of bounds/);
+      });
+
       test('pushes to storage lists from the shader', async function () {
         myp5.createCanvas(10, 10, myp5.WEBGL);
         const list = myp5.createStorageList(4);
@@ -3835,6 +3849,34 @@ void main() {
           { myp5, data }
         );
         expect(() => myp5.compute(shader, data, 2)).to.throw();
+      });
+
+      test('reports an out-of-bounds scalar read', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage(new Float32Array(2));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const i = myp5.index.x + 5;
+            d[i] = d[i] + 1;
+          },
+          { myp5, data }
+        );
+        expect(() => myp5.compute(shader, 1)).to.throw(/out of bounds/);
+      });
+
+      test('reports an out-of-bounds scalar write', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage(new Float32Array(2));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const i = myp5.index.x + 5;
+            d[i] = 1;
+          },
+          { myp5, data }
+        );
+        expect(() => myp5.compute(shader, 1)).to.throw(/out of bounds/);
       });
     });
 
