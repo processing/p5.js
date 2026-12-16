@@ -2902,5 +2902,112 @@ suite('WebGPU p5.Shader', function () {
         assert.notInclude(src, '0.1235');
       });
     });
+
+    suite('stroke shader tangent transforms', () => {
+      test('no-op getWorldInputs preserves uModelMatrix on tangents', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseStrokeShader().modify(
+          () => {
+            myp5.getWorldInputs(inputs => inputs);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0);
+        myp5.push();
+        myp5.camera(
+          200,
+          0,
+          myp5.height / 2 / Math.tan(myp5.PI / 6),
+          200,
+          0,
+          0,
+          0,
+          1,
+          0
+        );
+        myp5.translate(200, 0, 0);
+        myp5.rotateZ(myp5.PI / 2);
+        myp5.strokeShader(testShader);
+        myp5.stroke(255);
+        myp5.strokeWeight(12);
+        myp5.line(-15, 0, 15, 0);
+        myp5.pop();
+
+        await myp5.loadPixels();
+        const i = (25 * myp5.width + 29) * 4;
+        assert.approximately(myp5.pixels[i], 255, 5);
+        assert.approximately(myp5.pixels[i + 1], 255, 5);
+        assert.approximately(myp5.pixels[i + 2], 255, 5);
+      });
+
+      test('preserves getObjectInputs and getWorldInputs tangent edits', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseStrokeShader().modify(
+          () => {
+            myp5.getObjectInputs(inputs => {
+              inputs.tangentIn = [
+                -inputs.tangentIn.y,
+                inputs.tangentIn.x,
+                inputs.tangentIn.z
+              ];
+              inputs.tangentOut = [
+                -inputs.tangentOut.y,
+                inputs.tangentOut.x,
+                inputs.tangentOut.z
+              ];
+              return inputs;
+            });
+            myp5.getWorldInputs(inputs => inputs);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0);
+        myp5.strokeShader(testShader);
+        myp5.stroke(255);
+        myp5.strokeWeight(12);
+        myp5.line(-15, 0, 15, 0);
+
+        await myp5.loadPixels();
+        const i = (29 * myp5.width + 25) * 4;
+        assert.approximately(myp5.pixels[i], 0, 5);
+        assert.approximately(myp5.pixels[i + 1], 0, 5);
+        assert.approximately(myp5.pixels[i + 2], 0, 5);
+
+        const worldOnlyShader = myp5.baseStrokeShader().modify(
+          () => {
+            myp5.getWorldInputs(inputs => {
+              inputs.tangentIn = [
+                -inputs.tangentIn.y,
+                inputs.tangentIn.x,
+                inputs.tangentIn.z
+              ];
+              inputs.tangentOut = [
+                -inputs.tangentOut.y,
+                inputs.tangentOut.x,
+                inputs.tangentOut.z
+              ];
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+
+        myp5.background(0);
+        myp5.strokeShader(worldOnlyShader);
+        myp5.line(-15, 0, 15, 0);
+
+        await myp5.loadPixels();
+        const j = (29 * myp5.width + 25) * 4;
+        assert.approximately(myp5.pixels[j], 0, 5);
+        assert.approximately(myp5.pixels[j + 1], 0, 5);
+        assert.approximately(myp5.pixels[j + 2], 0, 5);
+      });
+    });
   });
 });
