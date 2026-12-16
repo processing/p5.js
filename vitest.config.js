@@ -1,6 +1,7 @@
 import { defineConfig, configDefaults } from 'vitest/config';
 import { string } from 'rollup-plugin-string';
 import { playwright } from '@vitest/browser-playwright';
+import path from 'node:path';
 
 const plugins = [
   string({
@@ -27,6 +28,14 @@ export default defineConfig({
     projects: [
       {
         plugins,
+        resolve: {
+          alias: {
+            '#platform': path.resolve(
+              import.meta.dirname,
+              './src/core/platform/browser.js'
+            )
+          }
+        },
         bench: {
           name: 'bench',
           root: './',
@@ -64,6 +73,14 @@ export default defineConfig({
       },
       {
         plugins,
+        resolve: {
+          alias: {
+            '#platform': path.resolve(
+              import.meta.dirname,
+              './src/core/platform/browser.js'
+            )
+          }
+        },
         bench: {
           name: 'bench',
           root: './',

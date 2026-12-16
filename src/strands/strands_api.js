@@ -124,10 +124,10 @@ function installBuiltinGlobalAccessors(strandsContext) {
     const spec = BUILTIN_GLOBAL_SPECS[name];
     const backingKey = `_strands_${name}`;
 
-    // Define on window for global mode only
+    // Define on globalThis for global mode only
     const inst = getRuntimeP5Instance();
     if (inst?._isGlobal) {
-      Object.defineProperty(window, name, {
+      Object.defineProperty(globalThis, name, {
         get: () => {
           if (strandsContext.active) {
             return getBuiltinGlobalNode(strandsContext, name);
@@ -218,7 +218,7 @@ function installInstanceIndexAccessor(strandsContext) {
 
   const inst = getRuntimeP5Instance();
   if (inst?._isGlobal) {
-    Object.defineProperty(window, 'instanceIndex', {
+    Object.defineProperty(globalThis, 'instanceIndex', {
       get: instanceIndexGetter,
       configurable: true
     });
@@ -259,7 +259,7 @@ function augmentFn(fn, p5, name, value) {
 
 // Install a temporary hook on the global, sketch and graphics APIs.
 function augmentFnTemporary(fn, strandsContext, name, value) {
-  installTemporaryProperty(strandsContext, window, name, value);
+  installTemporaryProperty(strandsContext, globalThis, name, value);
   installTemporaryProperty(strandsContext, fn, name, value);
   const GraphicsProto = strandsContext.p5?.Graphics?.prototype;
   if (GraphicsProto) {

@@ -17,20 +17,32 @@ function pointer(p5, fn, lifecycles) {
       'dblclick',
       'wheel'
     ];
-    for (const event of events) {
-      window.addEventListener(event, this[`_on${event}`].bind(this), {
-        passive: false,
-        signal: this._removeSignal
+    // TODO: maybe move to platform-dependent once there is a way to receive
+    // pointer events in node
+    if (typeof window !== 'undefined') {
+      for (const event of events) {
+        window.addEventListener(event, this[`_on${event}`].bind(this), {
+          passive: false,
+          signal: this._removeSignal
+        });
+      }
+
+      window.addEventListener(
+        'blur',
+        () => {
+          this.mouseIsPressed = false;
+        },
+        { signal: this._removeSignal }
+      );
+    } else if (setImmediate) {
+      // TEMP TODO: May need a slightly more cross platform solution
+      setImmediate(() => {
+        if (!this._renderer.elt.addEventListener) return;
+        for (const event of events) {
+          this._renderer.elt.addEventListener(event, this[`_on${event}`].bind(this));
+        }
       });
     }
-
-    window.addEventListener(
-      'blur',
-      () => {
-        this.mouseIsPressed = false;
-      },
-      { signal: this._removeSignal }
-    );
   };
 
   /**

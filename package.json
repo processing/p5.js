@@ -5,6 +5,7 @@
   "scripts": {
     "build": "rolldown -c",
     "dev": "vite preview/",
+    "dev:node": "concurrently -n build,server \"rolldown -c -w\" \"node --watch preview/node/sketch.mjs\"",
     "dev:global": "concurrently -n build,server \"rolldown -c -w\" \"npx vite preview/global/\"",
     "docs": "documentation build ./src/**/*.js ./src/**/**/*.js --shallow -o ./docs/data.json && node ./utils/convert.mjs",
     "bench": "vitest bench",
@@ -31,6 +32,7 @@
     "escodegen": "^2.1.0",
     "gifenc": "^1.0.3",
     "libtess": "^1.2.2",
+    "ngpu": "npm:@limzykenneth/ngpu@0.0.4",
     "omggif": "^1.0.10",
     "pako": "^2.1.0",
     "tl-util": "npm:@limzykenneth/tl-util@0.0.1",
@@ -64,6 +66,12 @@
   },
   "license": "LGPL-2.1",
   "browser": "./lib/p5.min.js",
+  "imports": {
+    "#platform": {
+      "node": "./dist/core/platform/node.js",
+      "default": "./dist/core/platform/browser.js"
+    }
+  },
   "exports": {
     ".": {
       "types": "./types/p5.d.ts",
@@ -126,5 +134,8 @@
       "test"
     ]
   },
-  "types": "./types/p5.d.ts"
+  "types": "./types/p5.d.ts",
+  "allowScripts": {
+    "@playwright/browser-chromium@1.63.0": true
+  }
 }

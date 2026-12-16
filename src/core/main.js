@@ -230,7 +230,7 @@ class p5 {
 
     try {
       await this.#_setup();
-    } 
+    }
     catch (error) {
       // Ensure loading indicator is cleaned up if setup rejects before
       // the normal postsetup lifecycle hook completes
@@ -266,7 +266,7 @@ class p5 {
       if (typeof context.setup === 'function') {
         await context.setup();
       }
-    } 
+    }
     catch (error) {
       await this._runLifecycleHook('postsetup');
       throw error;
@@ -358,7 +358,12 @@ class p5 {
       this._requestAnimId =
         typeof window !== 'undefined'
           ? window.requestAnimationFrame(boundDraw)
-          : setImmediate(boundDraw);
+            : setImmediate(() => {
+              if (!this._renderer.elt.poll()) {
+                process.exit(0);
+              }
+              boundDraw();
+            });
     }
   }
 

@@ -22,8 +22,6 @@ function textCore(p5, fn) {
   const LeadingScale = 1.275;
   const LinebreakRe = /\r?\n/g;
   const CommaDelimRe = /,\s+/;
-  const QuotedRe = /^".*"$/;
-  const SpecialCharRe = /\P{ASCII}/u; // Non-ascii
   const TabsRe = /\t/g;
 
   const FontVariationSettings = 'fontVariationSettings';
@@ -1340,25 +1338,10 @@ function textCore(p5, fn) {
     p => RendererTextProps[p].isShorthand
   );
 
-  // allowable values for font-stretch property for context2d.font
-  const FontStretchKeys = [
-    'ultra-condensed',
-    'extra-condensed',
-    'condensed',
-    'semi-condensed',
-    'normal',
-    'semi-expanded',
-    'expanded',
-    'extra-expanded',
-    'ultra-expanded'
-  ];
-
-  let contextQueue, cachedDiv; // lazy
-
   ////////////////////////////// start API ///////////////////////////////
 
   Renderer.prototype.text = function (str, x, y, width, height) {
-    let setBaseline = this.textDrawingContext().textBaseline; // store baseline
+    let setBaseline = this._textMeasurer().getBaseline(); // store baseline
 
     // adjust {x,y,w,h} properties based on rectMode
     ({ x, y, width, height } = this._handleRectMode(x, y, width, height));
@@ -1372,7 +1355,7 @@ function textCore(p5, fn) {
     // render each line at the adjusted position
     lines.forEach(line => this._renderText(line.text, line.x, line.y));
 
-    this.textDrawingContext().textBaseline = setBaseline; // restore baseline
+    this._textMeasurer().setBaseline(setBaseline); // restore baseline
   };
 
   /**
@@ -1451,7 +1434,7 @@ function textCore(p5, fn) {
    */
   Renderer.prototype.textAscent = function (txt = '') {
     if (!txt.length) return this.fontAscent();
-    return this.textDrawingContext().measureText(txt).actualBoundingBoxAscent;
+    return this._textMeasurer().measure(txt).actualBoundingBoxAscent;
   };
 
   /**
@@ -1459,7 +1442,7 @@ function textCore(p5, fn) {
    * @private
    */
   Renderer.prototype.fontAscent = function () {
-    return this.textDrawingContext().measureText('_').fontBoundingBoxAscent;
+    return this._textMeasurer().measure('_').fontBoundingBoxAscent;
   };
 
   /**
@@ -1470,11 +1453,11 @@ function textCore(p5, fn) {
    */
   Renderer.prototype.textDescent = function (txt = '') {
     if (!txt.length) return this.fontDescent();
-    return this.textDrawingContext().measureText(txt).actualBoundingBoxDescent;
+    return this._textMeasurer().measure(txt).actualBoundingBoxDescent;
   };
 
   Renderer.prototype.fontDescent = function () {
-    return this.textDrawingContext().measureText('_').fontBoundingBoxDescent;
+    return this._textMeasurer().measure('_').fontBoundingBoxDescent;
   };
 
   // setters/getters for text properties //////////////////////////
@@ -1597,16 +1580,14 @@ function textCore(p5, fn) {
       return props;
     }, {});
 
-    let el = this._cachedDiv(defaults);
-    el.style.font = font;
-    let style = getComputedStyle(el);
+    let style = this._textMeasurer().parseFontShorthand(font, defaults);
     ShorthandFontProps.forEach(prop => {
       this.states[prop] = style[prop];
       if (debug)
         console.log('  this.states.' + prop + '="' + style[prop] + '"');
     });
 
-    return { family: style.fontFamily, size: style.fontSize };
+    return { family: style.family, size: style.size };
   };
 
   Renderer.prototype.textLeading = function (leading) {
@@ -1675,15 +1656,15 @@ function textCore(p5, fn) {
   /**
    * Sets/gets a single text property for the renderer (eg. fontStyle, fontStretch, etc.)
    * The property to be set can be a mapped or unmapped property on `this.states` or a property
-   * on `this.textDrawingContext()` or on `this.canvas.style`
-   * The property to get can exist in `this.states` or `this.textDrawingContext()` or `this.canvas.style`
+   * on the text measurer's context or on its `canvas.style`
+   * The property to get can exist in `this.states` or on the text measurer's context
    * @private
    */
   Renderer.prototype.textProperty = function (prop, value, opts) {
     let modified = false,
       debug = opts?.debug || false;
 
-    // getter: return option from this.states or this.textDrawingContext()
+    // getter: return option from this.states or the text measurer's context
     if (typeof value === 'undefined') {
       let props = this.textProperties();
       if (prop in props) return props[prop];
@@ -1699,12 +1680,12 @@ function textCore(p5, fn) {
       }
     }
     // does it exist in CanvasRenderingContext2D ?
-    else if (prop in this.textDrawingContext()) {
+    else if (this._textMeasurer().hasContextProperty(prop)) {
       this._setContextProperty(prop, value, debug);
       modified = true;
     }
     // does it exist in the canvas.style ?
-    else if (prop in this.textCanvas().style) {
+    else if (this._textMeasurer().hasStyleProperty(prop)) {
       this._setCanvasStyleProperty(prop, value, debug);
       modified = true;
     } else {
@@ -1729,16 +1710,16 @@ function textCore(p5, fn) {
     }
 
     // getter: get props from drawingContext
-    let context = this.textDrawingContext();
+    let measurer = this._textMeasurer();
     properties = ContextTextProps.reduce((props, p) => {
-      props[p] = context[p];
+      props[p] = measurer.getContextProperty(p);
       return props;
     }, {});
 
     // add renderer props
     Object.keys(RendererTextProps).forEach(p => {
       if (RendererTextProps[p]?.type === 'Context2d') {
-        properties[p] = context[p];
+        properties[p] = measurer.getContextProperty(p);
       } else {
         // a renderer.states property
         if (p === 'textFont') {
@@ -1782,8 +1763,8 @@ function textCore(p5, fn) {
     height,
     opts
   ) {
-    let context = this.textDrawingContext();
-    let setBaseline = context.textBaseline;
+    let measurer = this._textMeasurer();
+    let setBaseline = measurer.getBaseline();
     let { textLeading, textAlign } = this.states;
 
     // adjust width, height based on current rectMode
@@ -1827,7 +1808,7 @@ function textCore(p5, fn) {
       }
     }
 
-    context.textBaseline = setBaseline; // restore baseline
+    measurer.setBaseline(setBaseline); // restore baseline
 
     return { bounds, lines };
   };
@@ -1868,23 +1849,7 @@ function textCore(p5, fn) {
       this._handleFontVariationSettings(value);
     }
 
-    // lets try to set it on the canvas style
-    this.textCanvas().style[opt] = value;
-
-    // check if the value was set successfully
-    if (this.textCanvas().style[opt] !== value) {
-      // fails on precision for floating points, also quotes and spaces
-
-      if (debug)
-        console.warn(
-          `Unable to set '${opt}' property` + // FES?
-            ' on canvas.style. It may not be supported. Expected "' +
-            value +
-            '" but got: "' +
-            this.textCanvas().style[opt] +
-            "'"
-        );
-    }
+    this._textMeasurer().setStyleProperty(opt, value, debug);
   };
 
   /*
@@ -1943,16 +1908,7 @@ function textCore(p5, fn) {
     Otherwise, add the property to the context-queue for later application
   */
   Renderer.prototype._setContextProperty = function (prop, val, debug = false) {
-    // check if the value is actually different, else short-circuit
-    if (this.textDrawingContext()[prop] === val) {
-      return this._pInst;
-    }
-
-    // otherwise, we will set the property directly on the `this.textDrawingContext()`
-    // by adding [property, value] to context-queue for later application
-    (contextQueue ??= []).push([prop, val]);
-
-    if (debug) console.log('queued context2d.' + prop + '="' + val + '"');
+    this._textMeasurer().setContextProperty(prop, val, debug);
   };
 
   /*
@@ -2004,29 +1960,7 @@ function textCore(p5, fn) {
     if (isNumString(theSize)) {
       return parseFloat(theSize);
     }
-    let ele = this._cachedDiv({ fontSize: theSize });
-    ele.style.fontSize = theSize;
-    ele.style.fontFamily = family;
-    let fontSizeStr = getComputedStyle(ele).fontSize;
-    let fontSize = parseFloat(fontSizeStr);
-    if (typeof fontSize !== 'number') {
-      throw Error('textSize: invalid font-size');
-    }
-    return fontSize;
-  };
-
-  Renderer.prototype._cachedDiv = function (props) {
-    if (typeof cachedDiv === 'undefined') {
-      let ele = document.createElement('div');
-      ele.ariaHidden = 'true';
-      ele.style.display = 'none';
-      Object.entries(props).forEach(([prop, val]) => {
-        ele.style[prop] = val;
-      });
-      this.textCanvas().appendChild(ele);
-      cachedDiv = ele;
-    }
-    return cachedDiv;
+    return this._textMeasurer().parseSizePx(theSize, family);
   };
 
   /*
@@ -2064,8 +1998,7 @@ function textCore(p5, fn) {
   Renderer.prototype._processLines = function (str, width, height) {
     if (typeof width !== 'undefined') {
       // only for text with bounds
-      let drawingContext = this.textDrawingContext();
-      if (drawingContext.textBaseline === fn.BASELINE) {
+      if (this._textMeasurer().getBaseline() === fn.BASELINE) {
         this.drawingContext.textBaseline = fn.TOP;
       }
     }
@@ -2173,7 +2106,7 @@ function textCore(p5, fn) {
     Get the (tight) width of a single line of text
   */
   Renderer.prototype._textWidthSingle = function (s) {
-    let metrics = this.textDrawingContext().measureText(s);
+    let metrics = this._textMeasurer().measure(s);
     let abl = metrics.actualBoundingBoxLeft;
     let abr = metrics.actualBoundingBoxRight;
     return abr + abl;
@@ -2183,14 +2116,14 @@ function textCore(p5, fn) {
     Get the (loose) width of a single line of text as specified by the font
   */
   Renderer.prototype._fontWidthSingle = function (s) {
-    return this.textDrawingContext().measureText(s).width;
+    return this._textMeasurer().measure(s).width;
   };
 
   /*
     Get the (tight) bounds of a single line of text based on its actual bounding box
   */
   Renderer.prototype._textBoundsSingle = function (s, x = 0, y = 0) {
-    let metrics = this.textDrawingContext().measureText(s);
+    let metrics = this._textMeasurer().measure(s);
     let asc = metrics.actualBoundingBoxAscent;
     let desc = metrics.actualBoundingBoxDescent;
     let abl = metrics.actualBoundingBoxLeft;
@@ -2202,7 +2135,7 @@ function textCore(p5, fn) {
     Get the (loose) bounds of a single line of text based on its font's bounding box
   */
   Renderer.prototype._fontBoundsSingle = function (s, x = 0, y = 0) {
-    let metrics = this.textDrawingContext().measureText(s);
+    let metrics = this._textMeasurer().measure(s);
     let asc = metrics.fontBoundingBoxAscent;
     let desc = metrics.fontBoundingBoxDescent;
     x -= this._xAlignOffset(this.states.textAlign, metrics.width);
@@ -2289,104 +2222,39 @@ function textCore(p5, fn) {
     return s.replace(TabsRe, '  ').split(LinebreakRe);
   };
 
-  /*
-    Parse the font-family string to handle complex names, fallbacks, etc.
-  */
-  Renderer.prototype._parseFontFamily = function (familyStr) {
-    let parts = familyStr.split(CommaDelimRe);
-    let family = parts
-      .map(part => {
-        part = part.trim();
-        if (
-          (part.indexOf(' ') > -1 || SpecialCharRe.test(part)) &&
-          !QuotedRe.test(part)
-        ) {
-          part = `"${part}"`; // quote font names with spaces
-        }
-        return part;
-      })
-      .join(', ');
-
-    return family;
-  };
-
   Renderer.prototype._applyFontString = function () {
-    /*
-      Create the font-string according to the CSS font-string specification:
-      If font is specified as a shorthand for several font-related properties, then:
-      - it must include values for: <font-size> and <font-family>
-      - it may optionally include values for:
-          [<font-style>, <font-variant>, <font-weight>, <font-stretch>, <line-height>]
-      Format:
-      - font-style, font-variant and font-weight must precede font-size
-      - font-variant may only specify the values defined in CSS 2.1, that is 'normal' and 'small-caps'.
-      - font-stretch may only be a single keyword value.
-      - line-height must immediately follow font-size, preceded by "/", eg 16px/3.
-      - font-family must be the last value specified.
-    */
     let { textFont, textSize, lineHeight, fontStyle, fontWeight, fontVariant } =
       this.states;
-    let drawingContext = this.textDrawingContext();
 
-    let family = this._parseFontFamily(textFont.family);
-    let style = fontStyle !== fn.NORMAL ? `${fontStyle} ` : '';
-    let weight = fontWeight !== fn.NORMAL ? `${fontWeight} ` : '';
-    let variant = fontVariant !== fn.NORMAL ? `${fontVariant} ` : '';
-    let fsize =
-      `${textSize}px` + (lineHeight !== fn.NORMAL ? `/${lineHeight} ` : ' ');
-    let fontString = `${style}${variant}${weight}${fsize}${family}`.trim();
-    //console.log('fontString="' + fontString + '"');
-
-    // set the font string on the context
-    drawingContext.font = fontString;
-
-    // verify that it was set successfully
-    if (drawingContext.font !== fontString) {
-      let expected = fontString;
-      let actual = drawingContext.font;
-      if (expected !== actual) {
-        //console.warn(`Unable to set font property on context2d. It may not be supported.`);
-        //console.log('Expected "' + expected + '" but got: "' + actual + '"'); // TMP
-        return false;
-      }
-    }
-    return true;
+    return this._textMeasurer().setFont({
+      family: textFont.family,
+      size: textSize,
+      style: fontStyle,
+      weight: fontWeight,
+      variant: fontVariant,
+      lineHeight,
+      font: textFont.font
+    });
   };
 
   /*
-    Apply the text properties in `this.states` to the `this.textDrawingContext()`
+    Apply the text properties in `this.states` to the text measurer
     Then apply any properties in the context-queue
    */
   Renderer.prototype._applyTextProperties = function (debug = false) {
     this._applyFontString();
 
     // set these after the font so they're not overridden
-    let context = this.textDrawingContext();
-    context.direction = this.states.direction;
-    context.textAlign = this.states.textAlign;
-    context.textBaseline = this.states.textBaseline;
+    let measurer = this._textMeasurer();
+    measurer.setDirection(this.states.direction);
+    measurer.setAlign(this.states.textAlign);
+    measurer.setBaseline(this.states.textBaseline);
 
     // set manually as (still) not fully supported as part of font-string
-    let stretch = this.states.fontStretch;
-    if (FontStretchKeys.includes(stretch) && context.fontStretch !== stretch) {
-      context.fontStretch = stretch;
-    }
+    measurer.setStretch(this.states.fontStretch);
 
     // apply each property in queue after the font so they're not overridden
-    while (contextQueue?.length) {
-      let [prop, val] = contextQueue.shift();
-      if (debug)
-        console.log('apply context property "' + prop + '" = "' + val + '"');
-      context[prop] = val;
-
-      // check if the value was set successfully
-      if (context[prop] !== val) {
-        console.warn(
-          `Unable to set '${prop}' property on context2d. It may not be supported.`
-        ); // FES?
-        console.log('Expected "' + val + '" but got: "' + context[prop] + '"');
-      }
-    }
+    measurer.applyPending(debug);
 
     return this._pInst;
   };

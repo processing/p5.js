@@ -2,6 +2,7 @@ import { parse } from 'acorn';
 import { simple as walk } from 'acorn-walk';
 import * as constants from '../core/constants';
 import { FES } from './fes';
+import { getUserScript } from '#platform';
 
 // List of functions to ignore as they either are meant to be re-defined or
 // generate false positive outputs.
@@ -207,10 +208,8 @@ export const verifierUtils = {
    * @returns {Promise<string>} The user's code as a string.
    */
   getUserCode: async function () {
-    // TODO: think of a more robust way to get the user's code. Refer to
-    // https://github.com/processing/p5.js/pull/7293.
-    const scripts = document.querySelectorAll('script');
-    const userCodeScript = scripts[scripts.length - 1];
+    const userCodeScript = getUserScript();
+    if (!userCodeScript) return '';
     const userCode = await verifierUtils.fetchScript(userCodeScript);
 
     return userCode;

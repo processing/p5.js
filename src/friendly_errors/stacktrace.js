@@ -261,13 +261,14 @@ export const errorStackParser = new ErrorStackParser();
  * @private
  * @param {Error} error
  * @param {Array} stacktrace
+ * @param p5 The p5 global, which has the log cache
  *
  * @returns {Array} An array with two elements, [isInternal, friendlyStack]
  *                 isInternal: a boolean value indicating whether the error
  *                             happened internally
  *                 friendlyStack: the filtered (simplified) stacktrace
  */
-export const processStack = (error, stacktrace) => {
+export const processStack = (error, stacktrace, p5) => {
   // cannot process a stacktrace that doesn't exist
   if (!stacktrace) return [false, null];
 
