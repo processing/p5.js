@@ -121,8 +121,8 @@ fn main(input: StrokeVertexInput) -> StrokeVertexOutput {
 
 // @p5 ifdef StrokeVertex getWorldInputs
   inputs.position = (model.uModelMatrix * vec4<f32>(inputs.position, 1.)).xyz;
-  inputs.tangentIn = (model.uModelMatrix * vec4<f32>(input.aTangentIn, 1.)).xyz;
-  inputs.tangentOut = (model.uModelMatrix * vec4<f32>(input.aTangentOut, 1.)).xyz;
+  inputs.tangentIn = (model.uModelMatrix * vec4<f32>(input.aTangentIn, 0.)).xyz;
+  inputs.tangentOut = (model.uModelMatrix * vec4<f32>(input.aTangentOut, 0.)).xyz;
   inputs = HOOK_getWorldInputs(inputs);
 // @p5 endif
 
