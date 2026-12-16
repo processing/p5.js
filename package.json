@@ -54,7 +54,7 @@
     "oxc-parser": "^0.163.0",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.75.0",
-    "pixelmatch": "^8.0.0",
+    "pixelmatch": "^7.2.0",
     "pkg-pr-new": "^0.0.95",
     "rolldown": "^1.5.0",
     "typescript": "^5.9.2",
