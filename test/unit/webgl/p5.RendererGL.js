@@ -3838,6 +3838,59 @@ void main() {
       });
     });
 
+    suite('CPU fallback warning', function () {
+      let friendlySpy;
+
+      function makeComputeShader() {
+        const data = myp5.createStorage(new Float32Array(1));
+        return myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            d[myp5.index.x] = 1;
+          },
+          { myp5, data }
+        );
+      }
+
+      beforeEach(function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+      });
+
+      afterEach(function () {
+        if (friendlySpy) friendlySpy.mockRestore();
+        friendlySpy = null;
+      });
+
+      test('logs once across dispatches', function () {
+        const shader = makeComputeShader();
+        friendlySpy = vi.spyOn(p5, '_friendlyError');
+        myp5.compute(shader, 1);
+        myp5.compute(shader, 1);
+        expect(friendlySpy).toHaveBeenCalledTimes(1);
+      });
+
+      test('is skipped when FES is disabled', function () {
+        const shader = makeComputeShader();
+        const previous = p5.disableFriendlyErrors;
+        p5.disableFriendlyErrors = true;
+        friendlySpy = vi.spyOn(p5, '_friendlyError');
+        try {
+          myp5.compute(shader, 1);
+          expect(friendlySpy).not.toHaveBeenCalled();
+        } finally {
+          p5.disableFriendlyErrors = previous;
+        }
+      });
+
+      test('is skipped when WebGL fallback was explicitly enabled', function () {
+        const shader = makeComputeShader();
+        myp5.enableWebGLFallback();
+        friendlySpy = vi.spyOn(p5, '_friendlyError');
+        myp5.compute(shader, 1);
+        expect(friendlySpy).not.toHaveBeenCalled();
+      });
+    });
+
     suite('render shaders reading CPU storage', function () {
       test('filter shaders read storage (Game of Life display pattern)', function () {
         myp5.createCanvas(10, 10, myp5.WEBGL);

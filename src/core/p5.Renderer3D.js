@@ -2914,17 +2914,20 @@ function renderer3D(p5, fn) {
     }
 
     const isStorage = x?._isStorageBuffer || x?._isStorageList;
-    if (isStorage && (y !== undefined || z !== undefined)) {
-      throw new Error(
-        'compute() only accepts a StorageBuffer or StorageList as a one-dimensional count. Omit y and z.'
-      );
-    }
-
     let count = x;
     if (count?._isStorageBuffer) {
       count = count.length;
-    } else if (!count?._isStorageList) {
-      if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
+    }
+
+    // Argument checks are dev-time help, and this runs once per dispatch. Skip
+    // them for sketches that opt out of friendly errors.
+    if (!p5.disableFriendlyErrors) {
+      if (isStorage && (y !== undefined || z !== undefined)) {
+        throw new Error(
+          'compute() only accepts a StorageBuffer or StorageList as a one-dimensional count. Omit y and z.'
+        );
+      }
+      if (!isStorage && (!Number.isInteger(count) || count < 0)) {
         throw new Error(
           'compute() requires a non-negative integer count, a StorageBuffer, or a StorageList.'
         );

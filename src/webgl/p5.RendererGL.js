@@ -353,6 +353,7 @@ class RendererGL extends Renderer3D {
 
     // Storage buffers for compute shaders
     this._storageBuffers = new Set();
+    this._warnedCpuFallback = false;
   }
 
   setupContext() {
@@ -2506,11 +2507,14 @@ class RendererGL extends Renderer3D {
     }
 
     if (
-      this.rendererType !== constants.WEBGPU &&
-      !this._pInst._webglFallbackEnabled
+      !this._pInst.constructor.disableFriendlyErrors &&
+      !this._pInst._webglFallbackEnabled &&
+      !this._warnedCpuFallback
     ) {
-      console.warn(
-        'Compute is running on CPU (slower than GPU). Use WEBGPU for real GPU compute.'
+      this._warnedCpuFallback = true;
+      this._pInst.constructor._friendlyError(
+        'Compute is running on CPU (slower than GPU). Use WEBGPU for real GPU compute.',
+        'compute'
       );
     }
     runCpuCompute(shader, x, y, z);

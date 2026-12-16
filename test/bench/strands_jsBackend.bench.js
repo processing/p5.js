@@ -92,9 +92,7 @@ describe('Strands CPU compute fallback', () => {
     () => {
       for (let i = 0; i < loopState.manualParticles.length; i++) {
         const particle = loopState.manualParticles[i];
-        particle.position = particle.position
-          .copy()
-          .add(particle.velocity);
+        particle.position = particle.position.add(particle.velocity);
       }
     },
     {
