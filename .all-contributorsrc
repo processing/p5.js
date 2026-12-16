@@ -7689,6 +7689,15 @@
       "contributions": [
         "doc"
       ]
+    },
+    {
+      "login": "Bastes",
+      "name": "Michel Belleville",
+      "avatar_url": "https://avatars.githubusercontent.com/u/10667?v=4",
+      "profile": "http://brouillon-de-culture.com/",
+      "contributions": [
+        "code"
+      ]
     }
   ],
   "repoType": "github",
