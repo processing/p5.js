@@ -1052,6 +1052,46 @@ if (typeof p5 !== 'undefined') {
  */
 
 /**
+ * @typedef {Object} FieldColorHook
+ * @property {any} texCoord
+ * @property {function(): undefined} begin
+ * @property {function(): undefined} end
+ * @property {function(color: any): void} set
+ */
+
+/**
+ * @property {FieldColorHook} fieldColor
+ * @description
+ * A shader hook block that sets the color for each pixel in a color field shader. This hook can be used inside <a href="#/p5/buildColorFieldShader">`buildColorFieldShader()`</a> to control the output color for each pixel.
+ *
+ * `fieldColor` has the following property:
+ * - `texCoord`: a two-component vector representing the position of the pixel on the canvas, with `x` and `y` each between 0 and 1.
+ *
+ * Call `.set()` on the hook with a vector with four components (red, green, blue, alpha) to update the final color.
+ *
+ * This hook is available in:
+ * - <a href="#/p5/buildColorFieldShader">`buildColorFieldShader()`</a>
+ *
+ * @example
+ * let myField;
+ * function setup() {
+ *   createCanvas(200, 200, WEBGL);
+ *   myField = buildColorFieldShader(stripes);
+ * }
+ *
+ * function stripes() {
+ *   fieldColor.begin();
+ *   let x = fieldColor.texCoord.x;
+ *   fieldColor.set(mix([1, 0.8, 0, 1], [0.2, 0, 0.6, 1], sin(x * 20) / 2 + 0.5));
+ *   fieldColor.end();
+ * }
+ *
+ * function draw() {
+ *   colorField(myField);
+ * }
+ */
+
+/**
  * @typedef {Object} ObjectInputsHook
  * @property {any} position
  * @property {any} normal

@@ -506,6 +506,55 @@ suite('p5.Shader', function () {
       }).not.toThrowError();
     });
 
+    test('buildColorFieldShader colors the canvas from texCoord', () => {
+      myp5.createCanvas(5, 5, myp5.WEBGL);
+      myp5.pixelDensity(1);
+      const myShader = myp5.buildColorFieldShader(() => {
+        fieldColor.begin();
+        fieldColor.set([1, 0, 0, 1]);
+        fieldColor.end();
+      });
+      myp5.background(0);
+      myp5.colorField(myShader);
+      myp5.loadPixels();
+      expect(Array.from(myp5.pixels.slice(0, 4))).toEqual([255, 0, 0, 255]);
+    });
+
+    test('colorField does not leave depth behind for later geometry', () => {
+      myp5.createCanvas(5, 5, myp5.WEBGL);
+      myp5.pixelDensity(1);
+      const myShader = myp5.buildColorFieldShader(() => {
+        fieldColor.begin();
+        fieldColor.set([1, 0, 0, 1]);
+        fieldColor.end();
+      });
+      myp5.background(0);
+      myp5.colorField(myShader);
+      myp5.noStroke();
+      myp5.fill(0, 0, 255);
+      // Slightly behind the field's plane, so it only shows if the field's
+      // depth was cleared afterwards
+      myp5.translate(0, 0, -1);
+      myp5.plane(myp5.width * 2, myp5.height * 2);
+      myp5.loadPixels();
+      expect(Array.from(myp5.pixels.slice(0, 4))).toEqual([0, 0, 255, 255]);
+    });
+
+    test('colorField still draws after noFill()', () => {
+      myp5.createCanvas(5, 5, myp5.WEBGL);
+      myp5.pixelDensity(1);
+      const myShader = myp5.buildColorFieldShader(() => {
+        fieldColor.begin();
+        fieldColor.set([1, 0, 0, 1]);
+        fieldColor.end();
+      });
+      myp5.background(0);
+      myp5.noFill();
+      myp5.colorField(myShader);
+      myp5.loadPixels();
+      expect(Array.from(myp5.pixels.slice(0, 4))).toEqual([255, 0, 0, 255]);
+    });
+
     test('accepts an arrow function with an unparenthesized parameter', () => {
       myp5.createCanvas(5, 5, myp5.WEBGL);
       expect(() => {
@@ -5337,6 +5386,28 @@ suite('p5.Shader', function () {
         assert.isNumber(pixelColor[1]);
         assert.isNumber(pixelColor[2]);
       });
+
+      test('custom sampler2D uniform works on a 2D canvas filter shader (#9459)', () => {
+        myp5.createCanvas(50, 50); // 2D canvas, not WEBGL
+
+        const testShader = myp5.createFilterShader(`
+          precision highp float;
+          uniform sampler2D tex0;
+          uniform sampler2D myTexture;
+          varying vec2 vTexCoord;
+          void main() {
+            gl_FragColor = texture2D(myTexture, vTexCoord);
+          }
+        `);
+
+        const img = myp5.createImage(2, 1);
+
+        // Used to throw `ReferenceError: Framebuffer is not defined` because
+        // filterRenderer2D.js's getTexture() referenced Framebuffer without
+        // importing it, which only ever got hit for custom sampler2D
+        // uniforms (not the built-in tex0).
+        assert.doesNotThrow(() => testShader.setUniform('myTexture', img));
+      });
     });
 
     suite('noise()', () => {
@@ -6245,6 +6316,26 @@ suite('p5.Shader', function () {
         assert.approximately(pixelColor[2], 64, 5); // uM[2][2] = 0.25
       });
   });
+
+    suite('float literals (#8884)', () => {
+      test('keep full precision instead of rounding to 4 decimals', () => {
+        myp5.createCanvas(5, 5, myp5.WEBGL);
+        const testShader = myp5.baseFilterShader().modify(
+          () => {
+            myp5.getColor(() => {
+              return [0.00001, 0.123456, 1, 1];
+            });
+          },
+          { myp5 }
+        );
+        myp5.filter(testShader);
+
+        const src = testShader.fragSrc();
+        assert.include(src, '0.00001');
+        assert.include(src, '0.123456');
+        assert.notInclude(src, '0.1235');
+      });
+    });
   });
 
   suite('p5.strands error messages', () => {
