@@ -3895,6 +3895,130 @@ void main() {
         );
         expect(() => myp5.compute(shader, 1)).to.throw(/out of bounds/);
       });
+
+      test('evaluates every binary operation with a dedicated helper', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(16));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const a = 7;
+            const b = 2;
+            dst[0] = a + b;
+            dst[1] = a - b;
+            dst[2] = a * b;
+            dst[3] = a / b;
+            dst[4] = a % b;
+            dst[5] = a > b ? 1 : 0;
+            dst[6] = a >= b ? 1 : 0;
+            dst[7] = a < b ? 1 : 0;
+            dst[8] = a <= b ? 1 : 0;
+            dst[9] = a === b ? 1 : 0;
+            dst[10] = a !== b ? 1 : 0;
+            dst[11] = a > b && b > 0 ? 1 : 0;
+            dst[12] = a < b || b > 0 ? 1 : 0;
+            dst[13] = a < b && b > 0 ? 1 : 0;
+            dst[14] = a < b || b < 0 ? 1 : 0;
+            dst[15] = -7.5 % 2;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([
+          9, 5, 14, 3.5, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0.5
+        ]);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of [
+          'add',
+          'subtract',
+          'multiply',
+          'divide',
+          'modulo',
+          'equal',
+          'notEqual',
+          'greaterThan',
+          'greaterEqual',
+          'lessThan',
+          'lessEqual',
+          'logicalAnd',
+          'logicalOr'
+        ]) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        expect(emitted).not.to.include('H.binop(');
+      });
+
+      test('broadcasts binary operations over vectors', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(20));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const v = myp5.vec2(3, 4);
+            const w = myp5.vec2(2, 5);
+            const sum = v + w;
+            const diff = 10 - v;
+            const prod = 2 * v;
+            const quot = w / 2;
+            const scalarQuot = 2 / myp5.vec2(2, 4);
+            const rem = w % 2;
+            const vectorDiff = w - v;
+            dst[0] = sum.x;
+            dst[1] = sum.y;
+            dst[2] = diff.x;
+            dst[3] = diff.y;
+            dst[4] = prod.x;
+            dst[5] = prod.y;
+            dst[6] = quot.x;
+            dst[7] = quot.y;
+            dst[8] = scalarQuot.x;
+            dst[9] = scalarQuot.y;
+            dst[10] = rem.x;
+            dst[11] = rem.y;
+            dst[12] = vectorDiff.x;
+            dst[13] = vectorDiff.y;
+            dst[14] = v === w ? 1 : 0;
+            dst[15] = v !== w ? 1 : 0;
+            dst[16] = v === myp5.vec2(3, 4) ? 1 : 0;
+            dst[17] = v !== myp5.vec2(3, 4) ? 1 : 0;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        const result = Array.from(await out.read());
+        expect(result.slice(0, 2)).to.deep.equal([5, 9]);
+        expect(result.slice(2, 4)).to.deep.equal([7, 6]);
+        expect(result.slice(4, 6)).to.deep.equal([6, 8]);
+        expect(result.slice(6, 8)).to.deep.equal([1, 2.5]);
+        expect(result[8]).to.be.closeTo(1, 0.0001);
+        expect(result[9]).to.be.closeTo(0.5, 0.0001);
+        expect(result.slice(10, 12)).to.deep.equal([0, 1]);
+        expect(result.slice(12, 14)).to.deep.equal([-1, 1]);
+        expect(result.slice(14, 18)).to.deep.equal([0, 1, 1, 0]);
+      });
+
+      test('uses truncating integer division and remainder', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(6));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const a = myp5.uniformInt(() => -7);
+            const b = myp5.uniformInt(() => 2);
+            dst[0] = a / b;
+            dst[1] = a % b;
+            dst[2] = 7 / 2;
+            dst[3] = 7 % 2;
+            dst[4] = -7.5 % 2;
+            dst[5] = 7.5 % -2;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([
+          -3, -1, 3.5, 1, 0.5, -0.5
+        ]);
+      });
     });
 
     suite('CPU fallback warning', function () {

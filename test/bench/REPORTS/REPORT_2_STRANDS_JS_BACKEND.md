@@ -8,10 +8,10 @@ This benchmark compares two ways of advancing 100 particles by one step:
    particles.
 2. Running an equivalent handwritten JavaScript loop over 100 particles.
 
-The handwritten loop uses copy semantics
-(`particle.position = particle.position.copy().add(particle.velocity)`) rather
-than mutating in place, because the CPU fallback has to allocate on every step:
-shader vectors are values, so an in-place baseline would compare less work.
+The handwritten loop mutates in place
+(`particle.position = particle.position.add(particle.velocity)`), matching the
+non-copy baseline we are trying to match. The CPU fallback still allocates when
+reading shader vectors, since shader vectors are values.
 
 Both are measured as a single unit of work. The Strands case clears the cached
 compiled hook before every dispatch, so each iteration pays the lowering cost
@@ -84,9 +84,9 @@ function anonymous(__idx,__s,__u,__v,H) {
 
 Nothing here goes through a texture. `H.readFieldValue` is
 `buffer.data[index]` on a plain array of objects holding `p5.Vector`s, and
-`H.writeFieldValue` writes `x`/`y` back onto those same objects, so what this
-benchmark times is ordinary JavaScript property access, not storage-buffer
-emulation.
+`H.writeFieldValue` writes the components back into the same vector's `values`
+array, so what this benchmark times is ordinary JavaScript property access, not
+storage-buffer emulation.
 
 To print the current output for a shader:
 

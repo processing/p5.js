@@ -39,6 +39,22 @@ const GLSL_TYPE_TO_INFO = {
   bvec4: ['bool', 4]
 };
 
+const BINARY_OP_HELPERS = {
+  [OpCode.Binary.ADD]: 'add',
+  [OpCode.Binary.SUBTRACT]: 'subtract',
+  [OpCode.Binary.MULTIPLY]: 'multiply',
+  [OpCode.Binary.DIVIDE]: 'divide',
+  [OpCode.Binary.MODULO]: 'modulo',
+  [OpCode.Binary.EQUAL]: 'equal',
+  [OpCode.Binary.NOT_EQUAL]: 'notEqual',
+  [OpCode.Binary.GREATER_THAN]: 'greaterThan',
+  [OpCode.Binary.GREATER_EQUAL]: 'greaterEqual',
+  [OpCode.Binary.LESS_THAN]: 'lessThan',
+  [OpCode.Binary.LESS_EQUAL]: 'lessEqual',
+  [OpCode.Binary.LOGICAL_AND]: 'logicalAnd',
+  [OpCode.Binary.LOGICAL_OR]: 'logicalOr'
+};
+
 function channelIndex(channel) {
   if ('xyzw'.includes(channel)) return 'xyzw'.indexOf(channel);
   if ('rgba'.includes(channel)) return 'rgba'.indexOf(channel);
@@ -68,54 +84,177 @@ export function createCpuHelpers(pInst) {
     return source.slice(0, dim).map(v => convertScalar(base, v));
   };
 
-  const binop = (op, left, right, base, dim) => {
+  const add = (left, right, dim) => {
     const leftIsVec = Array.isArray(left);
     const rightIsVec = Array.isArray(right);
     const outDim =
       dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
-    const leftArr = leftIsVec ? left : Array(outDim).fill(left);
-    const rightArr = rightIsVec ? right : Array(outDim).fill(right);
-    const apply = (a, b) => {
-      switch (op) {
-        case OpCode.Binary.ADD:
-          return a + b;
-        case OpCode.Binary.SUBTRACT:
-          return a - b;
-        case OpCode.Binary.MULTIPLY:
-          return a * b;
-        case OpCode.Binary.DIVIDE:
-          return base === BaseType.INT ? Math.trunc(a / b) : a / b;
-        case OpCode.Binary.MODULO:
-          if (base === BaseType.INT) return a % b;
-          return a - b * Math.floor(a / b);
-        case OpCode.Binary.EQUAL:
-          return a === b;
-        case OpCode.Binary.NOT_EQUAL:
-          return a !== b;
-        case OpCode.Binary.GREATER_THAN:
-          return a > b;
-        case OpCode.Binary.GREATER_EQUAL:
-          return a >= b;
-        case OpCode.Binary.LESS_THAN:
-          return a < b;
-        case OpCode.Binary.LESS_EQUAL:
-          return a <= b;
-        case OpCode.Binary.LOGICAL_AND:
-          return a && b;
-        case OpCode.Binary.LOGICAL_OR:
-          return a || b;
-        default:
-          FES.userError(
-            'type error',
-            `Unsupported binary operation (${op}) in the CPU compute fallback.`
-          );
-      }
-    };
-    if (op === OpCode.Binary.EQUAL || op === OpCode.Binary.NOT_EQUAL) {
-      const equal = leftArr.every((v, i) => v === rightArr[i]);
-      return op === OpCode.Binary.EQUAL ? equal : !equal;
+    const out = Array(leftIsVec ? left.length : outDim);
+    for (let i = 0; i < out.length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      out[i] = a + b;
     }
-    const out = leftArr.map((v, i) => apply(v, rightArr[i]));
+    return outDim === 1 ? out[0] : out;
+  };
+
+  const subtract = (left, right, dim) => {
+    const leftIsVec = Array.isArray(left);
+    const rightIsVec = Array.isArray(right);
+    const outDim =
+      dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
+    const out = Array(leftIsVec ? left.length : outDim);
+    for (let i = 0; i < out.length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      out[i] = a - b;
+    }
+    return outDim === 1 ? out[0] : out;
+  };
+
+  const multiply = (left, right, dim) => {
+    const leftIsVec = Array.isArray(left);
+    const rightIsVec = Array.isArray(right);
+    const outDim =
+      dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
+    const out = Array(leftIsVec ? left.length : outDim);
+    for (let i = 0; i < out.length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      out[i] = a * b;
+    }
+    return outDim === 1 ? out[0] : out;
+  };
+
+  const divide = (left, right, base, dim) => {
+    const leftIsVec = Array.isArray(left);
+    const rightIsVec = Array.isArray(right);
+    const outDim =
+      dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
+    const out = Array(leftIsVec ? left.length : outDim);
+    for (let i = 0; i < out.length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      out[i] = base === BaseType.INT ? Math.trunc(a / b) : a / b;
+    }
+    return outDim === 1 ? out[0] : out;
+  };
+
+  const modulo = (left, right, base, dim) => {
+    const leftIsVec = Array.isArray(left);
+    const rightIsVec = Array.isArray(right);
+    const outDim =
+      dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
+    const out = Array(leftIsVec ? left.length : outDim);
+    for (let i = 0; i < out.length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      if (base === BaseType.INT) {
+        out[i] = a % b;
+      } else {
+        out[i] = a - b * Math.floor(a / b);
+      }
+    }
+    return outDim === 1 ? out[0] : out;
+  };
+
+  const equal = (left, right, dim) => {
+    const leftIsVec = Array.isArray(left);
+    const rightIsVec = Array.isArray(right);
+    const outDim =
+      dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
+    const length = leftIsVec ? left.length : outDim;
+    for (let i = 0; i < length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      if (a !== b) return false;
+    }
+    return true;
+  };
+
+  const notEqual = (left, right, dim) => !equal(left, right, dim);
+
+  const greaterThan = (left, right, dim) => {
+    const leftIsVec = Array.isArray(left);
+    const rightIsVec = Array.isArray(right);
+    const outDim =
+      dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
+    const out = Array(leftIsVec ? left.length : outDim);
+    for (let i = 0; i < out.length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      out[i] = a > b;
+    }
+    return outDim === 1 ? out[0] : out;
+  };
+
+  const greaterEqual = (left, right, dim) => {
+    const leftIsVec = Array.isArray(left);
+    const rightIsVec = Array.isArray(right);
+    const outDim =
+      dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
+    const out = Array(leftIsVec ? left.length : outDim);
+    for (let i = 0; i < out.length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      out[i] = a >= b;
+    }
+    return outDim === 1 ? out[0] : out;
+  };
+
+  const lessThan = (left, right, dim) => {
+    const leftIsVec = Array.isArray(left);
+    const rightIsVec = Array.isArray(right);
+    const outDim =
+      dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
+    const out = Array(leftIsVec ? left.length : outDim);
+    for (let i = 0; i < out.length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      out[i] = a < b;
+    }
+    return outDim === 1 ? out[0] : out;
+  };
+
+  const lessEqual = (left, right, dim) => {
+    const leftIsVec = Array.isArray(left);
+    const rightIsVec = Array.isArray(right);
+    const outDim =
+      dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
+    const out = Array(leftIsVec ? left.length : outDim);
+    for (let i = 0; i < out.length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      out[i] = a <= b;
+    }
+    return outDim === 1 ? out[0] : out;
+  };
+
+  const logicalAnd = (left, right, dim) => {
+    const leftIsVec = Array.isArray(left);
+    const rightIsVec = Array.isArray(right);
+    const outDim =
+      dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
+    const out = Array(leftIsVec ? left.length : outDim);
+    for (let i = 0; i < out.length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      out[i] = a && b;
+    }
+    return outDim === 1 ? out[0] : out;
+  };
+
+  const logicalOr = (left, right, dim) => {
+    const leftIsVec = Array.isArray(left);
+    const rightIsVec = Array.isArray(right);
+    const outDim =
+      dim ?? (leftIsVec ? left.length : rightIsVec ? right.length : 1);
+    const out = Array(leftIsVec ? left.length : outDim);
+    for (let i = 0; i < out.length; i++) {
+      const a = leftIsVec ? left[i] : left;
+      const b = rightIsVec ? right[i] : right;
+      out[i] = a || b;
+    }
     return outDim === 1 ? out[0] : out;
   };
 
@@ -540,7 +679,19 @@ export function createCpuHelpers(pInst) {
   return {
     state,
     vec,
-    binop,
+    add,
+    subtract,
+    multiply,
+    divide,
+    modulo,
+    equal,
+    notEqual,
+    greaterThan,
+    greaterEqual,
+    lessThan,
+    lessEqual,
+    logicalAnd,
+    logicalOr,
     unop,
     swiz,
     swizSet,
@@ -673,11 +824,26 @@ function emitExpression(g, dag, nodeID) {
       ) {
         return `H.unop(${node.opCode}, ${emitExpression(g, dag, node.dependsOn[0])})`;
       }
-      if (typeof node.opCode === 'number') {
+      const binaryHelper = BINARY_OP_HELPERS[node.opCode];
+      if (binaryHelper) {
         const [leftID, rightID] = node.dependsOn;
-        const base =
-          node.baseType === 'storage' ? BaseType.FLOAT : node.baseType;
-        return `H.binop(${node.opCode}, ${emitExpression(g, dag, leftID)}, ${emitExpression(g, dag, rightID)}, ${JSON.stringify(base)}, ${node.dimension})`;
+        const left = emitExpression(g, dag, leftID);
+        const right = emitExpression(g, dag, rightID);
+        if (
+          node.opCode === OpCode.Binary.DIVIDE ||
+          node.opCode === OpCode.Binary.MODULO
+        ) {
+          const base =
+            node.baseType === 'storage' ? BaseType.FLOAT : node.baseType;
+          return `H.${binaryHelper}(${left}, ${right}, ${JSON.stringify(base)}, ${node.dimension})`;
+        }
+        return `H.${binaryHelper}(${left}, ${right}, ${node.dimension})`;
+      }
+      if (typeof node.opCode === 'number') {
+        FES.userError(
+          'type error',
+          `Unsupported binary operation (${node.opCode}) in the CPU compute fallback.`
+        );
       }
       throw new Error(
         `Unsupported operation (${node.opCode}) in the CPU compute fallback.`
