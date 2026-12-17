@@ -1,6 +1,6 @@
-name: 🐛 p5.js 2.0+ Bug Report
+name: 🐛 Bug Report
 description: This template is for reporting bugs (broken or incorrect behaviour). If you have questions about your own code, please visit our forum discourse.processing.org instead.
-title: "[p5.js 2.0+ Bug Report]: "
+title: "[Bug Report]: "
 labels: [p5.js 2.0+]
 body:
   - type: markdown
