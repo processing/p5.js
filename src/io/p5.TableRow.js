@@ -66,15 +66,17 @@ class TableRow {
       } else {
         throw new Error(`This table has no column named "${column}"`);
       }
-    } else {
+    } else if (
+      Number.isInteger(column) &&
+      column >= 0 &&
+      column < this.table.columns.length
+    ) {
       // if typeof column is number, use .arr
-      if (column < this.table.columns.length) {
-        this.arr[column] = value;
-        const cTitle = this.table.columns[column];
-        this.obj[cTitle] = value;
-      } else {
-        throw new Error(`Column #${column} is out of the range of this table`);
-      }
+      this.arr[column] = value;
+      const cTitle = this.table.columns[column];
+      this.obj[cTitle] = value;
+    } else {
+      throw new Error(`Column #${column} is out of the range of this table`);
     }
   }
 
