@@ -82,18 +82,28 @@ function checkCpuStructShape(schema, data, method) {
 }
 
 // Copies one struct element, cloning vector fields because the shader helpers
-// write to vector components in place.
-function cloneCpuStructElement(item) {
+// write to vector components in place. When a schema is given, vector fields
+// are padded/truncated to the schema dimension so the CPU compute helpers can
+// assume every stored vector has exactly field.dim components.
+function cloneCpuStructElement(item, schema = null) {
   if (item === null || typeof item !== 'object') return item;
   const out = { ...item };
   for (const [key, value] of Object.entries(out)) {
-    if (value?.isVector) out[key] = value.copy();
+    if (value?.isVector) {
+      out[key] = value.copy();
+      const field = schema?.fields.find(f => f.name === key);
+      if (field) {
+        const values = out[key].values;
+        while (values.length < field.dim) values.push(0);
+        values.length = field.dim;
+      }
+    }
   }
   return out;
 }
 
-function cloneCpuStructArray(items) {
-  return items.map(cloneCpuStructElement);
+function cloneCpuStructArray(items, schema = null) {
+  return items.map(item => cloneCpuStructElement(item, schema));
 }
 
 // CPU counterpart of the WebGPU `StorageBuffer`: holds data as plain JS
@@ -154,7 +164,7 @@ class CpuStorageBuffer {
           `update() data length (${data.length}) exceeds buffer length (${this.length})`
         );
       }
-      this.data = cloneCpuStructArray(data);
+      this.data = cloneCpuStructArray(data, this._schema);
       this._cpuVersion += 1;
     } else {
       // Buffer was created with a number array
@@ -222,7 +232,9 @@ class CpuStorageList {
     this._isCpuStorage = true;
     this.maxCapacity = maxCapacity;
     this._schema = schema;
-    this.items = initialItems.map(cloneCpuStructElement);
+    this.items = initialItems.map(item =>
+      cloneCpuStructElement(item, schema)
+    );
     this._cpuVersion = 0;
   }
 
@@ -282,7 +294,7 @@ class CpuStorageList {
         );
       }
       checkCpuStructShape(this._schema, data, 'update');
-      this.items = data.map(cloneCpuStructElement);
+      this.items = data.map(item => cloneCpuStructElement(item, this._schema));
       this._cpuVersion += 1;
     } else {
       const items = Array.from(data);
@@ -2429,7 +2441,7 @@ class RendererGL extends Renderer3D {
       }
       const schema = this._inferStructSchema(dataOrCount[0]);
       const storageBuffer = new CpuStorageBuffer(
-        cloneCpuStructArray(dataOrCount),
+        cloneCpuStructArray(dataOrCount, schema),
         this,
         schema,
         Float32Array,

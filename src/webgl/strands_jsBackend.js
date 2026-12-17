@@ -176,13 +176,9 @@ export function createCpuHelpers(pInst) {
     const item = buffer.data[index];
     checkIndex(item, index);
     const value = item[field.name];
-    if (value?.isVector) {
-      return Array.from({ length: field.dim }, (_, i) =>
-        ['x', 'y', 'z', 'w'][i] !== undefined
-          ? value[['x', 'y', 'z', 'w'][i]]
-          : 0
-      );
-    }
+    // Storage creation pads/truncates vectors to the schema dimension, so
+    // values can be copied as-is without per-component length handling.
+    if (value?.isVector) return value.values.slice();
     if (value?.isColor) return value._getRGBA().slice();
     if (Array.isArray(value)) return value.slice();
     return value;
@@ -195,9 +191,8 @@ export function createCpuHelpers(pInst) {
     const current = item[field.name];
     const parts = asComponents(value);
     if (current?.isVector) {
-      const channels = ['x', 'y', 'z', 'w'];
       for (let i = 0; i < field.dim; i++) {
-        current[channels[i]] = parts.length === 1 ? parts[0] : parts[i];
+        current.values[i] = parts.length === 1 ? parts[0] : parts[i];
       }
       return;
     }
@@ -247,14 +242,9 @@ export function createCpuHelpers(pInst) {
     }
     const current = item[field.name];
     if (current?.isVector) {
-      const channels = ['x', 'y', 'z', 'w'];
-      const parts = Array.from(
-        { length: field.dim },
-        (_, k) => current[channels[k]]
-      );
-      const next = swizSet(parts, pattern, value);
+      const next = swizSet(current.values, pattern, value);
       for (let k = 0; k < field.dim; k++) {
-        current[channels[k]] = next[k];
+        current.values[k] = next[k];
       }
       return;
     }
@@ -1272,7 +1262,9 @@ function convertFieldForStore(field, value, pInst) {
   if (field.kind === 'vector') {
     if (value?.isVector) return value;
     const parts = Array.isArray(value) ? value : [value];
-    return pInst.createVector(parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0);
+    return pInst.createVector(
+      ...Array.from({ length: field.dim }, (_, i) => parts[i] ?? 0)
+    );
   }
   if (field.kind === 'color') {
     if (value?.isColor) return value;

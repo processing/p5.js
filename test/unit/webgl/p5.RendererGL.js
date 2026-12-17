@@ -3535,6 +3535,23 @@ void main() {
         expect(result[0].position.x).to.be.closeTo(1, 0.001);
         expect(result[0].speed).to.be.closeTo(5, 0.001);
       });
+
+      test('pads and truncates vectors to the schema dimension', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const padded = myp5.createStorage([
+          { position: myp5.createVector(1, 2, 3) },
+          { position: myp5.createVector(4, 5) }
+        ]);
+        const paddedResult = await padded.read();
+        expect(paddedResult[1].position.values).to.deep.equal([4, 5, 0]);
+
+        const truncated = myp5.createStorage([
+          { position: myp5.createVector(1, 2) },
+          { position: myp5.createVector(4, 5, 6) }
+        ]);
+        const truncatedResult = await truncated.read();
+        expect(truncatedResult[1].position.values).to.deep.equal([4, 5]);
+      });
     });
 
     suite('createStorageList', function () {
