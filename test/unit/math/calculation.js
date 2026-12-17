@@ -272,6 +272,23 @@ suite('Calculation', function () {
         0.01
       );
     });
+    test('should return NaN and log FES warning when start1 equals stop1 and output range is non-zero', function () {
+      const origFriendlyError = mockP5._friendlyError;
+      const errors = [];
+      mockP5._friendlyError = function (msg, func) {
+        errors.push({ msg, func });
+      };
+      try {
+        assert.isNaN(mockP5Prototype.map(5, 10, 10, 0, 100));
+        assert.equal(errors.length, 1);
+        assert.equal(errors[0].func, 'map');
+
+        assert.isNaN(mockP5Prototype.map(5, 10, 10, 50, 50));
+        assert.equal(errors.length, 1);
+      } finally {
+        mockP5._friendlyError = origFriendlyError;
+      }
+    });
   });
 
   suite('p5.prototype.max', function () {
