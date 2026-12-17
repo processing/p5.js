@@ -126,4 +126,34 @@ suite('local storage', function () {
       assert.deepEqual(mockP5Prototype.getItem('extra'), 'stuff');
     });
   });
+
+  suite('validation guards return early without storing or throwing', function () {
+    test('storeItem ignores non-string key without throwing TypeError', function () {
+      assert.doesNotThrow(function () {
+        mockP5Prototype.storeItem(42, 'ignored');
+      });
+      assert.equal(localStorage.getItem('42'), null);
+      assert.equal(localStorage.getItem('42' + hardCodedTypeID), null);
+    });
+
+    test('storeItem ignores keys ending with p5TypeID', function () {
+      mockP5Prototype.storeItem('bad' + hardCodedTypeID, 'ignored');
+      assert.equal(localStorage.getItem('bad' + hardCodedTypeID), null);
+    });
+
+    test('storeItem does not store undefined values', function () {
+      mockP5Prototype.storeItem('undefKey', undefined);
+      assert.equal(localStorage.getItem('undefKey'), null);
+      assert.equal(localStorage.getItem('undefKey' + hardCodedTypeID), null);
+    });
+
+    test('removeItem ignores non-string key without touching localStorage', function () {
+      localStorage.setItem('99', 'keep');
+      assert.doesNotThrow(function () {
+        mockP5Prototype.removeItem(99);
+      });
+      assert.equal(localStorage.getItem('99'), 'keep');
+      localStorage.removeItem('99');
+    });
+  });
 });
