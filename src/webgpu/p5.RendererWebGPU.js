@@ -2517,38 +2517,63 @@ function rendererWebGPU(p5, fn) {
       this._hasPendingDraws = true;
     }
 
-    _encodeDraw(shader, geometry, buffers, passEncoder, count, firstInstance) {
+    // A held batch is flushed after later draws have been recorded, and
+    // immediate mode refills the same geometry and swaps its cached buffers for
+    // each shape. So what a draw covers has to be captured when it's recorded.
+    _captureDrawState(shader, geometry, buffers) {
+      return {
+        vertexBuffers: (
+          shader._vertexBuffers || this._getVertexBuffers(shader)
+        ).map(buffer => buffers[buffer.dst]),
+        indexBuffer: buffers.indexBuffer,
+        faceCount: geometry.faces.length,
+        vertexCount: geometry.vertices.length,
+        lineVertexCount: geometry.lineVertices
+          ? geometry.lineVertices.length / 3
+          : 0
+      };
+    }
+
+    _encodeDraw(
+      shader,
+      geometry,
+      buffers,
+      passEncoder,
+      count,
+      firstInstance,
+      captured = this._captureDrawState(shader, geometry, buffers)
+    ) {
       // Bind vertex buffers
-      for (const buffer of shader._vertexBuffers ||
-        this._getVertexBuffers(shader)) {
-        const location = shader.attributes[buffer.attr].location;
-        const gpuBuffer = buffers[buffer.dst];
-        passEncoder.setVertexBuffer(location, gpuBuffer, 0);
+      const bufferDefs = shader._vertexBuffers || this._getVertexBuffers(shader);
+      for (let i = 0; i < bufferDefs.length; i++) {
+        const location = shader.attributes[bufferDefs[i].attr].location;
+        passEncoder.setVertexBuffer(location, captured.vertexBuffers[i], 0);
       }
+      const { indexBuffer } = captured;
 
       if (shader.shaderType === 'fill') {
         // Bind index buffer and issue draw
-        if (buffers.indexBuffer) {
+        if (indexBuffer) {
           const indexFormat = buffers.indexFormat || 'uint16';
-          passEncoder.setIndexBuffer(buffers.indexBuffer, indexFormat);
+          passEncoder.setIndexBuffer(indexBuffer, indexFormat);
           passEncoder.drawIndexed(
-            geometry.faces.length * 3,
+            captured.faceCount * 3,
             count,
             0,
             0,
             firstInstance
           );
         } else {
-          passEncoder.draw(geometry.vertices.length, count, 0, firstInstance);
+          passEncoder.draw(captured.vertexCount, count, 0, firstInstance);
         }
       } else if (shader.shaderType === 'text') {
-        if (!buffers.indexBuffer) {
+        if (!indexBuffer) {
           throw new Error('Text geometry must have an index buffer');
         }
         const indexFormat = buffers.indexFormat || 'uint16';
-        passEncoder.setIndexBuffer(buffers.indexBuffer, indexFormat);
+        passEncoder.setIndexBuffer(indexBuffer, indexFormat);
         passEncoder.drawIndexed(
-          geometry.faces.length * 3,
+          captured.faceCount * 3,
           count,
           0,
           0,
@@ -2558,7 +2583,7 @@ function rendererWebGPU(p5, fn) {
 
       if (buffers.lineVerticesBuffer && shader.shaderType === 'stroke') {
         passEncoder.draw(
-          geometry.lineVertices.length / 3,
+          captured.lineVertexCount,
           count,
           0,
           firstInstance
@@ -2641,10 +2666,10 @@ function rendererWebGPU(p5, fn) {
       }
 
       this._flushPendingBatch();
-      const vertexBuffers = (
-        shader._vertexBuffers || this._getVertexBuffers(shader)
-      ).map(buffer => buffers[buffer.dst]);
+      const captured = this._captureDrawState(shader, geometry, buffers);
+      const { vertexBuffers } = captured;
       this._pendingBatch = {
+        captured,
         shader,
         geometry,
         buffers,
@@ -2694,7 +2719,8 @@ function rendererWebGPU(p5, fn) {
         batch.buffers,
         passEncoder,
         batch.count,
-        batch.firstInstance
+        batch.firstInstance,
+        batch.captured
       );
     }
 

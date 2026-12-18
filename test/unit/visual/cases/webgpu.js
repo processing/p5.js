@@ -1732,6 +1732,39 @@ visualSuite('WebGPU', function () {
     );
   });
 
+  visualSuite('Immediate Mode Batching', function () {
+    visualTest(
+      'multiple filled and stroked shapes in one frame',
+      async function (p5, screenshot) {
+        await p5.createCanvas(50, 50, p5.WEBGPU);
+        p5.background(255);
+        p5.strokeWeight(2);
+
+        // Immediate mode reuses a single geometry for every shape, and each
+        // shape here has a different vertex count. A draw that's still waiting
+        // to be submitted has to keep its own sizes, or it ends up covering
+        // the next shape's vertices and the whole frame fails to draw.
+        const shapes = [
+          { x: -14, y: -14, sides: 3, fill: 'red', stroke: 'blue' },
+          { x: 12, y: -12, sides: 5, fill: 'yellow', stroke: 'black' },
+          { x: -12, y: 12, sides: 4, fill: 'lime', stroke: 'purple' },
+          { x: 12, y: 12, sides: 8, fill: 'cyan', stroke: 'orange' }
+        ];
+        for (const { x, y, sides, fill, stroke } of shapes) {
+          p5.fill(fill);
+          p5.stroke(stroke);
+          p5.beginShape();
+          for (let i = 0; i < sides; i++) {
+            const angle = (i / sides) * p5.TWO_PI;
+            p5.vertex(x + 9 * p5.cos(angle), y + 9 * p5.sin(angle));
+          }
+          p5.endShape(p5.CLOSE);
+        }
+        await screenshot();
+      }
+    );
+  });
+
   visualSuite('Image Based Lighting', function () {
     const shinesses = [50, 150];
     for (const shininess of shinesses) {
