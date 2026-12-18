@@ -198,6 +198,9 @@ function buildConditional(strandsContext, conditional) {
     }
     CFG.popBlock(cfg);
   }
+
+  // Replace the current block to keep the stack depth unchanged.
+  CFG.popBlock(cfg);
   CFG.pushBlock(cfg, mergeBlock);
   for (const [slot, entryId] of stateEntryIds) {
     slot.valueId = statePhis.get(slot)?.id ?? entryId;

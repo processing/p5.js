@@ -4926,6 +4926,115 @@ suite('p5.Shader', function () {
       });
     });
 
+    suite('hooks after control flow (#9411)', () => {
+      // Red tracks how many times the later hooks run.
+      const renderRG = callback => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        const testShader = myp5.baseMaterialShader().modify(callback, { myp5 });
+        myp5.noStroke();
+        myp5.shader(testShader);
+        myp5.plane(myp5.width, myp5.height);
+        return myp5.get(25, 25).slice(0, 2);
+      };
+      const assertRG = (actual, expected) => {
+        assert.approximately(actual[0], expected[0], 5);
+        assert.approximately(actual[1], expected[1], 5);
+      };
+
+      test('run a later hook once after an if', () => {
+        const rg = renderRG(() => {
+          let v = myp5.sharedFloat();
+          const one = myp5.uniformFloat(() => 1);
+          myp5.getPixelInputs(inputs => {
+            v = 0.25;
+            let g = 0;
+            if (one > 0.5) {
+              g = 1;
+            }
+            inputs.color = [0, g, 0, 1];
+            return inputs;
+          });
+          myp5.getFinalColor(color => {
+            v = v + 0.25;
+            return [v, color.y, 0, 1];
+          });
+        });
+
+        assertRG(rg, [128, 255]);
+      });
+
+      test('run a later hook once after a for loop', () => {
+        const rg = renderRG(() => {
+          let v = myp5.sharedFloat();
+          myp5.getPixelInputs(inputs => {
+            v = 0.25;
+            let g = 0;
+            for (let i = 0; i < 2; i++) {
+              g += 0.5;
+            }
+            inputs.color = [0, g, 0, 1];
+            return inputs;
+          });
+          myp5.getFinalColor(color => {
+            v = v + 0.25;
+            return [v, color.y, 0, 1];
+          });
+        });
+
+        assertRG(rg, [128, 255]);
+      });
+
+      test('run a later hook once after a for loop nested in an if', () => {
+        const rg = renderRG(() => {
+          let v = myp5.sharedFloat();
+          const one = myp5.uniformFloat(() => 1);
+          myp5.getPixelInputs(inputs => {
+            v = 0.25;
+            let g = 0;
+            if (one > 0.5) {
+              for (let i = 0; i < 2; i++) {
+                g += 0.5;
+              }
+            }
+            inputs.color = [0, g, 0, 1];
+            return inputs;
+          });
+          myp5.getFinalColor(color => {
+            v = v + 0.25;
+            return [v, color.y, 0, 1];
+          });
+        });
+
+        assertRG(rg, [128, 255]);
+      });
+
+      test('run each of three hooks once when the first two have an if', () => {
+        const rg = renderRG(() => {
+          let v = myp5.sharedFloat();
+          const one = myp5.uniformFloat(() => 1);
+          myp5.getPixelInputs(inputs => {
+            v = 0;
+            if (one > 0.5) {
+              v = 0.25;
+            }
+            return inputs;
+          });
+          myp5.combineColors(() => {
+            if (one > 0.5) {
+              v = v + 0.25;
+            }
+            return [0, 1, 0, 1];
+          });
+          myp5.getFinalColor(color => {
+            v = v + 0.25;
+            return [v, color.y, 0, 1];
+          });
+        });
+
+        assertRG(rg, [191, 255]);
+      });
+    });
+
     suite('passing data between shaders', () => {
       test('does not leak shared variable metadata into later shaders', () => {
         myp5.createCanvas(50, 50, myp5.WEBGL);

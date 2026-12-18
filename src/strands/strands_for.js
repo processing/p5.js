@@ -199,6 +199,8 @@ export class StrandsFor {
       );
     }
 
+    // Replace the current block to keep the stack depth unchanged.
+    CFG.popBlock(cfg);
     CFG.pushBlock(cfg, mergeBlock);
     // After the loop, updated helpers read their phi; the rest keep their entry.
     for (const [slot, phi] of this.statePhis) {
