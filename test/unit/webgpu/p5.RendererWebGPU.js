@@ -186,8 +186,70 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
       expect(spy.mock.calls.map(c => c[4])).to.deep.equal([2, 2, 1]);
     });
 
+    test('fills and strokes of the same geometry are merged into one draw', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.fill(0, 255, 0);
+      myp5.stroke(255, 0, 0);
+      for (let i = 0; i < 5; i++) myp5.circle(-20 + i * 5, 0, 10);
+      renderer.flushDraw();
+      // This used to be one draw each when alternating
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(5);
+    });
+
+    test('combined fill and stroke data is rebuilt after the stroke is regenerated', async function () {
+      const renderer = myp5._renderer;
+      myp5.circle(0, 0, 10);
+      const geom = renderer.geometryBufferCache.getGeometryByID('ellipse|25|');
+      expect(geom.dirtyFlags.jointLineVertices).to.equal(false);
+
+      geom._edgesToVertices(renderer);
+      // The old stroke path clears lineVertices when it uploads, that
+      // shouldn't stop the combined data from rebuilding
+      renderer.useJointFillStroke = false;
+      myp5.circle(0, 0, 10);
+      expect(geom.dirtyFlags.lineVertices).to.equal(false);
+      expect(geom.dirtyFlags.jointLineVertices).to.equal(true);
+
+      renderer.useJointFillStroke = true;
+      const spy = vi.spyOn(renderer, '_buildJointData');
+      myp5.circle(0, 0, 10);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(geom.dirtyFlags.jointLineVertices).to.equal(false);
+    });
+
+    test('combined fill and stroke data is rebuilt after freeGeometry', async function () {
+      // No stroke, so there are no edges for model() to regenerate when it's
+      // redrawn, which would rebuild the data on its own
+      const geom = myp5.buildGeometry(() => {
+        myp5.noStroke();
+        myp5.triangle(0, 0, 10, 0, 5, 10);
+      });
+      myp5.model(geom);
+      const before = Array.from(geom.jointPositions);
+
+      geom.vertices[0].x += 20;
+      myp5.freeGeometry(geom);
+      myp5.model(geom);
+      expect(Array.from(geom.jointPositions)).not.to.deep.equal(before);
+    });
+
+    test('very large geometry is not combined into one fill and stroke draw', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_drawJoint');
+      myp5.circle(0, 0, 10);
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockClear();
+      // This many triangles is gpu bound, not draw call bound
+      myp5.sphere(10, 60, 60);
+      expect(spy).not.toHaveBeenCalled();
+    });
+
     test('strokes of the same geometry are merged and the stroke shader can be batched', async function () {
       const renderer = myp5._renderer;
+      // Still used for custom stroke shaders, so test it on its own
+      renderer.useJointFillStroke = false;
       const spy = vi.spyOn(renderer, '_encodeDraw');
       myp5.noFill();
       myp5.stroke(255, 0, 0);
@@ -413,7 +475,14 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
       }
     );
 
-    test('drawing geometry twice reuses vertex buffers', async function () {
+    // Combined fill/stroke draws use different buffer names
+    const positionBufferName = () =>
+      myp5._renderer.useJointFillStroke ? 'jointPositionBuffer' : 'vertexBuffer';
+
+    for (const useJoint of [true, false]) {
+    test(`drawing geometry twice reuses vertex buffers (combined fill and stroke: ${useJoint})`, async function () {
+      myp5._renderer.useJointFillStroke = useJoint;
+      const bufferName = positionBufferName();
       // Create a simple geometry
       const geom = myp5.buildGeometry(() => {
         myp5.triangle(0, 0, 10, 0, 5, 10);
@@ -424,11 +493,11 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
       myp5.model(geom);
 
       // Check the vertex buffer pool size for position attribute
-      const poolForVertexBuffer = geom._vertexBufferPools?.vertexBuffer;
+      const poolForVertexBuffer = geom._vertexBufferPools?.[bufferName];
       expect(poolForVertexBuffer).to.exist;
       const initialPoolSize = poolForVertexBuffer.length;
       const initialInUseSize =
-        geom._vertexBuffersInUse?.vertexBuffer?.length || 0;
+        geom._vertexBuffersInUse?.[bufferName]?.length || 0;
 
       // Draw the geometry again
       myp5.background(255);
@@ -437,7 +506,7 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
       // Verify the pool hasn't grown - buffers should be reused
       const finalPoolSize = poolForVertexBuffer.length;
       const finalInUseSize =
-        geom._vertexBuffersInUse?.vertexBuffer?.length || 0;
+        geom._vertexBuffersInUse?.[bufferName]?.length || 0;
 
       // Pool size should stay the same or be smaller (buffers moved from pool to in-use)
       // The total number of buffers (pool + in-use) should remain constant
@@ -445,6 +514,7 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
         finalPoolSize + finalInUseSize
       );
     });
+    }
 
     test('freeGeometry releases and recreates multipart buffer pools', async function () {
       const renderer = myp5._renderer;
@@ -607,7 +677,10 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
       expect(myp5._renderer._geometriesWithPools).toContain(geom);
     });
 
-    test('immediate mode geometry reuses buffers across frames', async function () {
+    for (const useJoint of [true, false]) {
+    test(`immediate mode geometry reuses buffers across frames (combined fill and stroke: ${useJoint})`, async function () {
+      myp5._renderer.useJointFillStroke = useJoint;
+      const bufferName = positionBufferName();
       // Function to draw the same shape using immediate mode
       const drawSameShape = () => {
         myp5.background(255);
@@ -625,12 +698,12 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
       // Get the immediate mode geometry (shapeBuilder geometry)
       const immediateGeom = myp5._renderer.shapeBuilder.geometry;
       const poolForVertexBuffer =
-        immediateGeom._vertexBufferPools?.vertexBuffer;
+        immediateGeom._vertexBufferPools?.[bufferName];
       expect(poolForVertexBuffer).to.exist;
 
       const initialTotalBuffers =
         poolForVertexBuffer.length +
-        (immediateGeom._vertexBuffersInUse?.vertexBuffer?.length || 0);
+        (immediateGeom._vertexBuffersInUse?.[bufferName]?.length || 0);
 
       // Draw the same shape for several more frames
       for (let frame = 0; frame < 5; frame++) {
@@ -640,7 +713,7 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
         // Check that total buffer count hasn't increased
         const currentTotalBuffers =
           poolForVertexBuffer.length +
-          (immediateGeom._vertexBuffersInUse?.vertexBuffer?.length || 0);
+          (immediateGeom._vertexBuffersInUse?.[bufferName]?.length || 0);
 
         expect(currentTotalBuffers).to.equal(
           initialTotalBuffers,
@@ -648,6 +721,7 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
         );
       }
     });
+    }
   });
 
   suite('noSmooth()', function () {
