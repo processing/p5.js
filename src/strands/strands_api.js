@@ -956,6 +956,63 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
     return result;
   });
 
+  const originalConstrain = fn.constrain;
+  augmentFn(fn, p5, 'constrain', function (n, low, high) {
+    if (!strandsContext.active) {
+      return originalConstrain.apply(this, arguments);
+    }
+    // Match CPU constrain(): Math.max(Math.min(n, high), low)
+    return this.max(this.min(n, high), low);
+  });
+
+  const originalDist = fn.dist;
+  augmentFn(fn, p5, 'dist', function (...args) {
+    if (!strandsContext.active) {
+      return originalDist.apply(this, args);
+    }
+    // 2D support
+    if (args.length === 4) {
+      return this.distance(
+        this.vec2(args[0], args[1]),
+        this.vec2(args[2], args[3])
+      );
+    }
+    // 3D support
+    if (args.length === 6) {
+      return this.distance(
+        this.vec3(args[0], args[1], args[2]),
+        this.vec3(args[3], args[4], args[5])
+      );
+    }
+    p5.FES
+      .log`It looks like you've called dist() with ${args.length} arguments. In strands, dist() expects 4 (2D) or 6 (3D) arguments.`();
+  });
+
+  const originalMag = fn.mag;
+  augmentFn(fn, p5, 'mag', function (x, y) {
+    if (!strandsContext.active) {
+      return originalMag.apply(this, arguments);
+    }
+    return this.length(this.vec2(x, y));
+  });
+
+  const originalNorm = fn.norm;
+  augmentFn(fn, p5, 'norm', function (n, start, stop) {
+    if (!strandsContext.active) {
+      return originalNorm.apply(this, arguments);
+    }
+    return this.map(n, start, stop, 0, 1);
+  });
+
+  const originalSq = fn.sq;
+  augmentFn(fn, p5, 'sq', function (n) {
+    if (!strandsContext.active) {
+      return originalSq.apply(this, arguments);
+    }
+    const nNode = p5.strandsNode(n);
+    return nNode.mult(nNode);
+  });
+
   const originalColor = fn.color;
   augmentFn(fn, p5, 'color', function (...args) {
     if (!strandsContext.active) {
