@@ -809,6 +809,8 @@ function rendererWebGPU(p5, fn) {
       // alternating shapes just costs one draw call each and no extra bindings.
       this._pendingBatch = null;
       this._batchedGroups = new Set();
+      this._boundBindGroups = [];
+      this._stencilReference = 0;
 
       // Cache for current frame's canvas texture view
       this.currentCanvasColorTexture = null;
@@ -1049,6 +1051,10 @@ function rendererWebGPU(p5, fn) {
       const passEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
       this.activeRenderPassEncoder = commandEncoder;
       this.activeRenderPass = passEncoder;
+      // What the pass has bound so far, so that repeat draws can skip setting
+      // the same things again
+      this._boundBindGroups = [];
+      this._stencilReference = 0;
     }
 
     _finishActiveRenderPass() {
@@ -2799,14 +2805,22 @@ function rendererWebGPU(p5, fn) {
         this.activeShaderOptions = shaderOptions;
 
         // Set stencil reference value for clipping
+        let stencilReference;
         if (shaderOptions.clipApplied && !shaderOptions.clipping) {
           // When using the clip mask, test against reference value 0 (background)
           // WebGL uses NOTEQUAL with ref 0, so fragments pass where stencil != 0
           // In WebGPU with 'not-equal', we need ref 0 to pass where stencil != 0
-          passEncoder.setStencilReference(0);
+          stencilReference = 0;
         } else if (shaderOptions.clipping) {
           // When writing to the clip mask, write reference value 1
-          passEncoder.setStencilReference(1);
+          stencilReference = 1;
+        }
+        if (
+          stencilReference !== undefined &&
+          stencilReference !== this._stencilReference
+        ) {
+          passEncoder.setStencilReference(stencilReference);
+          this._stencilReference = stencilReference;
         }
       }
 
@@ -2994,8 +3008,15 @@ function rendererWebGPU(p5, fn) {
             ? undefined
             : bindGroup;
         if (dynamicOffsetIdx === 0) {
-          passEncoder.setBindGroup(group, bindGroup);
+          // Compute passes are separate encoders, so only track render passes
+          if (shaderOptions.compute) {
+            passEncoder.setBindGroup(group, bindGroup);
+          } else if (this._boundBindGroups[group] !== bindGroup) {
+            passEncoder.setBindGroup(group, bindGroup);
+            this._boundBindGroups[group] = bindGroup;
+          }
         } else {
+          if (!shaderOptions.compute) this._boundBindGroups[group] = undefined;
           passEncoder.setBindGroup(
             group,
             bindGroup,
