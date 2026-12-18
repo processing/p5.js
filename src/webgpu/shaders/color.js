@@ -44,8 +44,9 @@ struct VertexOutput {
 
 ${uniforms}
 @group(0) @binding(0) var<uniform> material: MaterialUniforms;
-@group(1) @binding(0) var<uniform> model: ModelUniforms;
+@group(1) @binding(0) var<storage, read> models: array<ModelUniforms>;
 @group(2) @binding(0) var<uniform> camera: CameraUniforms;
+var<private> model: ModelUniforms;
 
 struct Vertex {
   position: vec3<f32>,
@@ -55,7 +56,12 @@ struct Vertex {
 }
 
 @vertex
-fn main(input: VertexInput) -> VertexOutput {
+fn main(input: VertexInput, @builtin(instance_index) instanceIndex: u32) -> VertexOutput {
+  // Batched draws read their own model out of a shared array by instance. Draws
+  // that can't be batched, like user instancing with many instances, bind just
+  // one model but still get instance indices up to the instance count, so
+  // those clamp to the only element.
+  model = models[min(instanceIndex, arrayLength(&models) - 1u)];
   HOOK_beforeVertex();
   var output: VertexOutput;
 
@@ -112,7 +118,6 @@ struct FragmentInput {
 
 ${uniforms}
 @group(0) @binding(0) var<uniform> material: MaterialUniforms;
-@group(1) @binding(0) var<uniform> model: ModelUniforms;
 @group(2) @binding(0) var<uniform> camera: CameraUniforms;
 
 

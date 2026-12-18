@@ -35,6 +35,13 @@ import { baseComputeShader } from './shaders/compute';
 
 import { warnExperimental } from '../core/experimental';
 
+// Model data for batched draws lives in GPU buffers that are bound when a draw
+// is recorded, so they can't be resized afterward. Each shader starts with one
+// chunk and adds a chunk twice the size of the last, up to a cap that keeps a
+// single binding well under the storage buffer size limit.
+const MODEL_CHUNK_INITIAL_SLOTS = 1024;
+const MODEL_CHUNK_MAX_SLOTS = 16384;
+
 const FRAME_STATE = {
   PENDING: 0,
   UNPROMOTED: 1,
@@ -793,6 +800,16 @@ function rendererWebGPU(p5, fn) {
 
       this.dynamicEntryOffsets = new Uint32Array(64);
 
+      // Shaders can read their per-draw model data (the uModel* uniforms and
+      // the material color) out of a big array, indexed by instance.
+      // Consecutive draws of the same geometry that only differ in that data
+      // get merged into one instanced draw, which is held here until something
+      // would make it differ from the next draw. Draws of different geometry
+      // can't share a draw call, but they still share the array, so
+      // alternating shapes just costs one draw call each and no extra bindings.
+      this._pendingBatch = null;
+      this._batchedGroups = new Set();
+
       // Cache for current frame's canvas texture view
       this.currentCanvasColorTexture = null;
       this.currentCanvasColorTextureView = null;
@@ -1035,6 +1052,7 @@ function rendererWebGPU(p5, fn) {
     }
 
     _finishActiveRenderPass() {
+      this._flushPendingBatch();
       if (!this.activeRenderPass) return;
 
       const commandEncoder = this.activeRenderPassEncoder;
@@ -1501,11 +1519,31 @@ function rendererWebGPU(p5, fn) {
           bufferPool: [],
           nextBufferPool: [],
 
-          dynamic: groupUniforms.some(u => u.name.startsWith('uModel')),
+          batched: !!group.batched,
+          chunks: [],
+          chunkIndex: 0,
+          currentChunk: null,
+          currentSlot: -1,
+
+          dynamic:
+            !group.batched && groupUniforms.some(u => u.name.startsWith('uModel')),
           buffersInUse: new Set(),
           currentBuffer: null // For caching
         });
       }
+
+      shader._batchedGroup = shader._uniformBufferGroups.find(g => g.batched);
+      // Merged draws all get different instance indices, so anything that
+      // looks at the instance index or gets its own storage can't be merged.
+      // TODO: this only looks at hooks. A fully custom shader that reads
+      // instance_index itself would also need to opt out.
+      shader._batchable =
+        !!shader._batchedGroup &&
+        !shader._storageBuffers?.length &&
+        !/\binstance(ID|Index)\b/.test(
+          JSON.stringify([shader.hooks?.vertex, shader.hooks?.fragment])
+        );
+      shader._lastBatchChunk = {};
 
       // Register this shader in our registry for pool cleanup
       this._shadersWithPools.push(shader);
@@ -1523,8 +1561,12 @@ function rendererWebGPU(p5, fn) {
           visibility:
             shader.shaderType === 'compute'
               ? GPUShaderStage.COMPUTE
-              : GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
-          buffer: { type: 'uniform', hasDynamicOffset: bufferGroup.dynamic }
+              : bufferGroup.batched
+                ? GPUShaderStage.VERTEX
+                : GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+          buffer: bufferGroup.batched
+            ? { type: 'read-only-storage' }
+            : { type: 'uniform', hasDynamicOffset: bufferGroup.dynamic }
         });
         structEntries.set(bufferGroup.group, entries);
       }
@@ -1923,6 +1965,7 @@ function rendererWebGPU(p5, fn) {
       }
 
       // Flush any pending draws to canvas first
+      this._flushPendingBatch();
       this.flushDraw();
 
       // Mark as promoted
@@ -2009,6 +2052,9 @@ function rendererWebGPU(p5, fn) {
       ) {
         this.mainFramebuffer.resize(this.width, this.height);
       }
+
+      // Held draws were meant for where the frame was before promoting
+      this._flushPendingBatch();
 
       // Mark as promoted WITHOUT copying canvas content
       this._frameState = FRAME_STATE.PROMOTED;
@@ -2263,6 +2309,23 @@ function rendererWebGPU(p5, fn) {
           commandsToSubmit.unshift(encoder.finish());
         }
 
+        // writeBuffer copies bytes immediately so the buffer is safe to reuse right after
+        for (const bufferGroup of this._batchedGroups) {
+          for (const chunk of bufferGroup.chunks) {
+            if (chunk.used === 0) continue;
+            this.queue.writeBuffer(
+              chunk.buffer,
+              0,
+              chunk.data,
+              0,
+              (chunk.used * bufferGroup.size) / 4
+            );
+            chunk.used = 0;
+          }
+          bufferGroup.chunkIndex = 0;
+        }
+        this._batchedGroups.clear();
+
         // Submit the commands
         this.queue.submit(commandsToSubmit);
 
@@ -2418,42 +2481,209 @@ function rendererWebGPU(p5, fn) {
         return;
       }
 
+      if (currentShader._batchable && count === 1) {
+        this._batchDraw(geometry, buffers, currentShader, mode);
+        return;
+      }
+
+      this._flushPendingBatch();
       this._beginActiveRenderPass();
       const passEncoder = this.activeRenderPass;
 
-      this.setupShaderBindGroups(currentShader, passEncoder, { mode, buffers });
+      // The draw can't be merged with others, so it gets one model that all of
+      // its instances share
+      const batch = this._singleModelBatch(currentShader);
+      this.setupShaderBindGroups(
+        currentShader,
+        passEncoder,
+        { mode, buffers },
+        batch
+      );
+      this._encodeDraw(currentShader, geometry, buffers, passEncoder, count, 0);
+
+      // Mark that we have pending draws that need submission
+      this._hasPendingDraws = true;
+    }
+
+    _encodeDraw(shader, geometry, buffers, passEncoder, count, firstInstance) {
       // Bind vertex buffers
-      for (const buffer of currentShader._vertexBuffers ||
-        this._getVertexBuffers(currentShader)) {
-        const location = currentShader.attributes[buffer.attr].location;
+      for (const buffer of shader._vertexBuffers ||
+        this._getVertexBuffers(shader)) {
+        const location = shader.attributes[buffer.attr].location;
         const gpuBuffer = buffers[buffer.dst];
         passEncoder.setVertexBuffer(location, gpuBuffer, 0);
       }
 
-      if (currentShader.shaderType === 'fill') {
+      if (shader.shaderType === 'fill') {
         // Bind index buffer and issue draw
         if (buffers.indexBuffer) {
           const indexFormat = buffers.indexFormat || 'uint16';
           passEncoder.setIndexBuffer(buffers.indexBuffer, indexFormat);
-          passEncoder.drawIndexed(geometry.faces.length * 3, count, 0, 0, 0);
+          passEncoder.drawIndexed(
+            geometry.faces.length * 3,
+            count,
+            0,
+            0,
+            firstInstance
+          );
         } else {
-          passEncoder.draw(geometry.vertices.length, count, 0, 0);
+          passEncoder.draw(geometry.vertices.length, count, 0, firstInstance);
         }
-      } else if (currentShader.shaderType === 'text') {
+      } else if (shader.shaderType === 'text') {
         if (!buffers.indexBuffer) {
           throw new Error('Text geometry must have an index buffer');
         }
         const indexFormat = buffers.indexFormat || 'uint16';
         passEncoder.setIndexBuffer(buffers.indexBuffer, indexFormat);
-        passEncoder.drawIndexed(geometry.faces.length * 3, count, 0, 0, 0);
+        passEncoder.drawIndexed(
+          geometry.faces.length * 3,
+          count,
+          0,
+          0,
+          firstInstance
+        );
       }
 
-      if (buffers.lineVerticesBuffer && currentShader.shaderType === 'stroke') {
-        passEncoder.draw(geometry.lineVertices.length / 3, count, 0, 0);
+      if (buffers.lineVerticesBuffer && shader.shaderType === 'stroke') {
+        passEncoder.draw(
+          geometry.lineVertices.length / 3,
+          count,
+          0,
+          firstInstance
+        );
+      }
+    }
+
+    // Reserves room for one more shader model in a shared buffer. Bindings
+    // that point partway into a buffer need to start at a multiple of the
+    // storage offset alignment, so `aligned` skips ahead to one.
+    _allocModelSlot(shader, aligned) {
+      const bufferGroup = shader._batchedGroup;
+      const stride = bufferGroup.size;
+      let chunk = bufferGroup.chunks[bufferGroup.chunkIndex];
+      if (chunk && aligned) {
+        while ((chunk.used * stride) % this.uniformBufferAlignment !== 0) {
+          chunk.used++;
+        }
+      }
+      if (!chunk || chunk.used >= chunk.capacity) {
+        if (chunk) bufferGroup.chunkIndex++;
+        chunk = bufferGroup.chunks[bufferGroup.chunkIndex];
+        if (!chunk) {
+          const prev = bufferGroup.chunks[bufferGroup.chunkIndex - 1];
+          // This happens while draws are still being recorded, so we don't know
+          // how many there will be this frame. Doubling each time means a busy
+          // frame needs few chunks. They're reused across frames, so later
+          // frames start with the capacity the busiest one needed.
+          const capacity = prev
+            ? Math.min(prev.capacity * 2, MODEL_CHUNK_MAX_SLOTS)
+            : MODEL_CHUNK_INITIAL_SLOTS;
+          const data = new Float32Array((capacity * stride) / 4);
+          chunk = {
+            capacity,
+            used: 0,
+            data,
+            dataView: new DataView(data.buffer),
+            buffer: this.device.createBuffer({
+              size: capacity * stride,
+              usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+            })
+          };
+          bufferGroup.chunks.push(chunk);
+        }
+      }
+      const slot = chunk.used++;
+      this._batchedGroups.add(bufferGroup);
+      this._packUniformGroup(shader, bufferGroup.uniforms, {
+        data: chunk.data,
+        dataView: chunk.dataView,
+        offset: slot * stride
+      });
+      return { chunk, slot };
+    }
+
+    _singleModelBatch(shader) {
+      if (!shader._batchedGroup) return undefined;
+      const { chunk, slot } = this._allocModelSlot(shader, true);
+      return { chunk, slot, single: true };
+    }
+
+    _batchDraw(geometry, buffers, shader, mode) {
+      const shaderOptions = this._shaderOptions({ mode, buffers });
+      const { chunk, slot } = this._allocModelSlot(shader, false);
+
+      const prev = this._pendingBatch;
+      if (
+        prev &&
+        prev.shader === shader &&
+        prev.geometry === geometry &&
+        prev.buffers === buffers &&
+        prev.chunk === chunk &&
+        prev.firstInstance + prev.count === slot &&
+        prev.indexBuffer === buffers.indexBuffer &&
+        this._batchOptionsMatch(prev.shaderOptions, shaderOptions) &&
+        this._batchVertexBuffersMatch(prev, shader, buffers)
+      ) {
+        prev.count++;
+        return;
       }
 
-      // Mark that we have pending draws that need submission
+      this._flushPendingBatch();
+      const vertexBuffers = (
+        shader._vertexBuffers || this._getVertexBuffers(shader)
+      ).map(buffer => buffers[buffer.dst]);
+      this._pendingBatch = {
+        shader,
+        geometry,
+        buffers,
+        mode,
+        shaderOptions,
+        indexBuffer: buffers.indexBuffer,
+        vertexBuffers,
+        chunk,
+        firstInstance: slot,
+        count: 1,
+        single: false
+      };
       this._hasPendingDraws = true;
+    }
+
+    _batchOptionsMatch(a, b) {
+      for (const key in a) {
+        if (a[key] !== b[key]) return false;
+      }
+      return true;
+    }
+
+    _batchVertexBuffersMatch(batch, shader, buffers) {
+      const defs = shader._vertexBuffers || this._getVertexBuffers(shader);
+      for (let i = 0; i < defs.length; i++) {
+        if (batch.vertexBuffers[i] !== buffers[defs[i].dst]) return false;
+      }
+      return true;
+    }
+
+    _flushPendingBatch() {
+      const batch = this._pendingBatch;
+      if (!batch) return;
+      this._pendingBatch = null;
+
+      this._beginActiveRenderPass();
+      const passEncoder = this.activeRenderPass;
+      this.setupShaderBindGroups(
+        batch.shader,
+        passEncoder,
+        { mode: batch.mode, buffers: batch.buffers },
+        batch
+      );
+      this._encodeDraw(
+        batch.shader,
+        batch.geometry,
+        batch.buffers,
+        passEncoder,
+        batch.count,
+        batch.firstInstance
+      );
     }
 
     // Handles draw calls where instance count comes from a StorageList on the GPU.
@@ -2509,7 +2739,12 @@ function rendererWebGPU(p5, fn) {
       this._beginActiveRenderPass();
       const passEncoder = this.activeRenderPass;
 
-      this.setupShaderBindGroups(currentShader, passEncoder, { mode, buffers });
+      this.setupShaderBindGroups(
+        currentShader,
+        passEncoder,
+        { mode, buffers },
+        this._singleModelBatch(currentShader)
+      );
       for (const buffer of currentShader._vertexBuffers ||
         this._getVertexBuffers(currentShader)) {
         const location = currentShader.attributes[buffer.attr].location;
@@ -2544,8 +2779,14 @@ function rendererWebGPU(p5, fn) {
       this._hasPendingDraws = true;
     }
 
-    setupShaderBindGroups(currentShader, passEncoder, shaderOptionsParams) {
-      const shaderOptions = this._shaderOptions(shaderOptionsParams);
+    setupShaderBindGroups(
+      currentShader,
+      passEncoder,
+      shaderOptionsParams,
+      batch
+    ) {
+      const shaderOptions =
+        batch?.shaderOptions || this._shaderOptions(shaderOptionsParams);
       if (
         shaderOptions.compute ||
         this.activeShader !== currentShader ||
@@ -2558,20 +2799,30 @@ function rendererWebGPU(p5, fn) {
         this.activeShaderOptions = shaderOptions;
 
         // Set stencil reference value for clipping
-        const drawTarget = this.drawTarget();
-        if (drawTarget._isClipApplied && !this._clipping) {
+        if (shaderOptions.clipApplied && !shaderOptions.clipping) {
           // When using the clip mask, test against reference value 0 (background)
           // WebGL uses NOTEQUAL with ref 0, so fragments pass where stencil != 0
           // In WebGPU with 'not-equal', we need ref 0 to pass where stencil != 0
           passEncoder.setStencilReference(0);
-        } else if (this._clipping) {
+        } else if (shaderOptions.clipping) {
           // When writing to the clip mask, write reference value 1
           passEncoder.setStencilReference(1);
         }
       }
 
       for (const bufferGroup of currentShader._uniformBufferGroups) {
-        if (bufferGroup.dynamic) {
+        if (bufferGroup.batched) {
+          // The model data was already written when the draw was recorded.
+          // Draws in a batch share the whole buffer and pick their model with
+          // their instance index. Single draws see just their own model.
+          const lastChunk = currentShader._lastBatchChunk;
+          if (batch.single || lastChunk[bufferGroup.cacheKey] !== batch.chunk) {
+            currentShader._cachedBindGroup[bufferGroup.group] = undefined;
+          }
+          lastChunk[bufferGroup.cacheKey] = batch.single ? null : batch.chunk;
+          bufferGroup.currentChunk = batch.chunk;
+          bufferGroup.currentSlot = batch.single ? batch.slot : -1;
+        } else if (bufferGroup.dynamic) {
           // Bind uniforms into a part of a big dynamic memory block because
           // the group changes often
           const uniformBufferInfo =
@@ -2662,7 +2913,21 @@ function rendererWebGPU(p5, fn) {
           // Check if this is a uniform buffer binding
           const uniformBufferInfo =
             bufferGroup?.currentBuffer || bufferGroup?.currentDynamicBuffer;
-          if (uniformBufferInfo) {
+          if (bufferGroup?.batched) {
+            if (!bindGroup) {
+              const single = bufferGroup.currentSlot >= 0;
+              bgEntries.push({
+                binding: entry.binding,
+                resource: single
+                  ? {
+                      buffer: bufferGroup.currentChunk.buffer,
+                      offset: bufferGroup.currentSlot * bufferGroup.size,
+                      size: bufferGroup.size
+                    }
+                  : { buffer: bufferGroup.currentChunk.buffer }
+              });
+            }
+          } else if (uniformBufferInfo) {
             if (bufferGroup.dynamic) {
               this.dynamicEntryOffsets[dynamicOffsetIdx++] =
                 bufferGroup.lastOffset;
@@ -2723,7 +2988,11 @@ function rendererWebGPU(p5, fn) {
             entries: bgEntries
           });
         }
-        currentShader._cachedBindGroup[group] = bindGroup;
+        // A binding that points at one model is only good for that draw
+        currentShader._cachedBindGroup[group] =
+          batch?.single && currentShader._batchedGroup?.group === group
+            ? undefined
+            : bindGroup;
         if (dynamicOffsetIdx === 0) {
           passEncoder.setBindGroup(group, bindGroup);
         } else {
@@ -2954,7 +3223,7 @@ function rendererWebGPU(p5, fn) {
     }
 
     _getShaderAttributes(shader) {
-      const mainMatch = /fn main\(.+:\s*([^\s)]+)/.exec(shader._vertSrc);
+      const mainMatch = /fn main\(\s*\w+\s*:\s*(\w+)/.exec(shader._vertSrc);
       if (!mainMatch)
         throw new Error("Can't find `fn main` in vertex shader source");
       const inputType = mainMatch[1];
@@ -2991,6 +3260,25 @@ function rendererWebGPU(p5, fn) {
           uniforms
         });
       }
+
+      // Groups declared as an array of structs, with one element per draw
+      const modelArrayRegex =
+        /@group\((\d+)\)\s+@binding\((\d+)\)\s+var<storage,\s*read>\s+(\w+)\s*:\s*array<(ModelUniforms)>;/g;
+      while ((match = modelArrayRegex.exec(src)) !== null) {
+        const [, groupNum, binding, varName, structType] = match;
+        uniformGroups.push({
+          group: parseInt(groupNum),
+          binding: parseInt(binding),
+          varName,
+          structType,
+          uniforms: this._parseStruct(src, structType),
+          batched: true
+        });
+      }
+
+      // Pipeline layouts are built in this order, so it has to follow the
+      // group numbers no matter which kind of declaration each came from
+      uniformGroups.sort((a, b) => a.group - b.group || a.binding - b.binding);
 
       if (uniformGroups.length === 0 && shader.shaderType !== 'compute') {
         throw new Error(
@@ -3092,6 +3380,7 @@ function rendererWebGPU(p5, fn) {
           const bindingIndex = parseInt(binding);
 
           const key = `${groupIndex},${bindingIndex}`;
+          if (structUniformBindings[key]) continue;
           const existing = storageBuffers[key];
           // If any stage uses read_write, the bind group layout must use read_write
           const finalAccessMode =
@@ -3153,6 +3442,20 @@ function rendererWebGPU(p5, fn) {
     }
 
     updateUniformValue(shader, uniform, data) {
+      const batchedGroup = shader._batchedGroup;
+      if (
+        batchedGroup &&
+        uniform.group === batchedGroup.group &&
+        uniform.binding === batchedGroup.binding
+      ) {
+        // Packed into its own slot when drawing, so held draws aren't affected
+        uniform._mappedData = this._mapUniformData(
+          uniform,
+          uniform._cachedData
+        );
+        return;
+      }
+      if (this._pendingBatch?.shader === shader) this._flushPendingBatch();
       if (uniform.isSampler) {
         uniform.texture =
           data instanceof Texture ? data : this.getTexture(data);
@@ -3176,6 +3479,7 @@ function rendererWebGPU(p5, fn) {
       // The uniform keeps pointing at the texture it was first given, so
       // swap in the replacement here and rebuild the bind group around it
       if (this.textureNeedsRecreating(tex)) {
+        if (this._pendingBatch?.shader === shader) this._flushPendingBatch();
         tex = this.getTexture(tex.src);
         uniform.texture = tex;
         shader.buffersDirty.add(uniform.group * 1000 + uniform.binding);
