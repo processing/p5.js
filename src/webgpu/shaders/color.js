@@ -1,3 +1,5 @@
+import { modelBinding, loadModel, instanceIndexParam } from './model';
+
 const uniforms = `
 // Group 0: Material Properties
 struct MaterialUniforms {
@@ -44,9 +46,8 @@ struct VertexOutput {
 
 ${uniforms}
 @group(0) @binding(0) var<uniform> material: MaterialUniforms;
-@group(1) @binding(0) var<storage, read> models: array<ModelUniforms>;
+${modelBinding}
 @group(2) @binding(0) var<uniform> camera: CameraUniforms;
-var<private> model: ModelUniforms;
 
 struct Vertex {
   position: vec3<f32>,
@@ -56,12 +57,8 @@ struct Vertex {
 }
 
 @vertex
-fn main(input: VertexInput, @builtin(instance_index) instanceIndex: u32) -> VertexOutput {
-  // Batched draws read their own model out of a shared array by instance. Draws
-  // that can't be batched, like user instancing with many instances, bind just
-  // one model but still get instance indices up to the instance count, so
-  // those clamp to the only element.
-  model = models[min(instanceIndex, arrayLength(&models) - 1u)];
+fn main(input: VertexInput, ${instanceIndexParam}) -> VertexOutput {
+  ${loadModel}
   HOOK_beforeVertex();
   var output: VertexOutput;
 
@@ -125,6 +122,27 @@ ${uniforms}
 fn main(input: FragmentInput) -> @location(0) vec4<f32> {
   HOOK_beforeFragment();
   var outColor = HOOK_getFinalColor(input.vColor, input.vVertTexCoord);
+  outColor = vec4<f32>(outColor.rgb * outColor.a, outColor.a);
+  HOOK_afterFragment();
+  return outColor;
+}
+`;
+
+export const normalFragmentShader = `
+struct FragmentInput {
+  @location(0) vVertexNormal: vec3<f32>,
+  @location(1) vVertTexCoord: vec2<f32>,
+  @location(2) vColor: vec4<f32>,
+};
+
+${uniforms}
+@group(0) @binding(0) var<uniform> material: MaterialUniforms;
+@group(2) @binding(0) var<uniform> camera: CameraUniforms;
+
+@fragment
+fn main(input: FragmentInput) -> @location(0) vec4<f32> {
+  HOOK_beforeFragment();
+  var outColor = HOOK_getFinalColor(vec4<f32>(input.vVertexNormal, 1.0), input.vVertTexCoord);
   outColor = vec4<f32>(outColor.rgb * outColor.a, outColor.a);
   HOOK_afterFragment();
   return outColor;

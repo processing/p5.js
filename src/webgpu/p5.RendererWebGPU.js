@@ -8,7 +8,11 @@ import * as constants from '../core/constants';
 import { getStrokeDefs } from '../webgl/enums';
 import { DataType } from '../strands/ir_types.js';
 
-import { colorVertexShader, colorFragmentShader } from './shaders/color';
+import {
+  colorVertexShader,
+  colorFragmentShader,
+  normalFragmentShader
+} from './shaders/color';
 import { lineVertexShader, lineFragmentShader } from './shaders/line';
 import {
   materialVertexShader,
@@ -1541,10 +1545,12 @@ function rendererWebGPU(p5, fn) {
       shader._batchedGroup = shader._uniformBufferGroups.find(g => g.batched);
       // Merged draws all get different instance indices, so anything that
       // looks at the instance index or gets its own storage can't be merged.
-      // TODO: this only looks at hooks. A fully custom shader that reads
-      // instance_index itself would also need to opt out.
+      // Only shaders p5 made itself opt in, since others may use the instance
+      // index for their own purposes. modify() keeps that, so for those only
+      // the hooks need checking.
       shader._batchable =
         !!shader._batchedGroup &&
+        !!shader.hooks.canBatchModels &&
         !shader._storageBuffers?.length &&
         !/\binstance(ID|Index)\b/.test(
           JSON.stringify([shader.hooks?.vertex, shader.hooks?.fragment])
@@ -3609,6 +3615,7 @@ function rendererWebGPU(p5, fn) {
           materialVertexShader({ useTextureMaps }),
           materialFragmentShader({ useTextureMaps }),
           {
+            canBatchModels: true,
             vertex: {
               'void beforeVertex': '() {}',
               'Vertex getObjectInputs': '(inputs: Vertex) { return inputs; }',
@@ -3637,6 +3644,33 @@ function rendererWebGPU(p5, fn) {
       return this[cacheKey];
     }
 
+    _getNormalShader() {
+      if (!this._defaultNormalShader) {
+        this._defaultNormalShader = new Shader(
+          this,
+          colorVertexShader,
+          normalFragmentShader,
+          {
+            canBatchModels: true,
+            vertex: {
+              'void beforeVertex': '() {}',
+              'Vertex getObjectInputs': '(inputs: Vertex) { return inputs; }',
+              'Vertex getWorldInputs': '(inputs: Vertex) { return inputs; }',
+              'Vertex getCameraInputs': '(inputs: Vertex) { return inputs; }',
+              'void afterVertex': '() {}'
+            },
+            fragment: {
+              'void beforeFragment': '() {}',
+              'vec4<f32> getFinalColor':
+                '(color: vec4<f32>, texCoord: vec2<f32>) { return color; }',
+              'void afterFragment': '() {}'
+            }
+          }
+        );
+      }
+      return this._defaultNormalShader;
+    }
+
     _getColorShader() {
       if (!this._defaultColorShader) {
         this._defaultColorShader = new Shader(
@@ -3644,6 +3678,7 @@ function rendererWebGPU(p5, fn) {
           colorVertexShader,
           colorFragmentShader,
           {
+            canBatchModels: true,
             vertex: {
               'void beforeVertex': '() {}',
               'Vertex getObjectInputs': '(inputs: Vertex) { return inputs; }',
@@ -3670,6 +3705,7 @@ function rendererWebGPU(p5, fn) {
           lineDefs + lineVertexShader,
           lineDefs + lineFragmentShader,
           {
+            canBatchModels: true,
             vertex: {
               'void beforeVertex': '() {}',
               'StrokeVertex getObjectInputs':
@@ -3699,7 +3735,8 @@ function rendererWebGPU(p5, fn) {
         this._defaultFontShader = new Shader(
           this,
           fontVertexShader,
-          fontFragmentShader
+          fontFragmentShader,
+          { canBatchModels: true }
         );
       }
       return this._defaultFontShader;

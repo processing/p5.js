@@ -29,6 +29,236 @@ suite('WebGPU p5.RendererWebGPU', function () {
     window.devicePixelRatio = prevPixelRatio;
   });
 
+  suite('Draw batching', function () {
+    // A vertex shader that reads the model array and also uses the instance
+    // index for its own purposes
+    const customVert = `
+struct VertexInput {
+  @location(0) aPosition: vec3<f32>,
+  @location(1) aNormal: vec3<f32>,
+  @location(2) aTexCoord: vec2<f32>,
+  @location(3) aVertexColor: vec4<f32>,
+};
+struct VertexOutput {
+  @builtin(position) Position: vec4<f32>,
+  @location(0) vColor: vec4<f32>,
+};
+struct MaterialUniforms { uUseVertexColor: u32, }
+struct ModelUniforms {
+  uModelViewMatrix: mat4x4<f32>,
+  uNormalMatrix: mat3x3<f32>,
+  uMaterialColor: vec4<f32>,
+}
+struct CameraUniforms {
+  uProjectionMatrix: mat4x4<f32>,
+  uCameraNormalMatrix: mat3x3<f32>,
+}
+@group(0) @binding(0) var<uniform> material: MaterialUniforms;
+@group(1) @binding(0) var<storage, read> models: array<ModelUniforms>;
+@group(2) @binding(0) var<uniform> camera: CameraUniforms;
+@vertex
+fn main(input: VertexInput, @builtin(instance_index) i: u32) -> VertexOutput {
+  let model = models[min(i, arrayLength(&models) - 1u)];
+  var output: VertexOutput;
+  output.Position = camera.uProjectionMatrix * model.uModelViewMatrix * vec4<f32>(input.aPosition, 1.0);
+  output.vColor = model.uMaterialColor;
+  return output;
+}`;
+    const customFrag = `
+struct FragmentInput { @location(0) vColor: vec4<f32>, };
+@fragment
+fn main(input: FragmentInput) -> @location(0) vec4<f32> {
+  return vec4<f32>(input.vColor.rgb * input.vColor.a, input.vColor.a);
+}`;
+
+    const drawCircles = (count, drawShape = () => 'circle') => {
+      myp5.noStroke();
+      for (let i = 0; i < count; i++) {
+        myp5.fill(i * 20, 0, 0);
+        myp5[drawShape(i)](-20 + i * 3, 0, 10);
+      }
+    };
+
+    test('merges consecutive draws of the same geometry into one draw', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      drawCircles(8);
+      renderer.flushDraw();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(8);
+    });
+
+    test('does not merge draws that alternate between geometries', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      drawCircles(8, i => (i % 2 ? 'square' : 'circle'));
+      renderer.flushDraw();
+      expect(spy).toHaveBeenCalledTimes(8);
+    });
+
+    test('draws in a batch each use their own color', async function () {
+      myp5.pixelDensity(1);
+      myp5.background(0);
+      myp5.noStroke();
+      myp5.fill(255, 0, 0);
+      myp5.square(-25, -25, 25);
+      myp5.fill(0, 255, 0);
+      myp5.square(0, -25, 25);
+      myp5.fill(0, 0, 255);
+      myp5.square(-25, 0, 25);
+      const [r1, g1] = await myp5.get(10, 10);
+      const [, g2] = await myp5.get(35, 10);
+      const [, , b3] = await myp5.get(10, 35);
+      expect(r1).to.be.greaterThan(200);
+      expect(g1).to.equal(0);
+      expect(g2).to.be.greaterThan(200);
+      expect(b3).to.be.greaterThan(200);
+    });
+
+    test('the built-in color shader can be batched', async function () {
+      const shader = myp5.baseColorShader();
+      myp5.shader(shader);
+      myp5.noStroke();
+      myp5.plane(10, 10);
+      expect(shader._batchable).to.equal(true);
+    });
+
+    test('normalMaterial colors a surface by its normal', async function () {
+      myp5.pixelDensity(1);
+      myp5.background(0);
+      myp5.noStroke();
+      myp5.normalMaterial();
+      myp5.plane(40, 40);
+      // A plane facing the camera has a view space normal of (0, 0, 1)
+      const [r, g, b, a] = await myp5.get(25, 25);
+      expect(r).to.be.closeTo(0, 2);
+      expect(g).to.be.closeTo(0, 2);
+      expect(b).to.be.closeTo(255, 2);
+      expect(a).to.equal(255);
+    });
+
+    test('the normal shader can be batched', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.noStroke();
+      myp5.normalMaterial();
+      for (let i = 0; i < 5; i++) myp5.circle(-20 + i * 5, 0, 10);
+      renderer.flushDraw();
+      expect(renderer._getNormalShader()._batchable).to.equal(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(5);
+    });
+
+    test('lit draws are merged and the material shader can be batched', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.noStroke();
+      myp5.lights();
+      for (let i = 0; i < 6; i++) {
+        myp5.fill(i * 40, 100, 0);
+        myp5.circle(-20 + i * 5, 0, 10);
+      }
+      renderer.flushDraw();
+      expect(renderer._getLightShader()._batchable).to.equal(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(6);
+    });
+
+    test('the material shader with texture maps can be batched', async function () {
+      const shader = myp5._renderer._getLightShader(true);
+      shader.init();
+      expect(shader._batchable).to.equal(true);
+    });
+
+    test('changing a texture between draws stops them merging', async function () {
+      const renderer = myp5._renderer;
+      const a = myp5.createFramebuffer({ width: 4, height: 4 });
+      const b = myp5.createFramebuffer({ width: 4, height: 4 });
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.noStroke();
+      for (const tex of [a, a, b, b, a]) {
+        myp5.texture(tex);
+        myp5.circle(0, 0, 10);
+      }
+      renderer.flushDraw();
+      // Runs of the same texture can merge, but a change in between can't
+      expect(spy).toHaveBeenCalledTimes(3);
+      expect(spy.mock.calls.map(c => c[4])).to.deep.equal([2, 2, 1]);
+    });
+
+    test('strokes of the same geometry are merged and the stroke shader can be batched', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.noFill();
+      myp5.stroke(255, 0, 0);
+      for (let i = 0; i < 5; i++) myp5.circle(-20 + i * 5, 0, 10);
+      renderer.flushDraw();
+      expect(renderer._getLineShader()._batchable).to.equal(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(5);
+    });
+
+    test('the font shader can be batched', async function () {
+      const shader = myp5._renderer._getFontShader();
+      shader.init();
+      expect(shader._batchable).to.equal(true);
+    });
+
+    test('a shader with hooks that do not use the instance index is still batched', async function () {
+      const shader = myp5.baseColorShader().modify(
+        () => {
+          myp5.getWorldInputs(inputs => {
+            inputs.position.x += 0;
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+      myp5.shader(shader);
+      myp5.noStroke();
+      myp5.plane(10, 10);
+      expect(shader._batchable).to.equal(true);
+    });
+
+    test('a shader with hooks that use the instance index is not batched', async function () {
+      const shader = myp5.baseColorShader().modify(
+        () => {
+          myp5.getWorldInputs(inputs => {
+            inputs.position.x += myp5.instanceIndex * 0;
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+      myp5.shader(shader);
+      myp5.noStroke();
+      myp5.plane(10, 10);
+      expect(shader._batchable).to.equal(false);
+    });
+
+    test('a custom shader that declares the model array is not batched', async function () {
+      const renderer = myp5._renderer;
+      const shader = myp5.createShader(customVert, customFrag);
+      myp5.shader(shader);
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      drawCircles(4);
+      renderer.flushDraw();
+      expect(shader._batchable).to.equal(false);
+      expect(spy).toHaveBeenCalledTimes(4);
+    });
+
+    test('draws with user instancing bind a single model', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.noStroke();
+      myp5.fill(255, 0, 0);
+      myp5.model(myp5.buildGeometry(() => myp5.circle(0, 0, 10)), 5);
+      renderer.flushDraw();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(5);
+    });
+  });
+
   suite('Buffer Pooling', function () {
     const getGeometryBuffers = (renderer, geometry) => {
       const buffers = new Set();

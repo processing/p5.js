@@ -1,3 +1,5 @@
+import { modelBinding, loadModel, instanceIndexParam } from './model';
+
 const uniforms = `
 // Group 0: Stroke Properties
 struct StrokeUniforms {
@@ -51,7 +53,7 @@ struct StrokeVertexOutput {
 
 ${uniforms}
 @group(0) @binding(0) var<uniform> stroke: StrokeUniforms;
-@group(1) @binding(0) var<uniform> model: ModelUniforms;
+${modelBinding}
 @group(2) @binding(0) var<uniform> camera: CameraUniforms;
 
 struct StrokeVertex {
@@ -82,7 +84,8 @@ fn lineIntersection(aPoint: vec2f, aDir: vec2f, bPoint: vec2f, bDir: vec2f) -> v
 }
 
 @vertex
-fn main(input: StrokeVertexInput) -> StrokeVertexOutput {
+fn main(input: StrokeVertexInput, ${instanceIndexParam}) -> StrokeVertexOutput {
+  ${loadModel}
   HOOK_beforeVertex();
   var output: StrokeVertexOutput;
   let simpleLines = (stroke.uSimpleLines != 0.);
@@ -305,7 +308,6 @@ struct StrokeFragmentInput {
 
 ${uniforms}
 @group(0) @binding(0) var<uniform> stroke: StrokeUniforms;
-@group(1) @binding(0) var<uniform> model: ModelUniforms;
 @group(2) @binding(0) var<uniform> camera: CameraUniforms;
 
 
