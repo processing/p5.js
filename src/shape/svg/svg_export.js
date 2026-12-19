@@ -928,8 +928,7 @@ export function SVGExportAddon(p5, fn, lifecycles) {
         return;
       }
 
-      const [r, g, b, a] = node.color._getRGBA([255, 255, 255, 255]);
-      p.background(r, g, b, a);
+      p.background(node.color);
     }
 
     applyState(state) {
@@ -942,15 +941,13 @@ export function SVGExportAddon(p5, fn, lifecycles) {
       }
 
       if (state.fill) {
-        const [r, g, b, a] = state.fill._getRGBA([255, 255, 255, 255]);
-        p.fill(r, g, b, a);
+        p.fill(state.fill);
       } else {
         p.noFill();
       }
 
       if (state.stroke) {
-        const [r, g, b, a] = state.stroke._getRGBA([255, 255, 255, 255]);
-        p.stroke(r, g, b, a);
+        p.stroke(state.stroke);
       } else {
         p.noStroke();
       }
