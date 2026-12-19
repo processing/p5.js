@@ -1,4 +1,4 @@
-import { BlockTypeToName } from './ir_types';
+import { BlockType, BlockTypeToName } from './ir_types';
 import * as FES from './strands_FES';
 
 // Todo: remove edges to simplify. Block order is always ordered already.
@@ -59,6 +59,26 @@ export function recordInBasicBlock(graph, blockID, nodeID) {
   }
   graph.blockInstructions[blockID] = graph.blockInstructions[blockID] || [];
   graph.blockInstructions[blockID].push(nodeID);
+}
+
+// True if every path to blockID passes through dominatorID.
+export function blockDominates(graph, dominatorID, blockID) {
+  const visited = new Set();
+  const pending = [blockID];
+  while (pending.length > 0) {
+    const id = pending.pop();
+    if (id === dominatorID || visited.has(id)) continue;
+    visited.add(id);
+    const predecessors = graph.incomingEdges[id] || [];
+    if (
+      graph.blockTypes[id] === BlockType.FUNCTION ||
+      predecessors.length === 0
+    ) {
+      return false;
+    }
+    pending.push(...predecessors);
+  }
+  return true;
 }
 
 export function getBlockDataFromID(graph, id) {

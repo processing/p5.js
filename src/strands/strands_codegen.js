@@ -1,5 +1,42 @@
 import { sortCFG } from './ir_cfg';
-import { structType } from './ir_types';
+import { structType, NodeType, OpCode } from './ir_types';
+
+// An unused read still counts as a use in its shader stage, which can turn a
+// shared variable into a varying.
+function removeUnusedVaryingReads(strandsContext) {
+  const { dag, cfg, hooks } = strandsContext;
+  const pending = [
+    ...hooks.map(hook => hook.rootNodeID),
+    ...Object.values(cfg.blockConditions)
+  ];
+  for (const instructions of cfg.blockInstructions) {
+    for (const id of instructions || []) {
+      const nodeType = dag.nodeTypes[id];
+      if (nodeType === NodeType.ASSIGNMENT || nodeType === NodeType.STATEMENT) {
+        pending.push(id);
+      }
+    }
+  }
+  const used = new Set();
+  while (pending.length > 0) {
+    const id = pending.pop();
+    if (id === undefined || used.has(id)) continue;
+    used.add(id);
+    pending.push(...(dag.dependsOn[id] || []));
+  }
+  const isUnusedVaryingRead = id =>
+    !used.has(id) &&
+    dag.opCodes[id] === OpCode.Unary.SNAPSHOT &&
+    dag.nodeTypes[dag.dependsOn[id][0]] === NodeType.VARIABLE;
+  for (let blockID = 0; blockID < cfg.blockInstructions.length; blockID++) {
+    const instructions = cfg.blockInstructions[blockID];
+    if (instructions) {
+      cfg.blockInstructions[blockID] = instructions.filter(
+        id => !isUnusedVaryingRead(id)
+      );
+    }
+  }
+}
 
 export function generateShaderCode(strandsContext) {
   const {
@@ -30,6 +67,8 @@ export function generateShaderCode(strandsContext) {
       }
     }
   }
+
+  removeUnusedVaryingReads(strandsContext);
 
   // Add texture bindings to declarations for WebGPU backend
   if (backend.addTextureBindingsToDeclarations) {
