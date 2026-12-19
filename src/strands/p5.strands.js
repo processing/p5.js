@@ -134,6 +134,7 @@ function strands(p5, fn) {
     ctx._randomSeed = null;
     ctx._builtinGlobals = createBuiltinGlobalsCache(ctx.dag);
     ctx.sharedVariables = new Map();
+    ctx.vertexProperties = new Map();
     ctx.activeHook = undefined;
     ctx.stateScope = null;
     ctx.failedHook = null;
@@ -177,6 +178,7 @@ function strands(p5, fn) {
     ctx._randomSeed = null;
     ctx._builtinGlobals = createBuiltinGlobalsCache(ctx.dag);
     ctx.sharedVariables = new Map();
+    ctx.vertexProperties = new Map();
     ctx.activeHook = undefined;
     ctx.stateScope = null;
     ctx.failedHook = null;
