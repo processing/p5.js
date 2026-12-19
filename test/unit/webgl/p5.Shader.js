@@ -818,6 +818,177 @@ suite('p5.Shader', function () {
       assert.approximately(middle[0], 128, 10);
       assert.approximately(right[0], 204, 10);
     });
+
+    test('constrain() clamps values inside a strands modify callback', () => {
+      myp5.createCanvas(50, 50, myp5.WEBGL);
+      const testShader = myp5.baseMaterialShader().modify(
+        () => {
+          myp5.getPixelInputs(inputs => {
+            const inside = myp5.constrain(0.5, 0.2, 0.8);
+            const below = myp5.constrain(0.0, 0.2, 0.8);
+            const above = myp5.constrain(1.0, 0.2, 0.8);
+            inputs.color = [inside, below, above, 1.0];
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.noStroke();
+      myp5.shader(testShader);
+      myp5.plane(myp5.width, myp5.height);
+
+      const pixelColor = myp5.get(25, 25);
+      assert.approximately(pixelColor[0], 128, 5);
+      assert.approximately(pixelColor[1], 51, 5);
+      assert.approximately(pixelColor[2], 204, 5);
+    });
+
+    test('constrain() matches CPU behavior when low > high inside strands', () => {
+      myp5.createCanvas(50, 50, myp5.WEBGL);
+      const testShader = myp5.baseMaterialShader().modify(
+        () => {
+          myp5.getPixelInputs(inputs => {
+            const v = myp5.constrain(0.5, 0.8, 0.2);
+            inputs.color = [v, v, v, 1.0];
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.noStroke();
+      myp5.shader(testShader);
+      myp5.plane(myp5.width, myp5.height);
+
+      const pixelColor = myp5.get(25, 25);
+      assert.approximately(pixelColor[0], 204, 5);
+      assert.approximately(pixelColor[1], 204, 5);
+      assert.approximately(pixelColor[2], 204, 5);
+    });
+
+    test('dist() computes 2D distance inside strands', () => {
+      myp5.createCanvas(50, 50, myp5.WEBGL);
+      const testShader = myp5.baseMaterialShader().modify(
+        () => {
+          myp5.getPixelInputs(inputs => {
+            const d = myp5.dist(0, 0, 0.3, 0.4);
+            inputs.color = [d, d, d, 1.0];
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.noStroke();
+      myp5.shader(testShader);
+      myp5.plane(myp5.width, myp5.height);
+
+      const pixelColor = myp5.get(25, 25);
+      assert.approximately(pixelColor[0], 128, 5);
+      assert.approximately(pixelColor[1], 128, 5);
+      assert.approximately(pixelColor[2], 128, 5);
+    });
+
+    test('dist() computes 3D distance inside strands', () => {
+      myp5.createCanvas(50, 50, myp5.WEBGL);
+      const testShader = myp5.baseMaterialShader().modify(
+        () => {
+          myp5.getPixelInputs(inputs => {
+            const d = myp5.dist(0, 0, 0, 0.2, 0.3, 0.6);
+            inputs.color = [d, d, d, 1.0];
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.noStroke();
+      myp5.shader(testShader);
+      myp5.plane(myp5.width, myp5.height);
+
+      const pixelColor = myp5.get(25, 25);
+      assert.approximately(pixelColor[0], 179, 5);
+      assert.approximately(pixelColor[1], 179, 5);
+      assert.approximately(pixelColor[2], 179, 5);
+    });
+
+    test('mag() computes 2D vector magnitude inside strands', () => {
+      myp5.createCanvas(50, 50, myp5.WEBGL);
+      const testShader = myp5.baseMaterialShader().modify(
+        () => {
+          myp5.getPixelInputs(inputs => {
+            const m = myp5.mag(0.3, 0.4);
+            inputs.color = [m, m, m, 1.0];
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.noStroke();
+      myp5.shader(testShader);
+      myp5.plane(myp5.width, myp5.height);
+
+      const pixelColor = myp5.get(25, 25);
+      assert.approximately(pixelColor[0], 128, 5);
+      assert.approximately(pixelColor[1], 128, 5);
+      assert.approximately(pixelColor[2], 128, 5);
+    });
+
+    test('norm() normalizes values inside strands', () => {
+      myp5.createCanvas(50, 50, myp5.WEBGL);
+      const testShader = myp5.baseMaterialShader().modify(
+        () => {
+          myp5.getPixelInputs(inputs => {
+            const v = myp5.norm(5, 0, 10);
+            const neg = myp5.norm(0, -1, 1);
+            inputs.color = [v, neg, myp5.norm(inputs.texCoord.x, 0, 1), 1.0];
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.noStroke();
+      myp5.shader(testShader);
+      myp5.plane(myp5.width, myp5.height);
+
+      const left = myp5.get(2, 25);
+      const middle = myp5.get(25, 25);
+      const right = myp5.get(47, 25);
+      assert.approximately(middle[0], 128, 5);
+      assert.approximately(middle[1], 128, 5);
+      assert.approximately(left[2], 10, 15);
+      assert.approximately(middle[2], 128, 10);
+      assert.approximately(right[2], 245, 15);
+    });
+
+    test('sq() squares values inside strands', () => {
+      myp5.createCanvas(50, 50, myp5.WEBGL);
+      const testShader = myp5.baseMaterialShader().modify(
+        () => {
+          myp5.getPixelInputs(inputs => {
+            const pos = myp5.sq(0.5);
+            const neg = myp5.sq(-0.5);
+            const node = myp5.sq(inputs.texCoord.x);
+            inputs.color = [pos, neg, node, 1.0];
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.noStroke();
+      myp5.shader(testShader);
+      myp5.plane(myp5.width, myp5.height);
+
+      const middle = myp5.get(25, 25);
+      assert.approximately(middle[0], 64, 5);
+      assert.approximately(middle[1], 64, 5);
+      assert.approximately(middle[2], 64, 10);
+    });
+
     test('paletteLerp() blends between multiple stops', () => {
       myp5.createCanvas(50, 50, myp5.WEBGL);
       const testShader = myp5.baseMaterialShader().modify(
