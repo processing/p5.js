@@ -213,6 +213,61 @@ suite('WebGPU p5.Shader', function () {
       assert.approximately(pixelColor[2], 153, 5); // Blue channel should be ~153 (0.6 * 255)
     });
 
+    test('color() rebuilds a color from hue(), saturation() and brightness() in strands', async () => {
+      await myp5.createCanvas(50, 50, myp5.WEBGPU);
+      myp5.pixelDensity(1);
+      const testShader = myp5.baseMaterialShader().modify(
+        () => {
+          myp5.colorMode(myp5.HSB, 1);
+          myp5.getPixelInputs(inputs => {
+            const c = myp5.color('#ff8080');
+            inputs.color = myp5.color(
+              myp5.hue(c),
+              myp5.saturation(c),
+              myp5.brightness(c)
+            );
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.noStroke();
+      myp5.shader(testShader);
+      myp5.plane(myp5.width, myp5.height);
+
+      const pixelColor = await myp5.get(25, 25);
+      assert.approximately(pixelColor[0], 255, 5);
+      assert.approximately(pixelColor[1], 128, 5);
+      assert.approximately(pixelColor[2], 128, 5);
+    });
+
+    test('color() wraps hues from shader values in strands', async () => {
+      await myp5.createCanvas(50, 50, myp5.WEBGPU);
+      myp5.pixelDensity(1);
+      const testShader = myp5.baseMaterialShader().modify(
+        () => {
+          myp5.colorMode(myp5.HSB, 1);
+          myp5.getPixelInputs(inputs => {
+            // Red's hue is 0, so this is the same hue as 0.25
+            const h = myp5.hue(myp5.color('red')) + 1.25;
+            inputs.color = myp5.color(h, 1, 1);
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.noStroke();
+      myp5.shader(testShader);
+      myp5.plane(myp5.width, myp5.height);
+
+      const pixelColor = await myp5.get(25, 25);
+      assert.approximately(pixelColor[0], 128, 5);
+      assert.approximately(pixelColor[1], 255, 5);
+      assert.approximately(pixelColor[2], 0, 5);
+    });
+
     test('continues inferred uniform suffixes across chained modify calls', async () => {
       await myp5.createCanvas(50, 50, myp5.WEBGPU);
       const shader1 = myp5.baseMaterialShader().modify(
