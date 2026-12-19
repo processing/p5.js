@@ -100,6 +100,10 @@ suite('String functions', function () {
       assert.equal(mockP5Prototype.nfc(-12345.67, 1), '-12,345.7');
     });
 
+    test('should regroup the commas when rounding carries into a new digit', function () {
+      assert.equal(mockP5Prototype.nfc(999.96, 1), '1,000.0');
+    });
+
     test('should drop the decimals when right is 0', function () {
       assert.equal(mockP5Prototype.nfc(12345.67, 0), '12,346');
       assert.equal(mockP5Prototype.nfc(12345.4, 0), '12,345');
