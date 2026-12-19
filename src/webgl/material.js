@@ -2672,7 +2672,7 @@ function material(p5, fn) {
   fn.freeTexture = function (tex) {
     this._assert3d('freeTexture');
     this._renderer.freeTexture(tex);
-    };
+  };
 
   /**
    * Sets a normal map to add surface detail to shapes under lighting.
