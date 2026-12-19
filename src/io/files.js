@@ -822,7 +822,7 @@ function files(p5, fn) {
    *
    * @method httpGet
    * @param  {String|Request}        path       name of the file or url to load
-   * @param  {String}        [datatype] "json", "jsonp", "binary", "arrayBuffer",
+   * @param  {String}        [datatype] "json", "binary", "arrayBuffer",
    *                                    "xml", or "text"
    * @param  {Function}      [callback] function to be executed after
    *                                    <a href="#/p5/httpGet">httpGet()</a> completes, data is passed in
@@ -896,7 +896,7 @@ function files(p5, fn) {
    * @method httpPost
    * @param  {String|Request} path       name of the file or url to load
    * @param  {Object|Boolean} [data]     param data passed sent with request
-   * @param  {String}         [datatype] "json", "jsonp", "xml", or "text".
+   * @param  {String}         [datatype] "json", "xml", or "text".
    *                                    If omitted, <a href="#/p5/httpPost">httpPost()</a> will guess.
    * @param  {Function}       [callback] function to be executed after
    *                                     <a href="#/p5/httpPost">httpPost()</a> completes, data is passed in
@@ -1036,7 +1036,7 @@ function files(p5, fn) {
    * @param  {String|Request}   path      name of the file or url to load
    * @param  {String}           [method]    either "GET", "POST", "PUT", "DELETE",
    *                                      or other HTTP request methods
-   * @param  {String}          [datatype] "json", "jsonp", "xml", or "text"
+   * @param  {String}          [datatype] "json", "xml", or "text"
    * @param  {Object}          [data]     param data passed sent with request
    * @param  {Function}        [callback] function to be executed after
    *                                      <a href="#/p5/httpGet">httpGet()</a> completes, data is passed in
@@ -1151,7 +1151,11 @@ function files(p5, fn) {
         default:
           datatype = 'text';
       }
-    }
+      } else if (datatype === 'binary') {
+        datatype = 'blob';
+      } else if (datatype === 'xml') {
+        datatype = 'text';
+      }
 
     const req = new Request(path, {
       method
