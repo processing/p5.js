@@ -25,6 +25,7 @@ import { installTransformAPI } from './strands_transform'
 import {
   getOrCreateInternalShaderName,
   isReservedStrandsName,
+  isSafeShaderIdentifier,
   STRANDS_INTERNAL_NAME_PREFIX
 } from './strands_names';
 
@@ -1486,6 +1487,42 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
       fn[`shared${pascalTypeName}`]
     );
 
+    // Read per-vertex data set with vertexProperty(). The name must match the
+    // buffer name exactly, so it isn't remapped the way uniform names are.
+    if (
+      typeInfo.baseType === BaseType.FLOAT &&
+      !typeInfo.fnName.startsWith('mat')
+    ) {
+      const apiName = `vertexProperty${pascalTypeName}`;
+      augmentFn(fn, p5, apiName, function (name) {
+        if (!strandsContext.backend?.generateVertexPropertyDeclaration) {
+          FES.userError(
+            'unsupported feature',
+            `${apiName}() isn't supported with this renderer yet.`
+          );
+        }
+        if (!isSafeShaderIdentifier(name)) {
+          FES.userError(
+            'parameter validation error',
+            `${apiName}() needs a property name made of letters, numbers ` +
+              `and single underscores, like ${apiName}('glow').`
+          );
+        }
+        const { id, dimension } = build.variableNode(
+          strandsContext,
+          typeInfo,
+          name
+        );
+        if (!strandsContext.vertexProperties.has(name)) {
+          strandsContext.vertexProperties.set(name, {
+            typeInfo,
+            usedInVertex: false,
+            usedInFragment: false
+          });
+        }
+        return createStrandsNode(id, dimension, strandsContext);
+      });
+    }    
     for (const typeAlias of typeAliases) {
       // For compatibility, also alias uniformVec2 as uniformVector2, what we initially
       // documented these as

@@ -12,6 +12,7 @@ import {
   StatementType,
   DataType,
   INSTANCE_ID_VARYING_NAME,
+  VERTEX_PROPERTY_VARYING_PREFIX,
   HOOK_PARAM_PREFIX,
   formatFloatLiteral
 } from '../strands/ir_types';
@@ -336,6 +337,19 @@ export const glslBackend = {
         }
 
         // Detect instanceID usage in fragment context and rewrite to varying name
+                // Fragment hooks can't read attributes, so they read a varying that
+        // the vertex shader fills in from the attribute
+        const vertexProperty =
+          generationContext.strandsContext?.vertexProperties?.get(
+            node.identifier
+          );
+        if (vertexProperty && generationContext.shaderContext) {
+          if (generationContext.shaderContext === 'fragment') {
+            vertexProperty.usedInFragment = true;
+            return `${VERTEX_PROPERTY_VARYING_PREFIX}${node.identifier}`;
+          }
+          vertexProperty.usedInVertex = true;
+        }
         if (
           node.identifier === this.instanceIdReference() &&
           generationContext.shaderContext === 'fragment'
@@ -532,6 +546,17 @@ export const glslBackend = {
       declaration: `int ${INSTANCE_ID_VARYING_NAME}`,
       source: 'gl_InstanceID',
       interpolation: 'flat'
+    };
+  },
+
+  generateVertexPropertyDeclaration(name, typeInfo) {
+    return `IN ${typeInfo.fnName} ${name};`;
+  },
+
+  generateVertexPropertyVarying(name, typeInfo) {
+    return {
+      declaration: `${typeInfo.fnName} ${VERTEX_PROPERTY_VARYING_PREFIX}${name}`,
+      source: name
     };
   }
 };

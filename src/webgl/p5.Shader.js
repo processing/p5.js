@@ -71,6 +71,10 @@ class Shader {
       // Stores instanceID varying info for forwarding to the fragment shader
       instanceIDVarying: options.instanceIDVarying || null,
 
+
+      // Stores varyings that pass vertexProperty() data to the fragment shader
+      vertexPropertyVaryings: options.vertexPropertyVaryings || [],
+      
       // Stores helper functions to prepend to shaders.
       helpers: options.helpers || {},
 
@@ -438,6 +442,7 @@ class Shader {
       if (key === 'shaderNameState') continue;
       if (key === 'varyingVariables') continue;
       if (key === 'instanceIDVarying') continue;
+      if (key === 'vertexPropertyVaryings') continue;      
       if (key === 'vertexDeclarations') {
         newHooks.vertex.declarations =
           (newHooks.vertex.declarations || '') + '\n' + hooks[key];
@@ -513,6 +518,9 @@ class Shader {
       ),
       instanceIDVarying:
         hooks.instanceIDVarying || this.hooks.instanceIDVarying || null,
+      vertexPropertyVaryings: (hooks.vertexPropertyVaryings || []).concat(
+        this.hooks.vertexPropertyVaryings || []
+      ),        
       fragment: Object.assign({}, this.hooks.fragment, newHooks.fragment || {}),
       vertex: Object.assign({}, this.hooks.vertex, newHooks.vertex || {}),
       compute: Object.assign({}, this.hooks.compute, newHooks.compute || {}),

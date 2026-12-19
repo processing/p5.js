@@ -6974,6 +6974,56 @@ suite('p5.Shader', function () {
         assert.notInclude(src, '0.1235');
       });
     });
+        suite('vertex properties (#9462)', () => {
+      test('reads a vertexProperty() value in a fragment hook', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            let glow = myp5.vertexPropertyFloat();
+            myp5.getFinalColor(() => [glow, 0, 0, 1]);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0, 0, 255);
+        myp5.noStroke();
+        myp5.shader(testShader);
+        myp5.beginShape(myp5.TRIANGLES);
+        for (const [x, y] of [
+          [-25, -25], [25, -25], [25, 25],
+          [-25, -25], [25, 25], [-25, 25]
+        ]) {
+          myp5.vertexProperty('glow', 1);
+          myp5.vertex(x, y, 0);
+        }
+        myp5.endShape();
+
+        // glow is 1 on every vertex, so the middle should be red
+        const midColor = myp5.get(25, 25);
+        assert.approximately(midColor[0], 255, 5);
+        assert.approximately(midColor[2], 0, 5);
+      });
+
+      test('only adds a varying when a fragment hook reads the property', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+
+        const vertexOnly = myp5.baseMaterialShader().modify(
+          () => {
+            let offset = myp5.vertexPropertyFloat();
+            myp5.getWorldInputs(inputs => {
+              inputs.position.x = inputs.position.x + offset;
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+
+        assert.deepEqual(vertexOnly.hooks.vertexPropertyVaryings, []);
+        assert.include(vertexOnly.vertSrc(), 'float offset');
+      });
+    });
   });
 
   suite('p5.strands error messages', () => {

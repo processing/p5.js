@@ -454,6 +454,20 @@ export function populateGLSLHooks(shader, src, shaderType) {
     }
   }
 
+  // Pass vertexProperty() data to fragment hooks through varyings
+  for (const { declaration, source } of shader.hooks.vertexPropertyVaryings ||
+    []) {
+    if (shaderType === 'vertex') {
+      hooks += `OUT ${declaration};\n`;
+      postMain = postMain.replace(
+        /\{/,
+        `{\n  ${declaration.split(' ').pop()} = ${source};`
+      );
+    } else if (shaderType === 'fragment') {
+      hooks += `IN ${declaration};\n`;
+    }
+  }  
+
   for (const hookDef in shader.hooks.helpers) {
     hooks += `${hookDef}${shader.hooks.helpers[hookDef]}\n`;
   }
