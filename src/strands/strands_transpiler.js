@@ -767,7 +767,7 @@ const ASTCallbacks = {
       // Use the variable name as-is so it matches the vertexProperty() buffer
       node.init.arguments.unshift({ type: 'Literal', value: node.id.name });
     }
-    
+
     if (nodeIsVarying(node.init)) {
       // Only inject the variable name if the first argument isn't already a string
       if (

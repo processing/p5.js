@@ -6974,7 +6974,7 @@ suite('p5.Shader', function () {
         assert.notInclude(src, '0.1235');
       });
     });
-        suite('vertex properties (#9462)', () => {
+    suite('vertex properties (#9462)', () => {
       test('reads a vertexProperty() value in a fragment hook', () => {
         myp5.createCanvas(50, 50, myp5.WEBGL);
         myp5.pixelDensity(1);

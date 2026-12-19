@@ -466,7 +466,7 @@ export function populateGLSLHooks(shader, src, shaderType) {
     } else if (shaderType === 'fragment') {
       hooks += `IN ${declaration};\n`;
     }
-  }  
+  }
 
   for (const hookDef in shader.hooks.helpers) {
     hooks += `${hookDef}${shader.hooks.helpers[hookDef]}\n`;

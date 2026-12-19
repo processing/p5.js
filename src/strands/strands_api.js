@@ -1522,7 +1522,7 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
         }
         return createStrandsNode(id, dimension, strandsContext);
       });
-    }    
+    }
     for (const typeAlias of typeAliases) {
       // For compatibility, also alias uniformVec2 as uniformVector2, what we initially
       // documented these as
