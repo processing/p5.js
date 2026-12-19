@@ -321,7 +321,7 @@ export function SVGExportAddon(p5, fn, lifecycles) {
       if (!state) {
         if (this.hitTarget) {
           el.setAttribute('fill', 'transparent');
-          el.setAttribute('stroke', 'none');
+          el.setAttribute('stroke', 'transparent');
           el.setAttribute('pointer-events', this.pointerEvents);
         }
         return;
@@ -1718,9 +1718,9 @@ export function SVGExportAddon(p5, fn, lifecycles) {
   }
 
   attachToSVG(ShapeCollection.prototype);
-  if (p5.Shape && p5.Shape.prototype) {
-    attachToSVG(p5.Shape.prototype);
-  }
+  p5.registerDecorator?.('p5.Shape', ShapeClass => {
+    attachToSVG(ShapeClass.prototype);
+  });
 
 };
 

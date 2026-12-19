@@ -207,7 +207,7 @@ suite('_toSVG() & SVGVisitor hitTarget/container options', function () {
     const rect = g.querySelector('rect');
     assert.isNotNull(rect);
     assert.equal(rect.getAttribute('fill'), 'transparent');
-    assert.equal(rect.getAttribute('stroke'), 'none');
+    assert.equal(rect.getAttribute('stroke'), 'transparent');
     assert.equal(rect.getAttribute('pointer-events'), 'visiblePainted');
   });
 });
