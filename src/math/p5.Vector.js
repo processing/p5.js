@@ -3423,21 +3423,23 @@ class Vector {
    * @param {p5.Vector} [target] The vector to receive the result
    * @return {p5.Vector}      The lerped value
    */
-  static lerp(v1, v2, amt, target) {
-    if (!target) {
-      target = v1.copy();
-      if (arguments.length === 4) {
-        this._friendlyError(
-          'The target parameter is undefined, it should be of type p5.Vector',
-          'p5.Vector.lerp'
-        );
-      }
-    } else {
-      target.set(v1);
+ 
+static lerp(v1, v2, amt, target) {
+  if (!target) {
+    target = v1.copy();
+    if (arguments.length === 4) {
+      this._friendlyError(
+        'The target parameter is undefined, it should be of type p5.Vector',
+        'p5.Vector.lerp'
+      );
     }
-    target.lerp(v2, amt);
-    return target;
+  } else if (target !== v2) {
+    target.set(v1);
   }
+
+  target.lerp(v2, amt);
+  return target;
+}
 
   /**
    * Performs spherical linear interpolation with the other vector
