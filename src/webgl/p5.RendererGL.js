@@ -63,18 +63,57 @@ for (const key in defaultShaders) {
   defaultShaders[key] = webgl2CompatibilityShader + defaultShaders[key];
 }
 
+function cpuFieldKind(value) {
+  if (typeof value === 'number') return 'number';
+  if (Array.isArray(value)) return 'array';
+  if (value?.isVector) return 'vector';
+  if (value?.isColor) return 'color';
+  return null;
+}
+
+function cpuFieldKindLabel(kind) {
+  if (kind === 'vector') return 'a p5.Vector';
+  if (kind === 'color') return 'a p5.Color';
+  if (kind === 'array') return 'an array';
+  if (kind === 'number') return 'a number';
+  return 'a missing or unsupported value';
+}
+
+function checkCpuStructKinds(schema, data, method) {
+  data.forEach((item, i) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error(`${method}() element ${i} must be a plain object.`);
+    }
+    for (const field of schema.fields) {
+      const actualKind = cpuFieldKind(item[field.name]);
+      if (actualKind === field.kind) continue;
+      let message =
+        `${method}() element ${i} field "${field.name}": expected ` +
+        `${cpuFieldKindLabel(field.kind)}, got ${cpuFieldKindLabel(actualKind)}.`;
+      if (field.kind === 'vector' && actualKind === 'array') {
+        message +=
+          ' Pass the array to createVector() first, e.g. createVector(array).';
+      }
+      throw new Error(message);
+    }
+  });
+}
+
 function checkCpuStructShape(schema, data, method) {
   data.forEach((item, i) => {
     const keys = Object.keys(item);
     if (keys.length !== schema.fields.length) {
       throw new Error(`${method}() element ${i} has ${keys.length} fields, expected ${schema.fields.length}.`);
     }
+  });
+  checkCpuStructKinds(schema, data, method);
+  data.forEach((item, i) => {
     for (const field of schema.fields) {
       const value = item[field.name];
       const dim = Array.isArray(value) ? value.length
         : value?.isVector ? (value.dimensions ?? 3)
         : value?.isColor ? 4 : 1;
-      if (value === undefined || dim !== field.dim) {
+      if (dim !== field.dim) {
         throw new Error(`${method}() element ${i} field "${field.name}": expected dim ${field.dim}, got ${dim}.`);
       }
     }
@@ -144,6 +183,7 @@ class CpuStorageBuffer {
       }
 
       const newSchema = this._renderer._inferStructSchema(data[0]);
+      checkCpuStructKinds(this._schema, data, 'update');
       const sameShape =
         newSchema.fields.length === this._schema.fields.length &&
         newSchema.fields.every((f, i) => {
@@ -232,6 +272,9 @@ class CpuStorageList {
     this._isCpuStorage = true;
     this.maxCapacity = maxCapacity;
     this._schema = schema;
+    if (schema) {
+      checkCpuStructKinds(schema, initialItems, 'createStorageList');
+    }
     this.items = initialItems.map(item =>
       cloneCpuStructElement(item, schema)
     );
@@ -2440,6 +2483,7 @@ class RendererGL extends Renderer3D {
         }
       }
       const schema = this._inferStructSchema(dataOrCount[0]);
+      checkCpuStructKinds(schema, dataOrCount, 'createStorage');
       const storageBuffer = new CpuStorageBuffer(
         cloneCpuStructArray(dataOrCount, schema),
         this,

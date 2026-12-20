@@ -55,6 +55,20 @@ const BINARY_OP_HELPERS = {
   [OpCode.Binary.LOGICAL_OR]: 'logicalOr'
 };
 
+const FIELD_READ_HELPERS = {
+  number: 'readNumberField',
+  array: 'readArrayField',
+  vector: 'readVectorField',
+  color: 'readColorField'
+};
+
+const FIELD_WRITE_HELPERS = {
+  number: 'writeNumberField',
+  array: 'writeArrayField',
+  vector: 'writeVectorField',
+  color: 'writeColorField'
+};
+
 function channelIndex(channel) {
   if ('xyzw'.includes(channel)) return 'xyzw'.indexOf(channel);
   if ('rgba'.includes(channel)) return 'rgba'.indexOf(channel);
@@ -311,40 +325,64 @@ export function createCpuHelpers(pInst) {
     buffer.data[index] = value;
   };
 
-  const readFieldValue = (buffer, index, field) => {
+  // Read struct fields by schema kind; the backend chooses the helper at emit
+  // time from the buffer schema.
+  const readNumberField = (buffer, index, field) => {
     const item = buffer.data[index];
     checkIndex(item, index);
-    const value = item[field.name];
-    // Storage creation pads/truncates vectors to the schema dimension, so
-    // values can be copied as-is without per-component length handling.
-    if (value?.isVector) return value.values.slice();
-    if (value?.isColor) return value._getRGBA().slice();
-    if (Array.isArray(value)) return value.slice();
-    return value;
+    return item[field.name];
   };
 
-  // Write a struct field, preserving the stored representation.
-  const writeFieldValue = (buffer, index, field, value) => {
+  const readVectorField = (buffer, index, field) => {
+    const item = buffer.data[index];
+    checkIndex(item, index);
+    // Storage creation pads/truncates vectors to the schema dimension, so
+    // values can be copied as-is without per-component length handling.
+    return item[field.name].values.slice();
+  };
+
+  const readColorField = (buffer, index, field) => {
+    const item = buffer.data[index];
+    checkIndex(item, index);
+    return item[field.name]._getRGBA().slice();
+  };
+
+  const readArrayField = (buffer, index, field) => {
+    const item = buffer.data[index];
+    checkIndex(item, index);
+    return item[field.name].slice();
+  };
+
+  // Write struct fields by schema kind; the backend chooses the helper at
+  // emit time from the buffer schema.
+  const writeNumberField = (buffer, index, field, value) => {
+    const item = buffer.data[index];
+    checkIndex(item, index);
+    item[field.name] = Array.isArray(value) ? value[0] : value;
+  };
+
+  const writeVectorField = (buffer, index, field, value) => {
     const item = buffer.data[index];
     checkIndex(item, index);
     const current = item[field.name];
     const parts = asComponents(value);
-    if (current?.isVector) {
-      for (let i = 0; i < field.dim; i++) {
-        current.values[i] = parts.length === 1 ? parts[0] : parts[i];
-      }
-      return;
+    for (let i = 0; i < field.dim; i++) {
+      current.values[i] = parts.length === 1 ? parts[0] : parts[i];
     }
-    if (current?.isColor) {
-      item[field.name] = makeColor(parts);
-      return;
-    }
-    if (Array.isArray(current)) {
-      item[field.name] = parts.slice(0, field.dim);
-      while (item[field.name].length < field.dim) item[field.name].push(0);
-      return;
-    }
-    item[field.name] = parts[0];
+  };
+
+  const writeColorField = (buffer, index, field, value) => {
+    const item = buffer.data[index];
+    checkIndex(item, index);
+    item[field.name] = makeColor(asComponents(value));
+  };
+
+  const writeArrayField = (buffer, index, field, value) => {
+    const item = buffer.data[index];
+    checkIndex(item, index);
+    const parts = asComponents(value);
+    item[field.name] = parts.slice(0, field.dim);
+    while (item[field.name].length < field.dim) item[field.name].push(0);
   };
 
   const maxesForMode = () => {
@@ -697,8 +735,14 @@ export function createCpuHelpers(pInst) {
     swizSet,
     readArray,
     writeArray,
-    readFieldValue,
-    writeFieldValue,
+    readNumberField,
+    readVectorField,
+    readColorField,
+    readArrayField,
+    writeNumberField,
+    writeVectorField,
+    writeColorField,
+    writeArrayField,
     writeSwiz,
     call: callBuiltin
   };
@@ -728,21 +772,27 @@ function fieldsOf(cpuIR) {
     if (typeInfo.schema) {
       fields[name] = typeInfo.schema.fields.map(f => ({
         name: f.name,
-        dim: f.dim
+        dim: f.dim,
+        kind: f.kind
       }));
     }
   }
   return fields;
 }
 
-function fieldLiteral(g, bufferName, fieldName) {
+function fieldInfo(g, bufferName, fieldName) {
   const field = (g.fields[bufferName] || []).find(f => f.name === fieldName);
   if (!field) {
     throw new Error(
       `Internal error: "${bufferName}" has no field "${fieldName}" in the CPU backend.`
     );
   }
-  return JSON.stringify(field);
+  return field;
+}
+
+function fieldReference(g, bufferName, fieldName) {
+  fieldInfo(g, bufferName, fieldName);
+  return `__fields[${JSON.stringify(bufferName)}][${JSON.stringify(fieldName)}]`;
 }
 
 function emitExpression(g, dag, nodeID) {
@@ -882,7 +932,14 @@ function emitArrayRead(g, dag, node) {
   const name = bufferNameOf(dag, bufferID, g);
   const index = emitExpression(g, dag, indexID);
   if (node.identifier) {
-    return `H.readFieldValue(__s[${JSON.stringify(name)}], ${index}, ${fieldLiteral(g, name, node.identifier)})`;
+    const field = fieldInfo(g, name, node.identifier);
+    const readField = FIELD_READ_HELPERS[field.kind];
+    if (!readField) {
+      throw new Error(
+        `Unsupported storage field kind "${field.kind}" in the CPU compute fallback.`
+      );
+    }
+    return `H.${readField}(__s[${JSON.stringify(name)}], ${index}, ${fieldReference(g, name, node.identifier)})`;
   }
   return `H.readArray(__s[${JSON.stringify(name)}], ${index})`;
 }
@@ -956,7 +1013,14 @@ function emitAssignStatement(g, dag, nodeID) {
     const name = bufferNameOf(dag, bufferID, g);
     const index = emitExpression(g, dag, indexID);
     if (target.identifier) {
-      return `H.writeFieldValue(__s[${JSON.stringify(name)}], ${index}, ${fieldLiteral(g, name, target.identifier)}, ${source});`;
+      const field = fieldInfo(g, name, target.identifier);
+      const writeField = FIELD_WRITE_HELPERS[field.kind];
+      if (!writeField) {
+        throw new Error(
+          `Unsupported storage field kind "${field.kind}" in the CPU compute fallback.`
+        );
+      }
+      return `H.${writeField}(__s[${JSON.stringify(name)}], ${index}, ${fieldReference(g, name, target.identifier)}, ${source});`;
     }
     return `H.writeArray(__s[${JSON.stringify(name)}], ${index}, ${source});`;
   }
@@ -987,7 +1051,7 @@ function emitSwizzleAssign(g, dag, target, source) {
     const bufferName = bufferNameOf(dag, bufferID, g);
     const index = emitExpression(g, dag, indexID);
     const field = parent.identifier
-      ? fieldLiteral(g, bufferName, parent.identifier)
+      ? fieldReference(g, bufferName, parent.identifier)
       : 'null';
     return `H.writeSwiz(__s[${JSON.stringify(bufferName)}], ${index}, ${field}, ${pattern}, ${source});`;
   }
@@ -1238,14 +1302,19 @@ export function compileCpuComputeHook(cpuIR) {
   if (returnType) {
     g.write(`return ${emitExpression(g, cpuIR.dag, computeHook.rootNodeID)};`);
   }
-  const factory = new Function(
-    '__idx',
-    '__s',
-    '__u',
-    '__v',
-    'H',
-    g.codeLines.join('\n')
+  // Field descriptors are constants for this lowered shader. Capture one
+  // shared object in the generated function instead of recreating literals on
+  // every invocation.
+  const fieldConstants = Object.fromEntries(
+    Object.entries(g.fields).map(([bufferName, fields]) => [
+      bufferName,
+      Object.fromEntries(fields.map(field => [field.name, field]))
+    ])
   );
+  const factory = new Function(
+    '__fields',
+    `return function (__idx, __s, __u, __v, H) {\n${g.codeLines.join('\n')}\n};`
+  )(fieldConstants);
   return factory;
 }
 

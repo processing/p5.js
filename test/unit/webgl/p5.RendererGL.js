@@ -3552,6 +3552,54 @@ void main() {
         const truncatedResult = await truncated.read();
         expect(truncatedResult[1].position.values).to.deep.equal([4, 5]);
       });
+
+      test('throws when an element field kind differs from element 0', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        expect(() =>
+          myp5.createStorage([
+            { position: myp5.createVector(1, 2) },
+            { position: [3, 4] }
+          ])
+        ).to.throw(
+          /element 1 field "position": expected a p5\.Vector, got an array.*createVector/
+        );
+      });
+
+      test('rejects kind mismatches even with friendly errors disabled', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const previous = p5.disableFriendlyErrors;
+        p5.disableFriendlyErrors = true;
+        try {
+          expect(() =>
+            myp5.createStorage([
+              { position: myp5.createVector(1, 2) },
+              { position: [3, 4] }
+            ])
+          ).to.throw(/createVector/);
+        } finally {
+          p5.disableFriendlyErrors = previous;
+        }
+      });
+
+      test('rejects kind mismatches in set and update', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const buf = myp5.createStorage([
+          { position: myp5.createVector(1, 2) },
+          { position: myp5.createVector(3, 4) }
+        ]);
+        expect(() => buf.set(0, { position: [5, 6] })).to.throw(
+          /set\(\) element 0 field "position".*createVector/
+        );
+        expect(() => buf.update([{ position: [5, 6] }])).to.throw(
+          /update\(\) element 0 field "position".*createVector/
+        );
+        expect(() =>
+          buf.update([
+            { position: myp5.createVector(1, 2) },
+            { position: [3, 4] }
+          ])
+        ).to.throw(/update\(\) element 1 field "position".*createVector/);
+      });
     });
 
     suite('createStorageList', function () {
@@ -3583,6 +3631,31 @@ void main() {
         const result = await list.read();
         expect(result.length).to.equal(1);
         expect(result[0].life).to.be.closeTo(0.5, 0.001);
+      });
+
+      test('rejects kind mismatches in initial data, push and update', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        expect(() =>
+          myp5.createStorageList(4, [
+            { position: myp5.createVector(0, 0) },
+            { position: [1, 2] }
+          ])
+        ).to.throw(
+          /createStorageList\(\) element 1 field "position".*createVector/
+        );
+
+        const list = myp5.createStorageList(4, {
+          position: myp5.createVector(0, 0)
+        });
+        expect(() => list.push({ position: [1, 2] })).to.throw(
+          /push\(\) element 0 field "position".*createVector/
+        );
+        expect(() =>
+          list.update([
+            { position: myp5.createVector(0, 0) },
+            { position: [1, 2] }
+          ])
+        ).to.throw(/update\(\) element 1 field "position".*createVector/);
       });
     });
 
@@ -3735,6 +3808,62 @@ void main() {
         const result = await particles.read();
         expect(result[0].position.x).to.be.closeTo(1, 0.001);
         expect(result[0].position.y).to.be.closeTo(2, 0.001);
+      });
+
+      test('emits kind-specific helpers for field reads and writes', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage([
+          {
+            count: 1,
+            position: myp5.createVector(2, 3),
+            tint: myp5.color(255, 0, 0),
+            weights: [1, 2, 3]
+          }
+        ]);
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const i = myp5.index.x;
+            const w = d[i].weights.x;
+            const r = d[i].tint.r;
+            d[i].count = d[i].count + 1 + w + r;
+            d[i].position = d[i].position + myp5.vec2(2, 2);
+            d[i].position.x = 9;
+            d[i].tint = myp5.vec4(0, 1, 0, 1);
+            d[i].tint.g = 0.5;
+            d[i].weights = myp5.vec3(6, 7, 8);
+            d[i].weights.y = 9;
+          },
+          { myp5, data }
+        );
+        myp5.compute(shader, 1);
+        const result = await data.read();
+        expect(result[0].count).to.equal(4);
+        expect(result[0].position.values).to.deep.equal([9, 5]);
+        expect(result[0].tint.isColor).to.equal(true);
+        const tint = result[0].tint._getRGBA();
+        expect(tint[0]).to.be.closeTo(0, 0.001);
+        expect(tint[1]).to.be.closeTo(0.5, 0.001);
+        expect(tint[2]).to.be.closeTo(0, 0.001);
+        expect(tint[3]).to.be.closeTo(1, 0.001);
+        expect(result[0].weights).to.deep.equal([6, 9, 8]);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of [
+          'readNumberField',
+          'readVectorField',
+          'readColorField',
+          'readArrayField',
+          'writeNumberField',
+          'writeVectorField',
+          'writeColorField',
+          'writeArrayField'
+        ]) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        expect(emitted).to.include('__fields["d"]["count"]');
+        expect(emitted).not.to.include('H.readFieldValue(');
+        expect(emitted).not.to.include('H.writeFieldValue(');
+        expect(emitted).not.to.include('{"name":');
       });
 
       test('reports an out-of-bounds struct index', function () {
