@@ -173,52 +173,7 @@ function calculation(p5, fn) {
   /**
    * Constrains a number between a minimum and maximum value.
    *
-   * `constrain()` can also be used in shaders with p5.strands. The following
-   * example uses `constrain()` to keep a pulsing color transition inside a
-   * limited range.
-   *
    * ```js example
-   * let myShader;
-   *
-   * function setup() {
-   *   createCanvas(100, 100, WEBGL);
-   *   myShader = buildColorShader(shaderCallback);
-   *   describe('A sphere that pulses between soft navy and coral tones.');
-   * }
-   *
-   * function shaderCallback() {
-   *   // millis() gives ms since start; multiply by 0.001 for seconds.
-   *   let t = millis() * 0.001;
-   *
-   *   // 0.5 + 0.5 * sin(t) moves between 0 and 1.
-   *   let sinVal = 0.5 + 0.5 * sin(t);
-   *
-   *   // Keep the blend value between 0.2 and 0.8.
-   *   let value = constrain(sinVal, 0.2, 0.8);
-   *
-   *   let navy = [0.1, 0.2, 0.6, 1];
-   *   let coral = [0.9, 0.3, 0.2, 1];
-   *
-   *   finalColor.begin();
-   *   finalColor.set(mix(navy, coral, value));
-   *   finalColor.end();
-   * }
-   *
-   * function draw() {
-   *   background(220);
-   *   shader(myShader);
-   *   noStroke();
-   *   sphere(30);
-   * }
-   * ```
-   *
-   * @method constrain
-   * @param  {Number} n    number to constrain.
-   * @param  {Number} low  minimum limit.
-   * @param  {Number} high maximum limit.
-   * @return {Number}      constrained number.
-   *
-   * @example
    * function setup() {
    *   createCanvas(100, 100);
    *
@@ -234,8 +189,9 @@ function calculation(p5, fn) {
    *   strokeWeight(5);
    *   point(x, y);
    * }
+   * ```
    *
-   * @example
+   * ```js example
    * function setup() {
    *   createCanvas(100, 100);
    *
@@ -260,6 +216,53 @@ function calculation(p5, fn) {
    *   fill(0);
    *   circle(xc, 67, 9);
    * }
+   * ```
+   *
+   * `constrain()` can also be used in shaders with p5.strands. The following
+   * example uses `constrain()` to keep a pulsing color transition inside a
+   * limited range.
+   *
+   * ```js example
+   * let myShader;
+   *
+   * function setup() {
+   *   createCanvas(100, 100, WEBGL);
+   *   myShader = buildColorShader(shaderCallback);
+   *   describe('A sphere that pulses between soft navy and coral tones.');
+   * }
+   *
+   * function shaderCallback() {
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
+   *   let t = millis() * 0.001;
+   *
+   *   // 0.5 + 0.5 * sin(t) moves between 0 and 1.
+   *   let sinVal = 0.5 + 0.5 * sin(t);
+   *
+   *   // Keep the blend value between 0.2 and 0.8.
+   *   let value = constrain(sinVal, 0.2, 0.8);
+   *
+   *   let navy = [0.1, 0.2, 0.6, 1];
+   *   let coral = [0.9, 0.3, 0.2, 1];
+   *
+   *   finalColor.set(mix(navy, coral, value));
+   *   finalColor.end();
+   * }
+   *
+   * function draw() {
+   *   background(220);
+   *   shader(myShader);
+   *   noStroke();
+   *   sphere(30);
+   * }
+   * ```
+   *
+   * @method constrain
+   * @param  {Number} n    number to constrain.
+   * @param  {Number} low  minimum limit.
+   * @param  {Number} high maximum limit.
+   * @return {Number}      constrained number.
    */
   fn.constrain = function (n, low, high) {
     // p5._validateParameters('constrain', arguments);
@@ -278,53 +281,7 @@ function calculation(p5, fn) {
    * Use <a href="#/p5.Vector/dist">p5.Vector.dist()</a> to calculate the
    * distance between two <a href="#/p5.Vector">p5.Vector</a> objects.
    *
-   * `dist()` can also be used in shaders with p5.strands. The following example
-   * uses `dist()` to shift a sphere's color based on distance from a point.
-   *
    * ```js example
-   * let myShader;
-   *
-   * function setup() {
-   *   createCanvas(100, 100, WEBGL);
-   *   myShader = buildColorShader(shaderCallback);
-   *   describe('A sphere that smoothly shifts between cyan and orange.');
-   * }
-   *
-   * function shaderCallback() {
-   *   // millis() gives ms since start; multiply by 0.001 for seconds.
-   *   let t = millis() * 0.001;
-   *
-   *   // Move a point around a circle of radius 0.5.
-   *   let x = cos(t) * 0.5;
-   *   let y = sin(t) * 0.5;
-   *
-   *   // Distance to (0.5, 0) goes between 0 and 1.
-   *   let value = dist(x, y, 0.5, 0);
-   *
-   *   let cyan = [0, 0.5, 1, 1];
-   *   let orange = [1, 0.5, 0, 1];
-   *
-   *   finalColor.begin();
-   *   finalColor.set(mix(cyan, orange, value));
-   *   finalColor.end();
-   * }
-   *
-   * function draw() {
-   *   background(220);
-   *   shader(myShader);
-   *   noStroke();
-   *   sphere(30);
-   * }
-   * ```
-   *
-   * @method dist
-   * @param  {Number} x1 x-coordinate of the first point.
-   * @param  {Number} y1 y-coordinate of the first point.
-   * @param  {Number} x2 x-coordinate of the second point.
-   * @param  {Number} y2 y-coordinate of the second point.
-   * @return {Number}    distance between the two points.
-   *
-   * @example
    * function setup() {
    *   createCanvas(100, 100);
    *
@@ -354,6 +311,56 @@ function calculation(p5, fn) {
    *
    *   describe('Two dots connected by a horizontal line. The number 80 is written above the center of the line.');
    * }
+   * ```
+   *
+   * `dist()` can also be used in shaders with p5.strands. In p5.strands,
+   * `dist()` also accepts two vectors (like GLSL's `distance()`), while
+   * outside of shaders it takes four or six numbers. The following example
+   * uses `dist()` to shift a sphere's color based on distance from a point.
+   *
+   * ```js example
+   * let myShader;
+   *
+   * function setup() {
+   *   createCanvas(100, 100, WEBGL);
+   *   myShader = buildColorShader(shaderCallback);
+   *   describe('A sphere that smoothly shifts between cyan and orange.');
+   * }
+   *
+   * function shaderCallback() {
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
+   *   let t = millis() * 0.001;
+   *
+   *   // Move a point around a circle of radius 0.5.
+   *   let x = cos(t) * 0.5;
+   *   let y = sin(t) * 0.5;
+   *
+   *   // Distance to (0.5, 0) goes between 0 and 1.
+   *   let value = dist(x, y, 0.5, 0);
+   *
+   *   let cyan = [0, 0.5, 1, 1];
+   *   let orange = [1, 0.5, 0, 1];
+   *
+   *   finalColor.set(mix(cyan, orange, value));
+   *   finalColor.end();
+   * }
+   *
+   * function draw() {
+   *   background(220);
+   *   shader(myShader);
+   *   noStroke();
+   *   sphere(30);
+   * }
+   * ```
+   *
+   * @method dist
+   * @param  {Number} x1 x-coordinate of the first point.
+   * @param  {Number} y1 y-coordinate of the first point.
+   * @param  {Number} x2 x-coordinate of the second point.
+   * @param  {Number} y2 y-coordinate of the second point.
+   * @return {Number}    distance between the two points.
    */
   /**
    * @method dist
@@ -800,50 +807,7 @@ function calculation(p5, fn) {
    * Use <a href="#/p5.Vector/mag">p5.Vector.mag()</a> to calculate the
    * magnitude of a <a href="#/p5.Vector">p5.Vector</a> object.
    *
-   * `mag()` can also be used in shaders with p5.strands. The following example
-   * uses `mag()` to drive a pulsing color blend.
-   *
    * ```js example
-   * let myShader;
-   *
-   * function setup() {
-   *   createCanvas(100, 100, WEBGL);
-   *   myShader = buildColorShader(shaderCallback);
-   *   describe('A sphere that pulses between teal and gold.');
-   * }
-   *
-   * function shaderCallback() {
-   *   // millis() gives ms since start; multiply by 0.001 for seconds.
-   *   let t = millis() * 0.001;
-   *
-   *   // 0.6 and 0.8 form a 3-4-5 right triangle,
-   *   // so mag(x, y) moves between 0 and 1.
-   *   let x = sin(t) * 0.6;
-   *   let y = sin(t) * 0.8;
-   *   let value = mag(x, y);
-   *
-   *   let teal = [0, 0.5, 0.6, 1];
-   *   let gold = [1, 0.8, 0, 1];
-   *
-   *   finalColor.begin();
-   *   finalColor.set(mix(teal, gold, value));
-   *   finalColor.end();
-   * }
-   *
-   * function draw() {
-   *   background(220);
-   *   shader(myShader);
-   *   noStroke();
-   *   sphere(30);
-   * }
-   * ```
-   *
-   * @method mag
-   * @param  {Number} x first component.
-   * @param  {Number} y second component.
-   * @return {Number}   magnitude of vector.
-   *
-   * @example
    * function setup() {
    *   createCanvas(100, 100);
    *
@@ -865,6 +829,51 @@ function calculation(p5, fn) {
    *
    *   describe('A diagonal line is drawn from the top left of the canvas. The number 50 is written at the end of the line.');
    * }
+   * ```
+   *
+   * `mag()` can also be used in shaders with p5.strands. The following example
+   * uses `mag()` to drive a pulsing color blend.
+   *
+   * ```js example
+   * let myShader;
+   *
+   * function setup() {
+   *   createCanvas(100, 100, WEBGL);
+   *   myShader = buildColorShader(shaderCallback);
+   *   describe('A sphere that pulses between teal and gold.');
+   * }
+   *
+   * function shaderCallback() {
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
+   *   let t = millis() * 0.001;
+   *
+   *   // 0.6 and 0.8 form a 3-4-5 right triangle,
+   *   // so mag(x, y) moves between 0 and 1.
+   *   let x = sin(t) * 0.6;
+   *   let y = sin(t) * 0.8;
+   *   let value = mag(x, y);
+   *
+   *   let teal = [0, 0.5, 0.6, 1];
+   *   let gold = [1, 0.8, 0, 1];
+   *
+   *   finalColor.set(mix(teal, gold, value));
+   *   finalColor.end();
+   * }
+   *
+   * function draw() {
+   *   background(220);
+   *   shader(myShader);
+   *   noStroke();
+   *   sphere(30);
+   * }
+   * ```
+   *
+   * @method mag
+   * @param  {Number} x first component.
+   * @param  {Number} y second component.
+   * @return {Number}   magnitude of vector.
    */
   fn.mag = function (x, y) {
     // p5._validateParameters('mag', arguments);
@@ -1243,8 +1252,28 @@ function calculation(p5, fn) {
    * Numbers outside of the original range are not constrained between 0 and 1.
    * Out-of-range values are often intentional and useful.
    *
+   * ```js example
+   * function setup() {
+   *   createCanvas(100, 100);
+   *
+   *   // Use RGB color with values from 0 to 1.
+   *   colorMode(RGB, 1);
+   *
+   *   describe('A square changes color from black to red as the mouse moves from left to right.');
+   * }
+   *
+   * function draw() {
+   *   // Calculate the redValue.
+   *   let redValue = norm(mouseX, 0, 100);
+   *
+   *   // Paint the background.
+   *   background(redValue, 0, 0);
+   * }
+   * ```
+   *
    * `norm()` can also be used in shaders with p5.strands. The following example
-   * uses `norm()` to convert `sin(t)` from [-1, 1] to [0, 1] for color mixing.
+   * uses `norm()` to convert a wave over time and texture coordinates from
+   * [-1, 1] to [0, 1] for a shifting color gradient.
    *
    * ```js example
    * let myShader;
@@ -1252,15 +1281,17 @@ function calculation(p5, fn) {
    * function setup() {
    *   createCanvas(100, 100, WEBGL);
    *   myShader = buildColorShader(shaderCallback);
-   *   describe('A sphere that shifts between deep blue and gold.');
+   *   describe('A sphere with a band of deep blue and gold scrolling across its surface.');
    * }
    *
    * function shaderCallback() {
+   *   finalColor.begin();
+   *
    *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
-   *   // sin(t) moves between -1 and 1.
-   *   let sinVal = sin(t);
+   *   // sin() moves between -1 and 1 across the surface and over time.
+   *   let sinVal = sin(t + finalColor.texCoord.x * TWO_PI);
    *
    *   // Normalize from [-1, 1] to [0, 1].
    *   let value = norm(sinVal, -1, 1);
@@ -1268,7 +1299,6 @@ function calculation(p5, fn) {
    *   let deepBlue = [0, 0.1, 0.5, 1];
    *   let gold = [1, 0.8, 0, 1];
    *
-   *   finalColor.begin();
    *   finalColor.set(mix(deepBlue, gold, value));
    *   finalColor.end();
    * }
@@ -1286,24 +1316,6 @@ function calculation(p5, fn) {
    * @param  {Number} start lower bound of the value's current range.
    * @param  {Number} stop  upper bound of the value's current range.
    * @return {Number}       normalized number.
-   *
-   * @example
-   * function setup() {
-   *   createCanvas(100, 100);
-   *
-   *   // Use RGB color with values from 0 to 1.
-   *   colorMode(RGB, 1);
-   *
-   *   describe('A square changes color from black to red as the mouse moves from left to right.');
-   * }
-   *
-   * function draw() {
-   *   // Calculate the redValue.
-   *   let redValue = norm(mouseX, 0, 100);
-   *
-   *   // Paint the background.
-   *   background(redValue, 0, 0);
-   * }
    */
   fn.norm = function (n, start, stop) {
     // p5._validateParameters('norm', arguments);
@@ -1508,49 +1520,7 @@ function calculation(p5, fn) {
    * which is also 9. Multiplying two negative numbers produces a positive
    * number. The value returned by `sq()` is always positive.
    *
-   * `sq()` can also be used in shaders with p5.strands. The following example
-   * uses `sq()` to create an ease-in color transition on a shape.
-   *
    * ```js example
-   * let myShader;
-   *
-   * function setup() {
-   *   createCanvas(100, 100, WEBGL);
-   *   myShader = buildColorShader(shaderCallback);
-   *   describe('A sphere that shifts from deep blue to gold with ease-in.');
-   * }
-   *
-   * function shaderCallback() {
-   *   // millis() gives ms since start; multiply by 0.001 for seconds.
-   *   let t = millis() * 0.001;
-   *
-   *   // 0.5 + 0.5 * sin(t) moves between 0 and 1.
-   *   let sinVal = 0.5 + 0.5 * sin(t);
-   *
-   *   // Squaring creates an ease-in curve in [0, 1].
-   *   let value = sq(sinVal);
-   *
-   *   let deepBlue = [0, 0.1, 0.5, 1];
-   *   let gold = [1, 0.8, 0, 1];
-   *
-   *   finalColor.begin();
-   *   finalColor.set(mix(deepBlue, gold, value));
-   *   finalColor.end();
-   * }
-   *
-   * function draw() {
-   *   background(220);
-   *   shader(myShader);
-   *   noStroke();
-   *   sphere(30);
-   * }
-   * ```
-   *
-   * @method sq
-   * @param  {Number} n number to square.
-   * @return {Number}   squared number.
-   *
-   * @example
    * function setup() {
    *   createCanvas(100, 100);
    *
@@ -1566,8 +1536,9 @@ function calculation(p5, fn) {
    *
    *   describe('Two white circles. The circle at the top-left is small. The circle at the bottom-right is four times larger.');
    * }
+   * ```
    *
-   * @example
+   * ```js example
    * function setup() {
    *   createCanvas(100, 100);
    *
@@ -1588,6 +1559,50 @@ function calculation(p5, fn) {
    *   // Draw the point.
    *   point(x, y);
    * }
+   * ```
+   *
+   * `sq()` can also be used in shaders with p5.strands. The following example
+   * uses `sq()` to create an ease-in color transition on a shape.
+   *
+   * ```js example
+   * let myShader;
+   *
+   * function setup() {
+   *   createCanvas(100, 100, WEBGL);
+   *   myShader = buildColorShader(shaderCallback);
+   *   describe('A sphere that shifts from deep blue to gold with ease-in.');
+   * }
+   *
+   * function shaderCallback() {
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
+   *   let t = millis() * 0.001;
+   *
+   *   // 0.5 + 0.5 * sin(t) moves between 0 and 1.
+   *   let sinVal = 0.5 + 0.5 * sin(t);
+   *
+   *   // Squaring creates an ease-in curve in [0, 1].
+   *   let value = sq(sinVal);
+   *
+   *   let deepBlue = [0, 0.1, 0.5, 1];
+   *   let gold = [1, 0.8, 0, 1];
+   *
+   *   finalColor.set(mix(deepBlue, gold, value));
+   *   finalColor.end();
+   * }
+   *
+   * function draw() {
+   *   background(220);
+   *   shader(myShader);
+   *   noStroke();
+   *   sphere(30);
+   * }
+   * ```
+   *
+   * @method sq
+   * @param  {Number} n number to square.
+   * @return {Number}   squared number.
    */
   fn.sq = n => n * n;
 

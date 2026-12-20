@@ -970,6 +970,10 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
     if (!strandsContext.active) {
       return originalDist.apply(this, args);
     }
+    // Vector support (matches GLSL distance(a, b))
+    if (args.length === 2) {
+      return this.distance(args[0], args[1]);
+    }
     // 2D support
     if (args.length === 4) {
       return this.distance(
@@ -985,7 +989,7 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
       );
     }
     p5.FES
-      .log`It looks like you've called dist() with ${args.length} arguments. In strands, dist() expects 4 (2D) or 6 (3D) arguments.`();
+      .log`It looks like you've called dist() with ${args.length} arguments. In strands, dist() expects 2 (vectors), 4 (2D), or 6 (3D) arguments.`();
   });
 
   const originalMag = fn.mag;

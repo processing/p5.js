@@ -913,6 +913,32 @@ suite('p5.Shader', function () {
       assert.approximately(pixelColor[2], 179, 5);
     });
 
+    test('dist() computes distance between two vectors inside strands', () => {
+      myp5.createCanvas(50, 50, myp5.WEBGL);
+      const testShader = myp5.baseMaterialShader().modify(
+        () => {
+          myp5.getPixelInputs(inputs => {
+            const d2 = myp5.dist(myp5.vec2(0, 0), myp5.vec2(0.3, 0.4));
+            const d3 = myp5.dist(
+              myp5.vec3(0, 0, 0),
+              myp5.vec3(0.2, 0.3, 0.6)
+            );
+            inputs.color = [d2, d3, 0.0, 1.0];
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.noStroke();
+      myp5.shader(testShader);
+      myp5.plane(myp5.width, myp5.height);
+
+      const pixelColor = myp5.get(25, 25);
+      assert.approximately(pixelColor[0], 128, 5);
+      assert.approximately(pixelColor[1], 179, 5);
+    });
+
     test('mag() computes 2D vector magnitude inside strands', () => {
       myp5.createCanvas(50, 50, myp5.WEBGL);
       const testShader = myp5.baseMaterialShader().modify(
