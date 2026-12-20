@@ -1170,7 +1170,7 @@ function textCore(p5, fn) {
    *   noStroke();
    *   fill(0);
    *   textSize(16);
-   *   text("fontAscent: " + fasc.toFixed(2) + " pixels", x, y + 40);
+   *   text("fontAscent: " + fasc.toFixed(2) + " pixels", x, y - fasc - 20);
    * }
    */
 
