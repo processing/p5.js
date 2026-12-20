@@ -520,43 +520,53 @@ function createBindGlobal(instance) {
         enumerable: true,
         value: constantValue
       });
-    } else if (hasGetter || !isPrototypeFunction) {
-      // For properties with getters or non-function properties, use lazy optimization
-      // On first access, determine the type and optimize subsequent accesses
-      let lastFunction = null;
-      let boundFunction = null;
-      let isFunction = null; // null = unknown, true = function, false = not function
+    }  else if (hasGetter || !isPrototypeFunction) {
+  // For properties with getters or non-function properties, use lazy optimization
+  let lastFunction = null;
+  let boundFunction = null;
+  let isFunction = null;
 
-      Object.defineProperty(window, property, {
-        configurable: true,
-        enumerable: true,
-        get: () => {
-          const currentValue = instance[property];
+  let getProp;
 
-          if (isFunction === null) {
-            // First access - determine type and optimize
-            isFunction = typeof currentValue === 'function';
-            if (isFunction) {
-              lastFunction = currentValue;
-              boundFunction = currentValue.bind(instance);
-              return boundFunction;
-            } else {
-              return currentValue;
-            }
-          } else if (isFunction) {
-            // Optimized function path - only rebind if function changed
-            if (currentValue !== lastFunction) {
-              lastFunction = currentValue;
-              boundFunction = currentValue.bind(instance);
-            }
-            return boundFunction;
-          } else {
-            // Optimized non-function path
-            return currentValue;
-          }
+  try {
+    getProp = new Function(
+      'instance',
+      'property',
+      'return instance[property];'
+    );
+  } catch {
+    // Fallback for environments where Function constructor is blocked
+    getProp = (inst, prop) => inst[prop];
+  }
+
+  Object.defineProperty(window, property, {
+    configurable: true,
+    enumerable: true,
+    get: () => {
+      const currentValue = getProp(instance, property);
+
+      if (isFunction === null) {
+        isFunction = typeof currentValue === 'function';
+
+        if (isFunction) {
+          lastFunction = currentValue;
+          boundFunction = currentValue.bind(instance);
+          return boundFunction;
+        } else {
+          return currentValue;
         }
-      });
+      } else if (isFunction) {
+        if (currentValue !== lastFunction) {
+          lastFunction = currentValue;
+          boundFunction = currentValue.bind(instance);
+        }
+        return boundFunction;
+      } else {
+        return currentValue;
+      }
     }
+  });
+}
   };
 }
 
@@ -926,7 +936,7 @@ export default p5;
  * @property {Boolean} disableWebGLFallback
  */
 
-/**
+ /*
  * Loads a p5.js library.
  *
  * A library is a function that adds functionality to p5.js by adding methods
@@ -956,4 +966,4 @@ export default p5;
  *
  *   describe('The text "Hello!"');
  * }
- */
+*/
