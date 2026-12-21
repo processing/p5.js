@@ -1787,10 +1787,10 @@ function geometry(p5, fn) {
    * its second vertex is `myGeometry.vertices[1]`, its third vertex is
    * `myGeometry.vertices[2]`, and so on.
    *
-   * @property vertices
+   * @property {p5.Vector[]} vertices
    * @for p5.Geometry
    * @name vertices
-   * @deprecated planned for removal in 3.0, access geometry data through `parts` instead
+   * @deprecated planned for removal in 3.0. Use <a href="#/p5.Geometry/parts">parts</a> instead.
    *
    * @example
    * // Click and drag the mouse to view the scene from different angles.
@@ -1885,10 +1885,10 @@ function geometry(p5, fn) {
    * vertex normals are stored as <a href="#/p5.Vector">p5.Vector</a>
    * objects in the `myGeometry.vertexNormals` array.
    *
-   * @property vertexNormals
+   * @property {p5.Vector[]} vertexNormals
    * @name vertexNormals
    * @for p5.Geometry
-   * @deprecated planned for removal in 3.0, access geometry data through `parts` instead
+   * @deprecated planned for removal in 3.0. Use <a href="#/p5.Geometry/parts">parts</a> instead.
    *
    * @example
    * // Click and drag the mouse to view the scene from different angles.
@@ -2026,10 +2026,10 @@ function geometry(p5, fn) {
    * connecting `myGeometry.vertices[2]`, `myGeometry.vertices[1]`,and
    * `myGeometry.vertices[3]`.
    *
-   * @property faces
+   * @property {Array<number[]>} faces
    * @name faces
    * @for p5.Geometry
-   * @deprecated planned for removal in 3.0, access geometry data through `parts` instead
+   * @deprecated planned for removal in 3.0. Use <a href="#/p5.Geometry/parts">parts</a> instead.
    *
    * @example
    * // Click and drag the mouse to view the scene from different angles.
@@ -2093,15 +2093,17 @@ function geometry(p5, fn) {
    * coordinates `(x, y, z)` maps to the texture image's pixel at coordinates
    * `(u, v)`.
    *
-   * The `myGeometry.uvs` array stores the `(u, v)` coordinates for each
-   * vertex in the order it was added to the geometry. For example, the
-   * first vertex, `myGeometry.vertices[0]`, has its `(u, v)` coordinates
-   * stored at `myGeometry.uvs[0]` and `myGeometry.uvs[1]`.
+   * UV coordinates may be stored as flat numbers or `[u, v]` pairs. Some
+   * geometries have no UV data, and geometry built from multiple inputs may
+   * have incomplete UV data. When an input has no UVs, geometry building does
+   * not add placeholders, so UV array positions are not guaranteed to match
+   * vertex indices. Use <a href="#/p5.Geometry/parts">parts</a> to access a
+   * geometry's UV data.
    *
-   * @property uvs
+   * @property {Array<number|number[]>} uvs
    * @name uvs
    * @for p5.Geometry
-   * @deprecated planned for removal in 3.0, access geometry data through `parts` instead
+   * @deprecated planned for removal in 3.0. Use <a href="#/p5.Geometry/parts">parts</a> instead.
    *
    * @example
    * let img;
@@ -2142,6 +2144,52 @@ function geometry(p5, fn) {
    *
    * function createPlane() {
    *   plane(40);
+   * }
+   */
+
+  /**
+   * An array of the renderable parts that make up this geometry.
+   *
+   * A part contains geometry data for a section of the shape, along with the
+   * material state used to draw it. Access `vertices`, `vertexNormals`,
+   * `faces`, and `uvs` on each part instead of using the corresponding
+   * deprecated properties on the geometry. A geometry with one part uses the
+   * geometry itself as that part. In a multi-part geometry, face indices are
+   * local to each part's own `vertices` array.
+   *
+   * Each part has `vertices` and `vertexNormals` arrays of
+   * <a href="#/p5.Vector">p5.Vector</a> objects, and a `faces` array of vertex
+   * index arrays. These properties are ordinary JavaScript arrays and can be
+   * empty when their data is unavailable. The `uvs` array may be empty or
+   * incomplete. UVs may be stored as flat numbers, `[u, v]` pairs, or a mixture
+   * of both. Calling `part.uvs.flat()` converts these representations to a
+   * flat sequence, but does not restore missing UV data or guarantee that UV
+   * positions correspond to vertex indices. Geometry building does not add
+   * placeholders when an input has no UVs.
+   *
+   * @property {Object[]} parts
+   * @for p5.Geometry
+   * @name parts
+   *
+   * @example
+   * let myGeometry;
+   *
+   * function setup() {
+   *   createCanvas(100, 100, WEBGL);
+   *   myGeometry = buildGeometry(() => sphere(30));
+   *
+   *   for (const part of myGeometry.parts) {
+   *     const uvs = part.uvs.flat();
+   *
+   *     // Face indices refer to vertices in this part.
+   *     for (const face of part.faces) {
+   *       const faceVertices = face.map(index => part.vertices[index]);
+   *       console.log(faceVertices);
+   *     }
+   *
+   *     // UV data may be incomplete or unaligned with vertex indices.
+   *     console.log(uvs);
+   *   }
    * }
    */
 
