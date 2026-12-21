@@ -513,7 +513,13 @@ suite('DOM', function () {
   });
 
   suite('p5.prototype.createCheckbox', function () {
-    afterEach(function () {
+    let p;
+
+    afterEach(async function () {
+      if (p) {
+        await p.remove();
+        p = null;
+      }
       document.body.innerHTML = '';
     });
 
@@ -538,6 +544,13 @@ suite('DOM', function () {
 
       assert.instanceOf(testElement, Element);
       assert.instanceOf(checkboxElement, HTMLInputElement);
+    });
+
+    test('should leave an existing p.value unchanged', function () {
+      p = new p5(function () {});
+      p.value = 42;
+      p.createCheckbox('Show grid');
+      assert.isTrue(p.value === 42);
     });
 
     test('calling createCheckbox(label) should create checkbox and set its label', function () {

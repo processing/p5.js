@@ -954,11 +954,6 @@ function dom(p5, fn) {
       return self;
     };
 
-    this.value = function (val) {
-      self.value = val;
-      return this;
-    };
-
     // Set the span element innerHTML as the label value if passed
     if (args[0]) {
       self.value(args[0]);
