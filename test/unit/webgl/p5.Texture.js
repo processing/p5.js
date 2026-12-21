@@ -398,5 +398,81 @@ suite('p5.Texture', function () {
         fesSpy.mockRestore();
       });
     });
+
+    suite('freeTexture()', function () {
+      afterEach(function () {
+        vi.restoreAllMocks();
+      });
+
+      test('frees cached p5.Image texture and calls GL.deleteTexture', function () {
+        myp5.texture(texImg2);
+        myp5.plane(10, 10);
+        expect(myp5._renderer.textures.has(texImg2)).to.equal(true);
+
+        const deleteSpy = vi.spyOn(myp5._renderer.GL, 'deleteTexture');
+        myp5.freeTexture(texImg2);
+
+        expect(myp5._renderer.textures.has(texImg2)).to.equal(false);
+        expect(deleteSpy).toHaveBeenCalledTimes(1);
+      });
+
+      test('frees cached p5.Graphics texture', function () {
+        myp5.texture(texImg1);
+        myp5.plane(10, 10);
+        expect(myp5._renderer.textures.has(texImg1)).to.equal(true);
+
+        myp5.freeTexture(texImg1);
+        expect(myp5._renderer.textures.has(texImg1)).to.equal(false);
+      });
+
+      test('recreates texture if drawn again after freeTexture()', function () {
+        const firstTex = myp5._renderer.getTexture(texImg2);
+        myp5.freeTexture(texImg2);
+
+        const secondTex = myp5._renderer.getTexture(texImg2);
+        expect(secondTex).to.not.equal(firstTex);
+        expect(myp5._renderer.textures.has(texImg2)).to.equal(true);
+      });
+
+      test('frees derived diffused and specular textures from imageLight()', function () {
+        myp5.imageLight(texImg2);
+        expect(myp5._renderer.diffusedTextures.has(texImg2)).to.equal(true);
+        expect(myp5._renderer.specularTextures.has(texImg2)).to.equal(true);
+
+        myp5.freeTexture(texImg2);
+
+        expect(myp5._renderer.textures.has(texImg2)).to.equal(false);
+        expect(myp5._renderer.diffusedTextures.has(texImg2)).to.equal(false);
+        expect(myp5._renderer.specularTextures.has(texImg2)).to.equal(false);
+      });
+
+      test('does not delete textures belonging to a p5.Framebuffer', function () {
+        const fbo = myp5.createFramebuffer();
+        const colorTex = fbo.color;
+        expect(myp5._renderer.textures.has(colorTex)).to.equal(true);
+
+        myp5.freeTexture(fbo);
+        expect(myp5._renderer.textures.has(colorTex)).to.equal(true);
+
+        fbo.remove();
+      });
+
+      test('is a safe no-op for uncached, null, or undefined inputs', function () {
+        const freshImg = myp5.createImage(4, 4);
+        assert.doesNotThrow(() => {
+          myp5.freeTexture(freshImg);
+          myp5.freeTexture(null);
+          myp5.freeTexture(undefined);
+        });
+      });
+
+      test('throws in 2D mode', function () {
+        const g2d = myp5.createGraphics(10, 10);
+        assert.throws(() => {
+          g2d.freeTexture(texImg2);
+        }, /only supported in WEBGL mode/);
+        g2d.remove();
+      });
+    });
   });
 });

@@ -5136,6 +5136,98 @@ suite('p5.Shader', function () {
         assert.approximately(cornerColor[2], 0, 5);
       });
 
+      suite('stroke shader tangent transforms', () => {
+        test('pass through getWorldInputs preserves uModelMatrix on tangents', () => {
+          myp5.createCanvas(50, 50, myp5.WEBGL);
+          myp5.pixelDensity(1);
+
+          const testShader = myp5.baseStrokeShader().modify(
+            () => {
+              myp5.getWorldInputs(inputs => inputs);
+            },
+            { myp5 }
+          );
+
+          myp5.background(0);
+          myp5.push();
+          myp5.rotateZ(myp5.PI / 2);
+          myp5.strokeShader(testShader);
+          myp5.stroke(255);
+          myp5.strokeWeight(12);
+          myp5.line(-15, 0, 15, 0);
+          myp5.pop();
+
+          const offsetColor = myp5.get(29, 25);
+          assert.approximately(offsetColor[0], 255, 5);
+          assert.approximately(offsetColor[1], 255, 5);
+          assert.approximately(offsetColor[2], 255, 5);
+        });
+
+        test('preserves getObjectInputs and getWorldInputs tangent edits', () => {
+          myp5.createCanvas(50, 50, myp5.WEBGL);
+          myp5.pixelDensity(1);
+
+          const testShader = myp5.baseStrokeShader().modify(
+            () => {
+              myp5.getObjectInputs(inputs => {
+                inputs.tangentIn = [
+                  -inputs.tangentIn.y,
+                  inputs.tangentIn.x,
+                  inputs.tangentIn.z
+                ];
+                inputs.tangentOut = [
+                  -inputs.tangentOut.y,
+                  inputs.tangentOut.x,
+                  inputs.tangentOut.z
+                ];
+                return inputs;
+              });
+              myp5.getWorldInputs(inputs => inputs);
+            },
+            { myp5 }
+          );
+
+          myp5.background(0);
+          myp5.strokeShader(testShader);
+          myp5.stroke(255);
+          myp5.strokeWeight(12);
+          myp5.line(-15, 0, 15, 0);
+
+          const verticalOffset = myp5.get(25, 29);
+          assert.approximately(verticalOffset[0], 0, 5);
+          assert.approximately(verticalOffset[1], 0, 5);
+          assert.approximately(verticalOffset[2], 0, 5);
+
+          const worldOnlyShader = myp5.baseStrokeShader().modify(
+            () => {
+              myp5.getWorldInputs(inputs => {
+                inputs.tangentIn = [
+                  -inputs.tangentIn.y,
+                  inputs.tangentIn.x,
+                  inputs.tangentIn.z
+                ];
+                inputs.tangentOut = [
+                  -inputs.tangentOut.y,
+                  inputs.tangentOut.x,
+                  inputs.tangentOut.z
+                ];
+                return inputs;
+              });
+            },
+            { myp5 }
+          );
+
+          myp5.background(0);
+          myp5.strokeShader(worldOnlyShader);
+          myp5.line(-15, 0, 15, 0);
+
+          const worldVerticalOffset = myp5.get(25, 29);
+          assert.approximately(worldVerticalOffset[0], 0, 5);
+          assert.approximately(worldVerticalOffset[1], 0, 5);
+          assert.approximately(worldVerticalOffset[2], 0, 5);
+        });
+      });
+
       test('handle passing a value between fragment hooks only', () => {
         myp5.createCanvas(50, 50, myp5.WEBGL);
         myp5.pixelDensity(1);
