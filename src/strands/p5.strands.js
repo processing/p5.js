@@ -60,6 +60,8 @@ function strands(p5, fn) {
    * @property {Array} tempProps Temporary property descriptors, restored newest first.
    * @property {Number} _noiseOctaves Noise octave override captured by `noiseDetail()`.
    * @property {Number} _noiseAmpFalloff Noise falloff override captured by `noiseDetail()`.
+   * @property {String} _colorMode Color mode override captured by `colorMode()`.
+   * @property {Object} _colorMaxes Color range overrides captured by `colorMode()`.
    * @property {Number} _randomSeed Random seed override captured by `randomSeed()`.
    * @property {Object} _builtinGlobals Cache of builtin-global uniform nodes for the current DAG.
    * @property {Map} sharedVariables Shared variable metadata that tracks vertex/fragment usage to decide whether each variable becomes a local declaration or a varying.
@@ -131,6 +133,8 @@ function strands(p5, fn) {
     ctx.tempProps = [];
     ctx._noiseOctaves = null;
     ctx._noiseAmpFalloff = null;
+    ctx._colorMode = null;
+    ctx._colorMaxes = null;
     ctx._randomSeed = null;
     ctx._builtinGlobals = createBuiltinGlobalsCache(ctx.dag);
     ctx.sharedVariables = new Map();
@@ -174,6 +178,8 @@ function strands(p5, fn) {
     ctx.tempProps = [];
     ctx._noiseOctaves = null;
     ctx._noiseAmpFalloff = null;
+    ctx._colorMode = null;
+    ctx._colorMaxes = null;
     ctx._randomSeed = null;
     ctx._builtinGlobals = createBuiltinGlobalsCache(ctx.dag);
     ctx.sharedVariables = new Map();
