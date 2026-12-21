@@ -1158,7 +1158,7 @@ function textCore(p5, fn) {
    *   fill(0);
    *   text(s, x, y);
    *
-   *   // Get the font descent of the current font
+   *   // Get the font ascent of the current font
    *   let fasc = fontAscent();
    *
    *   // Draw a red line at the baseline and a blue line at the ascent position
@@ -1170,7 +1170,7 @@ function textCore(p5, fn) {
    *   noStroke();
    *   fill(0);
    *   textSize(16);
-   *   text("fontAscent: " + fasc.toFixed(2) + " pixels", x, y + fdesc + 20);
+   *   text("fontAscent: " + fasc.toFixed(2) + " pixels", x, y - fasc - 20);
    * }
    */
 
