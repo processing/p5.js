@@ -2,6 +2,7 @@ import p5 from '../../../src/app.js';
 import rendererWebGPU from '../../../src/webgpu/p5.RendererWebGPU';
 
 p5.registerAddon(rendererWebGPU);
+p5.disableWebGLFallback = true;
 
 suite('WebGPU p5.Shader', function () {
   var myp5;
@@ -2249,6 +2250,214 @@ suite('WebGPU p5.Shader', function () {
       });
     });
 
+    suite('reading and writing shared variables (#9412)', () => {
+      const renderRGB = async callback => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        assert.instanceOf(myp5._renderer, p5.RendererWebGPU);
+        const testShader = myp5.baseMaterialShader().modify(callback, { myp5 });
+        myp5.noStroke();
+        myp5.shader(testShader);
+        myp5.plane(myp5.width, myp5.height);
+        return [...(await myp5.get(25, 25))].slice(0, 3);
+      };
+      const assertRGB = (actual, expected, message) => {
+        assert.approximately(actual[0], expected[0], 5, message);
+        assert.approximately(actual[1], expected[1], 5, message);
+        assert.approximately(actual[2], expected[2], 5, message);
+      };
+
+      suite('scalars', () => {
+        test('keep values read before =, += and ++', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedFloat();
+            myp5.getPixelInputs(inputs => {
+              v = 0.25;
+              const a = v;
+              v = 0.5;
+              const b = v;
+              v += 0.25;
+              v++;
+              inputs.color = [a, b, v - 1, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [64, 128, 191]);
+        });
+      });
+
+      suite('vectors', () => {
+        test('share component writes with aliases', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              const old = v;
+              const alias = old;
+              v.x = 0.9;
+              inputs.color = [old.x, alias.x, old.z, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [230, 230, 191]);
+        });
+
+        test('copy on component writes inside for', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              const old = v;
+              for (let i = 0; i < 2; i++) {
+                v.x += 0.25;
+              }
+              inputs.color = [old.x, v.x, 0, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [64, 191, 0]);
+        });
+
+        test('copy on component writes through an alias made inside an if', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedVec3();
+            let w = myp5.sharedVec3();
+            const one = myp5.uniformFloat(() => 1);
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              w = [0.25, 0.5, 0.75];
+              const oldV = v;
+              const oldW = w;
+              if (one > 0.5) {
+                const a = v;
+                a.x = 0.9;
+              }
+              if (one < 0.5) {
+                const b = w;
+                b.x = 0.9;
+              }
+              inputs.color = [v.x, oldV.x, w.x + oldW.x, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [230, 64, 128]);
+        });
+
+        test('keep aliases through a for that only reads', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedVec3();
+            let w = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              w = [0.25, 0.5, 0.75];
+              const oldV = v;
+              const oldW = w;
+              let r = 0;
+              for (let i = 0; i < 2; i++) {
+                r = (v.y + w.y) * 0.5;
+              }
+              v.x = 0.9;
+              oldW.x = 0.9;
+              inputs.color = [oldV.x, w.x, r, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [230, 230, 128]);
+        });
+      });
+
+      suite('swizzle assignment', () => {
+        test('writes stpq components', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v = [0.25, 0.5, 0.75];
+              v.st = [0.9, 0.1];
+              inputs.color = [v, 1];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [230, 26, 191]);
+        });
+
+        test('writes a component of an int vector', async () => {
+          const rgb = await renderRGB(() => {
+            let v = myp5.sharedIVec3();
+            myp5.getPixelInputs(inputs => {
+              v = myp5.ivec3(1, 2, 3);
+              v.x = 5;
+              inputs.color = [
+                myp5.float(v.x) * 0.1,
+                myp5.float(v.y) * 0.1,
+                myp5.float(v.z) * 0.1,
+                1
+              ];
+              return inputs;
+            });
+          });
+          assertRGB(rgb, [128, 51, 77]);
+        });
+
+        test('rejects mixed component sets', async () => {
+          await myp5.createCanvas(50, 50, myp5.WEBGPU);
+          assert.instanceOf(myp5._renderer, p5.RendererWebGPU);
+          const callback = () => {
+            let v = myp5.sharedVec3();
+            myp5.getPixelInputs(inputs => {
+              v.xg = [0.5, 0.5];
+              return inputs;
+            });
+          };
+          assert.throws(
+            () => myp5.baseMaterialShader().modify(callback, { myp5 }),
+            "Can't assign to `v.xg`"
+          );
+        });
+      });
+
+      suite('between hooks', () => {
+        test('keep a vertex value saved before a reassignment', async () => {
+          const rgb = await renderRGB(() => {
+            let saved = myp5.varyingVec3();
+            let current = myp5.varyingVec3();
+            myp5.getWorldInputs(inputs => {
+              current = [0.25, 0.5, 0.75];
+              const old = current;
+              current = [0.9, 0.9, 0.9];
+              saved = old;
+              return inputs;
+            });
+            myp5.getFinalColor(color => [saved.x, saved.y, current.z, 1]);
+          });
+          assertRGB(rgb, [64, 128, 230]);
+        });
+
+        test('unused reads do not create varyings', async () => {
+          await myp5.createCanvas(50, 50, myp5.WEBGPU);
+          assert.instanceOf(myp5._renderer, p5.RendererWebGPU);
+          const testShader = myp5.baseMaterialShader().modify(
+            () => {
+              let count = myp5.sharedInt();
+              myp5.getWorldInputs(inputs => {
+                count = 1;
+                return inputs;
+              });
+              myp5.getFinalColor(color => {
+                /* oxlint-disable-next-line no-unused-vars */
+                const unused = count;
+                return [0.25, 0.5, 0.75, 1];
+              });
+            },
+            { myp5 }
+          );
+          assert.deepEqual(testShader.hooks.varyingVariables, []);
+          myp5.noStroke();
+          myp5.shader(testShader);
+          myp5.plane(myp5.width, myp5.height);
+          assertRGB([...(await myp5.get(25, 25))], [64, 128, 191]);
+        });
+      });
+    });
+
     suite.todo('filter shader hooks', () => {
       test('handle getColor hook with non-struct return type', async () => {
         await myp5.createCanvas(50, 50, myp5.WEBGPU);
@@ -2801,6 +3010,66 @@ suite('WebGPU p5.Shader', function () {
       });
     });
 
+    suite('exponentiation operator', () => {
+      test('** gives the same result as pow()', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            myp5.getFinalColor(() => {
+              let v = 0.5;
+              return [v ** 2, 0, 0, 1];
+            });
+          },
+          { myp5 }
+        );
+        myp5.background(0);
+        myp5.noStroke();
+        myp5.shader(testShader);
+        myp5.plane(myp5.width, myp5.height);
+        await myp5.loadPixels();
+        const i = (25 * myp5.width + 25) * 4;
+        assert.approximately(myp5.pixels[i], 64, 5); // 0.5 ** 2 = 0.25 -> ~64
+      });
+
+      test('**= works', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            myp5.getFinalColor(() => {
+              let v = 0.5;
+              v **= 2;
+              return [v, 0, 0, 1];
+            });
+          },
+          { myp5 }
+        );
+        myp5.background(0);
+        myp5.noStroke();
+        myp5.shader(testShader);
+        myp5.plane(myp5.width, myp5.height);
+        await myp5.loadPixels();
+        const i = (25 * myp5.width + 25) * 4;
+        assert.approximately(myp5.pixels[i], 64, 5);
+      });
+
+      test('unsupported operators throw a clear error', async () => {
+        await myp5.createCanvas(5, 5, myp5.WEBGPU);
+        expect(() => {
+          myp5.baseMaterialShader().modify(
+            () => {
+              myp5.getFinalColor(() => {
+                let v = 1;
+                return [v & 1, 0, 0, 1];
+              });
+            },
+            { myp5 }
+          );
+        }).toThrow(/unsupported operator/);
+      });
+    });
+
     suite('matrix uniforms (#8992)', () => {
       test('short aliases declare the same uniforms as the NxN names', async () => {
         await myp5.createCanvas(5, 5, myp5.WEBGPU);
@@ -2819,6 +3088,133 @@ suite('WebGPU p5.Shader', function () {
         assert.include(src, 'uShort3: mat3x3<f32>');
         assert.include(src, 'uShort4: mat4x4<f32>');
         assert.include(src, 'uLong3: mat3x3<f32>');
+      });
+    });
+
+    suite('float literals (#8884)', () => {
+      test('keep full precision instead of rounding to 4 decimals', async () => {
+        await myp5.createCanvas(5, 5, myp5.WEBGPU);
+        const testShader = myp5.baseFilterShader().modify(
+          () => {
+            myp5.getColor(() => {
+              return [0.00001, 0.123456, 1, 1];
+            });
+          },
+          { myp5 }
+        );
+        myp5.filter(testShader);
+
+        const src = testShader.fragSrc();
+        assert.include(src, '0.00001');
+        assert.include(src, '0.123456');
+        assert.notInclude(src, '0.1235');
+      });
+    });
+
+    suite('stroke shader tangent transforms', () => {
+      test('no-op getWorldInputs preserves uModelMatrix on tangents', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseStrokeShader().modify(
+          () => {
+            myp5.getWorldInputs(inputs => inputs);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0);
+        myp5.push();
+        myp5.camera(
+          200,
+          0,
+          myp5.height / 2 / Math.tan(myp5.PI / 6),
+          200,
+          0,
+          0,
+          0,
+          1,
+          0
+        );
+        myp5.translate(200, 0, 0);
+        myp5.rotateZ(myp5.PI / 2);
+        myp5.strokeShader(testShader);
+        myp5.stroke(255);
+        myp5.strokeWeight(12);
+        myp5.line(-15, 0, 15, 0);
+        myp5.pop();
+
+        await myp5.loadPixels();
+        const i = (25 * myp5.width + 29) * 4;
+        assert.approximately(myp5.pixels[i], 255, 5);
+        assert.approximately(myp5.pixels[i + 1], 255, 5);
+        assert.approximately(myp5.pixels[i + 2], 255, 5);
+      });
+
+      test('preserves getObjectInputs and getWorldInputs tangent edits', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseStrokeShader().modify(
+          () => {
+            myp5.getObjectInputs(inputs => {
+              inputs.tangentIn = [
+                -inputs.tangentIn.y,
+                inputs.tangentIn.x,
+                inputs.tangentIn.z
+              ];
+              inputs.tangentOut = [
+                -inputs.tangentOut.y,
+                inputs.tangentOut.x,
+                inputs.tangentOut.z
+              ];
+              return inputs;
+            });
+            myp5.getWorldInputs(inputs => inputs);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0);
+        myp5.strokeShader(testShader);
+        myp5.stroke(255);
+        myp5.strokeWeight(12);
+        myp5.line(-15, 0, 15, 0);
+
+        await myp5.loadPixels();
+        const i = (29 * myp5.width + 25) * 4;
+        assert.approximately(myp5.pixels[i], 0, 5);
+        assert.approximately(myp5.pixels[i + 1], 0, 5);
+        assert.approximately(myp5.pixels[i + 2], 0, 5);
+
+        const worldOnlyShader = myp5.baseStrokeShader().modify(
+          () => {
+            myp5.getWorldInputs(inputs => {
+              inputs.tangentIn = [
+                -inputs.tangentIn.y,
+                inputs.tangentIn.x,
+                inputs.tangentIn.z
+              ];
+              inputs.tangentOut = [
+                -inputs.tangentOut.y,
+                inputs.tangentOut.x,
+                inputs.tangentOut.z
+              ];
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+
+        myp5.background(0);
+        myp5.strokeShader(worldOnlyShader);
+        myp5.line(-15, 0, 15, 0);
+
+        await myp5.loadPixels();
+        const j = (29 * myp5.width + 25) * 4;
+        assert.approximately(myp5.pixels[j], 0, 5);
+        assert.approximately(myp5.pixels[j + 1], 0, 5);
+        assert.approximately(myp5.pixels[j + 2], 0, 5);
       });
     });
   });

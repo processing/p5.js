@@ -110,21 +110,21 @@ void main() {
 
 #ifdef AUGMENTED_HOOK_getWorldInputs
   inputs.position = (uModelMatrix * vec4(inputs.position, 1.)).xyz;
-  inputs.tangentIn = (uModelMatrix * vec4(aTangentIn, 0.)).xyz;
-  inputs.tangentOut = (uModelMatrix * vec4(aTangentOut, 0.)).xyz;
+  inputs.tangentIn = (uModelMatrix * vec4(inputs.tangentIn, 0.)).xyz;
+  inputs.tangentOut = (uModelMatrix * vec4(inputs.tangentOut, 0.)).xyz;
   inputs = HOOK_getWorldInputs(inputs);
 #endif
 
 #ifdef AUGMENTED_HOOK_getWorldInputs
   // Already multiplied by the model matrix, just apply view
   inputs.position = (uViewMatrix * vec4(inputs.position, 1.)).xyz;
-  inputs.tangentIn = (uViewMatrix * vec4(aTangentIn, 0.)).xyz;
-  inputs.tangentOut = (uViewMatrix * vec4(aTangentOut, 0.)).xyz;
+  inputs.tangentIn = (uViewMatrix * vec4(inputs.tangentIn, 0.)).xyz;
+  inputs.tangentOut = (uViewMatrix * vec4(inputs.tangentOut, 0.)).xyz;
 #else
   // Apply both at once
   inputs.position = (uModelViewMatrix * vec4(inputs.position, 1.)).xyz;
-  inputs.tangentIn = (uModelViewMatrix * vec4(aTangentIn, 0.)).xyz;
-  inputs.tangentOut = (uModelViewMatrix * vec4(aTangentOut, 0.)).xyz;
+  inputs.tangentIn = (uModelViewMatrix * vec4(inputs.tangentIn, 0.)).xyz;
+  inputs.tangentOut = (uModelViewMatrix * vec4(inputs.tangentOut, 0.)).xyz;
 #endif
 #ifdef AUGMENTED_HOOK_getCameraInputs
   inputs = HOOK_getCameraInputs(inputs);

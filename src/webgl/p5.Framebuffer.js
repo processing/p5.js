@@ -3,7 +3,7 @@
  */
 
 import * as constants from '../core/constants';
-import { RGB, RGBA } from '../color/creating_reading';
+import { RGB, RGBA } from '../color/color_constants';
 import { checkWebGLCapabilities } from './utils';
 import { Camera } from './p5.Camera';
 import { Texture } from './p5.Texture';
@@ -766,6 +766,9 @@ class Framebuffer {
     this.prevFramebuffer = this.renderer.activeFramebuffer();
     if (this.prevFramebuffer) {
       this.prevFramebuffer._beforeEnd();
+    } else if (this.renderer.flushDraw) {
+      // Held draws have to be encoded while the canvas is still the target
+      this.renderer.flushDraw();
     }
     this.renderer.activeFramebuffers.push(this);
     this._beforeBegin();
@@ -897,6 +900,10 @@ class Framebuffer {
    * }
    */
   end() {
+    if (this.renderer.flushDraw) {
+      // Held draws have to be encoded while this is still the target
+      this.renderer.flushDraw();
+    }
     this.renderer.pop();
 
     const fbo = this.renderer.activeFramebuffers.pop();
@@ -1421,5 +1428,5 @@ export default framebuffer;
 export { FramebufferTexture, FramebufferCamera, Framebuffer };
 
 if (typeof p5 !== 'undefined') {
-  framebuffer(p5, p5.prototype);
+  p5.registerAddon(framebuffer);
 }

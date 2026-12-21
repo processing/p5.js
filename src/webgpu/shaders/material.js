@@ -1,3 +1,5 @@
+import { modelBinding, loadModel, instanceIndexParam } from './model';
+
 const uniforms = `
 // Group 0: Material Properties
 struct MaterialUniforms {
@@ -85,7 +87,7 @@ struct VertexOutput {
 ${uniforms}
 @group(0) @binding(0) var<uniform> material: MaterialUniforms;
 @group(0) @binding(1) var<uniform> lighting: LightingUniforms;
-@group(1) @binding(0) var<uniform> model: ModelUniforms;
+${modelBinding}
 @group(2) @binding(0) var<uniform> camera: CameraUniforms;
 
 struct Vertex {
@@ -96,7 +98,8 @@ struct Vertex {
 }
 
 @vertex
-fn main(input: VertexInput) -> VertexOutput {
+fn main(input: VertexInput, ${instanceIndexParam}) -> VertexOutput {
+  ${loadModel}
   HOOK_beforeVertex();
   var output: VertexOutput;
 
@@ -162,8 +165,7 @@ ${uniforms}
 @group(0) @binding(5) var environmentMapDiffused_sampler: sampler;
 @group(0) @binding(6) var environmentMapSpecular: texture_2d<f32>;
 @group(0) @binding(7) var environmentMapSpecular_sampler: sampler;
-${useTextureMaps ? '@group(0) @binding(8) var uNormalSampler: texture_2d<f32>;\n@group(0) @binding(9) var uNormalSampler_sampler: sampler;\n' : ''}@group(1) @binding(0) var<uniform> model: ModelUniforms;
-@group(2) @binding(0) var<uniform> camera: CameraUniforms;
+${useTextureMaps ? '@group(0) @binding(8) var uNormalSampler: texture_2d<f32>;\n@group(0) @binding(9) var uNormalSampler_sampler: sampler;\n' : ''}@group(2) @binding(0) var<uniform> camera: CameraUniforms;
 
 struct ColorComponents {
   baseColor: vec3<f32>,
