@@ -865,6 +865,15 @@ function calculation(p5, fn) {
    */
   fn.map = function (n, start1, stop1, start2, stop2, withinBounds) {
     // p5._validateParameters('map', arguments);
+    if (start1 === stop1) {
+      if (start2 !== stop2) {
+        p5._friendlyError?.(
+          'The input range (start1 and stop1) cannot be zero when mapping to a non-zero output range.',
+          'map'
+        );
+      }
+      return NaN;
+    }
     const newval =
       ((n - start1) / (stop1 - start1)) * (stop2 - start2) + start2;
     if (!withinBounds) {
