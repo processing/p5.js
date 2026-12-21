@@ -478,6 +478,26 @@ export function SVGExportAddon(p5, fn, lifecycles) {
       this.currentPathElement.setAttribute('d', d);
     }
 
+    // Arc segment primitive from arcVertex() (appends an A path command, or
+    // L commands if its points are collinear)
+    visitArcSegment(arcSegment) {
+      if (!this.currentPathElement) return;
+      let d = this.currentPathElement.getAttribute('d') || '';
+      const arc = arcSegment.getArcGeometry();
+      if (!arc) {
+        for (const vertex of arcSegment.vertices) {
+          d += ` L ${vertex.position.x} ${vertex.position.y}`;
+        }
+      } else {
+        const { radius, endAngle, clockwise } = arc;
+        const end = arcSegment.getEndVertex().position;
+        const largeArcFlag = endAngle > Math.PI ? 1 : 0;
+        const sweepFlag = clockwise ? 1 : 0;
+        d += ` A ${radius} ${radius} 0 ${largeArcFlag} ${sweepFlag} ${end.x} ${end.y}`;
+      }
+      this.currentPathElement.setAttribute('d', d);
+    }
+
     // Arc primitive (renders full circle/ellipse or arc path with pie/chord modes)
     visitArcPrimitive(arc) {
       const centerX = arc.x + arc.w / 2;
