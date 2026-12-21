@@ -337,6 +337,11 @@ function rendering(p5, fn) {
    * version is being used, or call `setAttributes({ version: 1 })` to create a
    * WebGL1 context.
    *
+   * Note: Unlike the main canvas, <a href="#/p5.Graphics">p5.Graphics</a> objects do
+   * not reset transformations and lighting automatically each time `draw()`
+   * runs. These values can accumulate across frames. Call `myGraphics.reset()`
+   * to reset them manually.
+   *
    * @method createGraphics
    * @param  {Number} width width of the graphics buffer.
    * @param  {Number} height height of the graphics buffer.
