@@ -7023,7 +7023,7 @@ suite('p5.Shader', function () {
         assert.isNull(vertexOnly.hooks.vertexProperties[0].varying);
         assert.include(vertexOnly.vertSrc(), 'float offset');
       });
-    
+
       test('keeps working through a chained modify()', () => {
         myp5.createCanvas(50, 50, myp5.WEBGL);
         myp5.pixelDensity(1);
@@ -7058,7 +7058,7 @@ suite('p5.Shader', function () {
         const midColor = myp5.get(25, 25);
         assert.approximately(midColor[0], 255, 5);
         assert.approximately(midColor[2], 0, 5);
-      });      
+      });
     });
   });
 
