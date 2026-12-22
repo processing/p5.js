@@ -1857,6 +1857,18 @@ function rendererWebGPU(p5, fn) {
             this.buffers[shader.shaderType].find(
               buf => buf.attr === attrName
             ) || this.buffers.user.find(buf => buf.attr === attrName);
+
+          if (shader.hooks.vertexProperties?.some(p => p.name === attrName)) {
+            // This list is saved for the whole shader, but not every shape has
+            // to set the property, so don't rely on this shape having it.
+            buffers.push({
+              attr: attrName,
+              size: renderBuffer?.size ?? attr.size / 4,
+              dst: `${attrName}Buffer`,
+              isVertexProperty: true
+            });
+            continue;
+          }
           if (!renderBuffer) continue;
 
           buffers.push(renderBuffer);
@@ -1865,6 +1877,27 @@ function rendererWebGPU(p5, fn) {
       }
 
       return shader._vertexBuffers;
+    }
+
+    // Returns the GPU buffer to bind for an attribute. Shapes that don't set a
+    // vertex property read zeros for it.
+    _getAttributeBuffer(def, geometry, buffers) {
+      if (!def.isVertexProperty || geometry.userVertexProperties?.[def.attr]) {
+        return buffers[def.dst];
+      }
+      const vertexCount = Math.max(
+        geometry.vertices.length,
+        (geometry.lineVertices?.length || 0) / 3
+      );
+      const size = Math.max(vertexCount * def.size * 4, 4);
+      if (!this._zeroVertexBuffer || this._zeroVertexBuffer.size < size) {
+        // WebGPU fills new buffers with zeros
+        this._zeroVertexBuffer = this.device.createBuffer({
+          size,
+          usage: GPUBufferUsage.VERTEX
+        });
+      }
+      return this._zeroVertexBuffer;
     }
 
     _getFormatFromSize(size) {
@@ -2750,7 +2783,7 @@ function rendererWebGPU(p5, fn) {
         jointRange,
         vertexBuffers: (
           shader._vertexBuffers || this._getVertexBuffers(shader)
-        ).map(buffer => buffers[buffer.dst]),
+        ).map(def => this._getAttributeBuffer(def, geometry, buffers)),
         indexBuffer: buffers.indexBuffer,
         faceCount: geometry.faces.length,
         vertexCount: geometry.vertices.length,
@@ -2892,7 +2925,7 @@ function rendererWebGPU(p5, fn) {
         prev.captured.jointRange?.first === jointRange?.first &&
         prev.captured.jointRange?.count === jointRange?.count &&
         this._batchOptionsMatch(prev.shaderOptions, shaderOptions) &&
-        this._batchVertexBuffersMatch(prev, shader, buffers)
+        this._batchVertexBuffersMatch(prev, shader, geometry, buffers)
       ) {
         prev.count++;
         return;
@@ -2930,10 +2963,11 @@ function rendererWebGPU(p5, fn) {
       return true;
     }
 
-    _batchVertexBuffersMatch(batch, shader, buffers) {
+    _batchVertexBuffersMatch(batch, shader, geometry, buffers) {
       const defs = shader._vertexBuffers || this._getVertexBuffers(shader);
       for (let i = 0; i < defs.length; i++) {
-        if (batch.vertexBuffers[i] !== buffers[defs[i].dst]) return false;
+        const buffer = this._getAttributeBuffer(defs[i], geometry, buffers);
+        if (batch.vertexBuffers[i] !== buffer) return false;
       }
       return true;
     }
@@ -3024,7 +3058,7 @@ function rendererWebGPU(p5, fn) {
       for (const buffer of currentShader._vertexBuffers ||
         this._getVertexBuffers(currentShader)) {
         const location = currentShader.attributes[buffer.attr].location;
-        const gpuBuffer = buffers[buffer.dst];
+        const gpuBuffer = this._getAttributeBuffer(buffer, geometry, buffers);
         passEncoder.setVertexBuffer(location, gpuBuffer, 0);
       }
 
@@ -4461,7 +4495,7 @@ ${hookUniformFields}}
           }
         }
       }
-      
+
       // vertexProperty() attributes are members of the vertex input struct.
       // Hooks read them through private globals, and fragment hooks through
       // varyings. Chained modify() calls can list a property more than once.

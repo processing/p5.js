@@ -1057,6 +1057,12 @@ function vertex(p5, fn) {
    * and in the shader program the type can be declared according to the WebGL
    * specification. Common types include `float`, `vec2`, `vec3`, `vec4` or matrices.
    *
+   * In a p5.strands shader, the property can be read with `vertexPropertyFloat()`,
+   * `vertexPropertyVec2()`, `vertexPropertyVec3()`, or `vertexPropertyVec4()`. For
+   * example, `let glow = vertexPropertyFloat()` reads the property named `'glow'`.
+   * To use a different variable name, pass in the property's name, as in
+   * `vertexPropertyFloat('glow')`.
+   *
    * See also the <a href="#/p5/vertexProperty">vertexProperty()</a> method on
    * <a href="#/p5/Geometry">Geometry</a> objects.
    *

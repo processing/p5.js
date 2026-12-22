@@ -3197,6 +3197,75 @@ suite('WebGPU p5.Shader', function () {
         assert.isNull(vertexOnly.hooks.vertexProperties[0].varying);
         assert.include(vertexOnly.vertSrc(), 'offset: f32');
       });
+
+      test('reads 0 for shapes that do not set the property', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            let glow = myp5.vertexPropertyFloat();
+            myp5.getFinalColor(() => [glow, 0, 0, 1]);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0, 0, 255);
+        myp5.noStroke();
+        myp5.shader(testShader);
+        // Right half: no glow. Drawn first, so the shader can't rely on the
+        // first shape having the property.
+        myp5.push();
+        myp5.translate(12.5, 0);
+        myp5.plane(25, 50);
+        myp5.pop();
+        // Left half: glow
+        myp5.beginShape(myp5.TRIANGLES);
+        for (const [x, y] of square) {
+          myp5.vertexProperty('glow', 1);
+          myp5.vertex(-12.5 + x / 2, y, 0);
+        }
+        myp5.endShape();
+
+        await myp5.loadPixels();
+        assert.approximately(pixelAt(12, 25)[0], 255, 5);
+        assert.approximately(pixelAt(37, 25)[0], 0, 5);
+        assert.approximately(pixelAt(37, 25)[2], 0, 5);
+      });
+
+      test('keeps working through a chained modify()', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+
+        const first = myp5.baseMaterialShader().modify(
+          () => {
+            let glow = myp5.vertexPropertyFloat();
+            myp5.getFinalColor(() => [glow, 0, 0, 1]);
+          },
+          { myp5 }
+        );
+        const second = first.modify(
+          () => {
+            myp5.getWorldInputs(inputs => inputs);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0, 0, 255);
+        myp5.noStroke();
+        myp5.shader(second);
+        myp5.beginShape(myp5.TRIANGLES);
+        for (const [x, y] of square) {
+          myp5.vertexProperty('glow', 1);
+          myp5.vertex(x, y, 0);
+        }
+        myp5.endShape();
+
+        await myp5.loadPixels();
+        const midColor = pixelAt(25, 25);
+        assert.approximately(midColor[0], 255, 5);
+        assert.approximately(midColor[2], 0, 5);
+      });
     });
 
     suite('stroke shader tangent transforms', () => {

@@ -570,8 +570,8 @@ export const wgslBackend = {
             return `${VERTEX_PROPERTY_VARYING_PREFIX}${node.identifier}`;
           }
           vertexProperty.usedInVertex = true;
-        } 
-        
+        }
+
         // Detect instanceID usage in fragment context and rewrite to varying name
         if (
           node.identifier === this.instanceIdReference() &&
