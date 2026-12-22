@@ -1823,16 +1823,9 @@ function rendererWebGPU(p5, fn) {
     _getVertexLayout(shader) {
       const layouts = [];
 
-      for (const attrName in shader.attributes) {
-        const attr = shader.attributes[attrName];
-        if (!attr || attr.location === -1) continue;
-        // Get the vertex buffer info associated with this attribute
-        const renderBuffer =
-          this.buffers[shader.shaderType].find(buf => buf.attr === attrName) ||
-          this.buffers.user.find(buf => buf.attr === attrName);
-        if (!renderBuffer) continue;
-
-        const { size } = renderBuffer;
+      // Batched draws build their pipeline after buffers.user is cleared, so
+      // use the buffer list that was saved when the draw was recorded.
+      for (const { attr, size } of this._getVertexBuffers(shader)) {
         // Convert from the number of floats (e.g. 3) to a recognized WebGPU
         // format (e.g. "float32x3")
         const format = this._getFormatFromSize(size);
@@ -1842,7 +1835,7 @@ function rendererWebGPU(p5, fn) {
           stepMode: 'vertex',
           attributes: [
             {
-              shaderLocation: attr.location,
+              shaderLocation: shader.attributes[attr].location,
               offset: 0,
               format
             }
@@ -1851,7 +1844,6 @@ function rendererWebGPU(p5, fn) {
       }
       return layouts;
     }
-
     _getVertexBuffers(shader) {
       if (!shader._vertexBuffers) {
         const buffers = [];
@@ -4469,7 +4461,69 @@ ${hookUniformFields}}
           }
         }
       }
+      
+      // vertexProperty() attributes are members of the vertex input struct.
+      // Hooks read them through private globals, and fragment hooks through
+      // varyings. Chained modify() calls can list a property more than once.
+      const vertexProperties = new Map();
+      for (const prop of shader.hooks.vertexProperties || []) {
+        const existing = vertexProperties.get(prop.name);
+        vertexProperties.set(prop.name, {
+          attribute: prop.attribute,
+          varying: existing?.varying || prop.varying
+        });
+      }
+      const propStructParam = getMainStructParameter(main);
+      for (const [name, { attribute, varying }] of vertexProperties) {
+        if (shaderType === 'vertex' && propStructParam) {
+          const { structName, inputName } = propStructParam;
+          const structRegex = new RegExp(
+            `struct\\s+${structName}\\s*\\{([^}]*)\\}`
+          );
+          let nextInputLoc = 0;
+          for (const match of (structRegex.exec(preMain)?.[1] || '').matchAll(
+            /@location\((\d+)\)/g
+          )) {
+            nextInputLoc = Math.max(nextInputLoc, parseInt(match[1]) + 1);
+          }
+          preMain = preMain.replace(
+            structRegex,
+            (match, body) =>
+              `struct ${structName} {${body}\n@location(${nextInputLoc}) ${attribute},\n}`
+          );
+          preMain += `var<private> ${attribute};\n`;
+          postMain = `\n  ${name} = ${inputName}.${name};\n` + postMain;
 
+          if (varying) {
+            const [varyingName] = varying.split(':').map(s => s.trim());
+            const outLoc = this._getNextAvailableLocation(preMain, 'vertex');
+            preMain = preMain.replace(
+              /struct\s+VertexOutput\s+\{([^}]*)\}/,
+              (match, body) =>
+                `struct VertexOutput {${body}\n@location(${outLoc}) ${varying},\n}`
+            );
+            const returnMatch = postMain.match(/return\s+(\w+)\s*;/);
+            if (returnMatch) {
+              postMain = postMain.replace(
+                /(return\s+\w+\s*;)/g,
+                `${returnMatch[1]}.${varyingName} = ${name};\n  $1`
+              );
+            }
+          }
+        } else if (shaderType === 'fragment' && varying && propStructParam) {
+          const [varyingName] = varying.split(':').map(s => s.trim());
+          const inLoc = this._getNextAvailableLocation(preMain, 'fragment');
+          preMain = preMain.replace(
+            /struct\s+FragmentInput\s+\{([^}]*)\}/,
+            (match, body) =>
+              `struct FragmentInput {${body}\n@location(${inLoc}) ${varying},\n}`
+          );
+          preMain += `var<private> ${varying};\n`;
+          postMain =
+            `\n  ${varyingName} = ${propStructParam.inputName}.${varyingName};\n` +
+            postMain;
+        }
+      }
       let hooks = '';
       let defines = '';
       if (shader.hooks.declarations) {

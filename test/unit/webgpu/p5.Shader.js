@@ -3111,6 +3111,94 @@ suite('WebGPU p5.Shader', function () {
       });
     });
 
+    suite('vertex properties (#9462)', () => {
+      const square = [
+        [-25, -25], [25, -25], [25, 25],
+        [-25, -25], [25, 25], [-25, 25]
+      ];
+      const pixelAt = (x, y) =>
+        myp5.pixels.slice((y * myp5.width + x) * 4, (y * myp5.width + x) * 4 + 4);
+
+      test('reads a vertexProperty() value in a fragment hook', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            let glow = myp5.vertexPropertyFloat();
+            myp5.getFinalColor(() => [glow, 0, 0, 1]);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0, 0, 255);
+        myp5.noStroke();
+        myp5.shader(testShader);
+        myp5.beginShape(myp5.TRIANGLES);
+        for (const [x, y] of square) {
+          myp5.vertexProperty('glow', 1);
+          myp5.vertex(x, y, 0);
+        }
+        myp5.endShape();
+
+        await myp5.loadPixels();
+        const midColor = pixelAt(25, 25);
+
+        assert.approximately(midColor[0], 255, 5);
+        assert.approximately(midColor[2], 0, 5);
+      });
+
+      test('keeps per-shape values when shapes are drawn one after another', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            let glow = myp5.vertexPropertyFloat();
+            myp5.getFinalColor(() => [glow, 0, 0, 1]);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0, 0, 255);
+        myp5.noStroke();
+        myp5.shader(testShader);
+        // Left half glows, right half doesn't
+        for (const [offsetX, glow] of [[-12.5, 1], [12.5, 0]]) {
+          myp5.beginShape(myp5.TRIANGLES);
+          for (const [x, y] of square) {
+            myp5.vertexProperty('glow', glow);
+            myp5.vertex(offsetX + x / 2, y, 0);
+          }
+          myp5.endShape();
+        }
+
+        await myp5.loadPixels();
+        assert.approximately(pixelAt(12, 25)[0], 255, 5);
+        // Drawn with glow 0 gives black; the background would be blue
+        assert.approximately(pixelAt(37, 25)[0], 0, 5);
+        assert.approximately(pixelAt(37, 25)[2], 0, 5);
+      });
+
+      test('only adds a varying when a fragment hook reads the property', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+
+        const vertexOnly = myp5.baseMaterialShader().modify(
+          () => {
+            let offset = myp5.vertexPropertyFloat();
+            myp5.getWorldInputs(inputs => {
+              inputs.position.x = inputs.position.x + offset;
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+
+        assert.isNull(vertexOnly.hooks.vertexProperties[0].varying);
+        assert.include(vertexOnly.vertSrc(), 'offset: f32');
+      });
+    });
+
     suite('stroke shader tangent transforms', () => {
       test('no-op getWorldInputs preserves uModelMatrix on tangents', async () => {
         await myp5.createCanvas(50, 50, myp5.WEBGPU);
