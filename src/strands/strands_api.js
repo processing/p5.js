@@ -1163,14 +1163,18 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
         .log`It looks like you've called noise() with ${args.length} arguments. It only supports 1D to 3D input.`();
     }
 
+    // noiseDetail() settings are stored per sketch, so read them from the
+    // sketch (or p5.Graphics) this shader is being built for.
+    const noiseInstance =
+      strandsContext.renderer?._pInst || strandsContext.p5?.instance || fn;
     const octaves =
       strandsContext._noiseOctaves !== null
         ? strandsContext._noiseOctaves
-        : fn._getNoiseOctaves();
+        : fn._getNoiseOctaves.call(noiseInstance);
     const falloff =
       strandsContext._noiseAmpFalloff !== null
         ? strandsContext._noiseAmpFalloff
-        : fn._getNoiseAmpFalloff();
+        : fn._getNoiseAmpFalloff.call(noiseInstance);
 
     nodeArgs.push(octaves);
     nodeArgs.push(falloff);
