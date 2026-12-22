@@ -31,6 +31,14 @@ const shrinkToDimension = function (arr, dim) {
   }
 };
 
+/**
+ * @private
+ * Returns the Friendly Error System. When this file is registered as a p5
+ * addon, this is replaced with a function that returns p5.FES. Until then
+ * (for example, when Vector is imported on its own), messages are no-ops.
+ */
+let getFES = () => ({ log: () => () => {} });
+
 class Vector {
   /**
    * The values of an N-dimensional vector.
@@ -1927,6 +1935,11 @@ class Vector {
    * }
    */
   heading() {
+    if (this.dimensions !== 2) {
+      const FES = getFES();
+      const dimensions = this.dimensions;
+      FES.log`This operation is only defined for 2D vectors. This vector has ${dimensions} dimension(s), so only its x and y values are used.`();
+    }
     const h = Math.atan2(this.y, this.x);
     if (this.isPInst) return this._fromRadians(h);
     return h;
@@ -2049,6 +2062,10 @@ class Vector {
    * The static version of `rotate()`, as in `p5.Vector.rotate(v, PI)`,
    * returns a new <a href="#/p5.Vector">p5.Vector</a> object and doesn't change
    * the original.
+   *
+   * `rotate()` is only defined for 2D vectors. If it's called on a vector
+   * with any other number of dimensions, a friendly warning is shown and only
+   * the vector's x and y values are rotated.
    *
    * @param  {Number}    angle angle of rotation.
    * @chainable
@@ -3748,6 +3765,8 @@ function vector(p5, fn) {
    * }
    */
   p5.Vector = Vector;
+
+  getFES = () => p5.FES;
 
   Vector.prototype._friendlyError = p5._friendlyError;
   Vector.prototype.friendlyErrorsDisabled = function () {
