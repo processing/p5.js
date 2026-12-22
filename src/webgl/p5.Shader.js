@@ -12,17 +12,17 @@ class Shader {
 
     // Detect compute shader: first arg is STRING and second is undefined OR an options object
     if (
-      typeof vertSrc === 'string' &&
+      typeof vertSrc === "string" &&
       (fragSrc === undefined ||
-        (typeof fragSrc === 'object' && !Array.isArray(fragSrc)))
+        (typeof fragSrc === "object" && !Array.isArray(fragSrc)))
     ) {
       // Compute shader
-      this.shaderType = 'compute';
+      this.shaderType = "compute";
       this._computeSrc = vertSrc;
       this._vertSrc = null;
       this._fragSrc = null;
       // If fragSrc is an options object, use it
-      if (typeof fragSrc === 'object') {
+      if (typeof fragSrc === "object") {
         options = fragSrc;
       }
     } else {
@@ -54,12 +54,12 @@ class Shader {
       // Maps user-facing inferred names to internal shader-facing names.
       shaderNameMap: options.shaderNameMap || {
         externalToInternal: {},
-        internalToExternal: {}
+        internalToExternal: {},
       },
 
       // Tracks the next auto-generated internal shader-name suffix for chained modify() calls.
       shaderNameState: options.shaderNameState || {
-        nextSuffix: 0
+        nextSuffix: 0,
       },
 
       // Stores custom uniform + helper declarations as a string.
@@ -73,6 +73,9 @@ class Shader {
 
       // Stores varyings that pass vertexProperty() data to the fragment shader
       vertexPropertyVaryings: options.vertexPropertyVaryings || [],
+      // Set by the renderer on its own shaders, whose vertex source only uses
+      // the instance index to find the model for a draw
+      canBatchModels: options.canBatchModels || false,
 
       // Stores helper functions to prepend to shaders.
       helpers: options.helpers || {},
@@ -90,8 +93,8 @@ class Shader {
       modified: {
         vertex: (options.modified && options.modified.vertex) || {},
         fragment: (options.modified && options.modified.fragment) || {},
-        compute: (options.modified && options.modified.compute) || {}
-      }
+        compute: (options.modified && options.modified.compute) || {},
+      },
     };
   }
 
@@ -117,23 +120,23 @@ class Shader {
     if (match) {
       return match[1];
     } else {
-      return '100 es';
+      return "100 es";
     }
   }
 
   vertSrc() {
-    if (this.shaderType === 'compute') return null;
-    return this.shaderSrc(this._vertSrc, 'vertex');
+    if (this.shaderType === "compute") return null;
+    return this.shaderSrc(this._vertSrc, "vertex");
   }
 
   fragSrc() {
-    if (this.shaderType === 'compute') return null;
-    return this.shaderSrc(this._fragSrc, 'fragment');
+    if (this.shaderType === "compute") return null;
+    return this.shaderSrc(this._fragSrc, "fragment");
   }
 
   computeSrc() {
-    if (this.shaderType !== 'compute') return null;
-    return this.shaderSrc(this._computeSrc, 'compute');
+    if (this.shaderType !== "compute") return null;
+    return this.shaderSrc(this._computeSrc, "compute");
   }
 
   /**
@@ -192,36 +195,36 @@ class Shader {
    * @beta
    */
   inspectHooks() {
-    if (this.shaderType === 'compute') {
-      console.log('==== Compute shader hooks: ====');
+    if (this.shaderType === "compute") {
+      console.log("==== Compute shader hooks: ====");
       for (const key in this.hooks.compute) {
         console.log(
-          (this.hooks.modified.compute[key] ? '[MODIFIED] ' : '') +
+          (this.hooks.modified.compute[key] ? "[MODIFIED] " : "") +
             key +
-            this.hooks.compute[key]
+            this.hooks.compute[key],
         );
       }
     } else {
-      console.log('==== Vertex shader hooks: ====');
+      console.log("==== Vertex shader hooks: ====");
       for (const key in this.hooks.vertex) {
         console.log(
-          (this.hooks.modified.vertex[key] ? '[MODIFIED] ' : '') +
+          (this.hooks.modified.vertex[key] ? "[MODIFIED] " : "") +
             key +
-            this.hooks.vertex[key]
+            this.hooks.vertex[key],
         );
       }
-      console.log('');
-      console.log('==== Fragment shader hooks: ====');
+      console.log("");
+      console.log("==== Fragment shader hooks: ====");
       for (const key in this.hooks.fragment) {
         console.log(
-          (this.hooks.modified.fragment[key] ? '[MODIFIED] ' : '') +
+          (this.hooks.modified.fragment[key] ? "[MODIFIED] " : "") +
             key +
-            this.hooks.fragment[key]
+            this.hooks.fragment[key],
         );
       }
     }
-    console.log('');
-    console.log('==== Helper functions: ====');
+    console.log("");
+    console.log("==== Helper functions: ====");
     for (const key in this.hooks.helpers) {
       console.log(key + this.hooks.helpers[key]);
     }
@@ -431,26 +434,26 @@ class Shader {
       vertex: {},
       fragment: {},
       compute: {},
-      helpers: {}
+      helpers: {},
     };
     for (const key in hooks) {
-      if (key === 'declarations') continue;
-      if (key === 'uniforms') continue;
-      if (key === 'storageUniforms') continue;
-      if (key === 'shaderNameMap') continue;
-      if (key === 'shaderNameState') continue;
-      if (key === 'varyingVariables') continue;
-      if (key === 'instanceIDVarying') continue;
-      if (key === 'vertexPropertyVaryings') continue;
-      if (key === 'vertexDeclarations') {
+      if (key === "declarations") continue;
+      if (key === "uniforms") continue;
+      if (key === "storageUniforms") continue;
+      if (key === "shaderNameMap") continue;
+      if (key === "shaderNameState") continue;
+      if (key === "varyingVariables") continue;
+      if (key === "instanceIDVarying") continue;
+      if (key === "vertexPropertyVaryings") continue;
+      if (key === "vertexDeclarations") {
         newHooks.vertex.declarations =
-          (newHooks.vertex.declarations || '') + '\n' + hooks[key];
-      } else if (key === 'fragmentDeclarations') {
+          (newHooks.vertex.declarations || "") + "\n" + hooks[key];
+      } else if (key === "fragmentDeclarations") {
         newHooks.fragment.declarations =
-          (newHooks.fragment.declarations || '') + '\n' + hooks[key];
-      } else if (key === 'computeDeclarations') {
+          (newHooks.fragment.declarations || "") + "\n" + hooks[key];
+      } else if (key === "computeDeclarations") {
         newHooks.compute.declarations =
-          (newHooks.compute.declarations || '') + '\n' + hooks[key];
+          (newHooks.compute.declarations || "") + "\n" + hooks[key];
       } else if (this.hooks.vertex[key]) {
         newHooks.vertex[key] = hooks[key];
       } else if (this.hooks.fragment[key]) {
@@ -465,32 +468,32 @@ class Shader {
     const modifiedFragment = Object.assign({}, this.hooks.modified.fragment);
     const modifiedCompute = Object.assign({}, this.hooks.modified.compute);
     for (const key in newHooks.vertex || {}) {
-      if (key === 'declarations') continue;
+      if (key === "declarations") continue;
       modifiedVertex[key] = true;
     }
     for (const key in newHooks.fragment || {}) {
-      if (key === 'declarations') continue;
+      if (key === "declarations") continue;
       modifiedFragment[key] = true;
     }
     for (const key in newHooks.compute || {}) {
-      if (key === 'declarations') continue;
+      if (key === "declarations") continue;
       modifiedCompute[key] = true;
     }
 
     const args = [this._renderer];
-    if (this.shaderType === 'compute') {
+    if (this.shaderType === "compute") {
       args.push(this._computeSrc);
     } else {
       args.push(this._vertSrc, this._fragSrc);
     }
     args.push({
       declarations:
-        (this.hooks.declarations || '') + '\n' + (hooks.declarations || ''),
+        (this.hooks.declarations || "") + "\n" + (hooks.declarations || ""),
       uniforms: Object.assign({}, this.hooks.uniforms, hooks.uniforms || {}),
       storageUniforms: Object.assign(
         {},
         this.hooks.storageUniforms,
-        hooks.storageUniforms || {}
+        hooks.storageUniforms || {},
       ),
       // Preserve shader name remapping and suffix state across chained modify()
       // calls so later passes keep earlier internal names and keep incrementing.
@@ -498,28 +501,29 @@ class Shader {
         externalToInternal: Object.assign(
           {},
           this.hooks.shaderNameMap?.externalToInternal ?? {},
-          hooks.shaderNameMap?.externalToInternal ?? {}
+          hooks.shaderNameMap?.externalToInternal ?? {},
         ),
         internalToExternal: Object.assign(
           {},
           this.hooks.shaderNameMap?.internalToExternal ?? {},
-          hooks.shaderNameMap?.internalToExternal ?? {}
-        )
+          hooks.shaderNameMap?.internalToExternal ?? {},
+        ),
       },
       shaderNameState: {
         nextSuffix:
           hooks.shaderNameState?.nextSuffix ??
           this.hooks.shaderNameState?.nextSuffix ??
-          0
+          0,
       },
       varyingVariables: (hooks.varyingVariables || []).concat(
-        this.hooks.varyingVariables || []
+        this.hooks.varyingVariables || [],
       ),
       instanceIDVarying:
         hooks.instanceIDVarying || this.hooks.instanceIDVarying || null,
       vertexPropertyVaryings: (hooks.vertexPropertyVaryings || []).concat(
-        this.hooks.vertexPropertyVaryings || []
+        this.hooks.vertexPropertyVaryings || [],
       ),
+      canBatchModels: this.hooks.canBatchModels,
       fragment: Object.assign({}, this.hooks.fragment, newHooks.fragment || {}),
       vertex: Object.assign({}, this.hooks.vertex, newHooks.vertex || {}),
       compute: Object.assign({}, this.hooks.compute, newHooks.compute || {}),
@@ -527,13 +531,13 @@ class Shader {
       hookAliases: Object.assign(
         {},
         this.hooks.hookAliases,
-        newHooks.hookAliases || {}
+        newHooks.hookAliases || {},
       ),
       modified: {
         vertex: modifiedVertex,
         fragment: modifiedFragment,
-        compute: modifiedCompute
-      }
+        compute: modifiedCompute,
+      },
     });
 
     return new Shader(...args);
@@ -554,11 +558,11 @@ class Shader {
         this._renderer._initShader(this); // Backend-specific shader init
       } catch (err) {
         throw new Error(
-          `Whoops! Something went wrong initializing the shader:\n${err.message || err}`
+          `Whoops! Something went wrong initializing the shader:\n${err.message || err}`,
         );
       }
 
-      if (this.shaderType !== 'compute') {
+      if (this.shaderType !== "compute") {
         this._loadAttributes();
       }
       this._loadUniforms();
@@ -772,7 +776,7 @@ class Shader {
    */
   copyToContext(context) {
     const args = [context._renderer];
-    if (this.shaderType === 'compute') {
+    if (this.shaderType === "compute") {
       args.push(this._computeSrc);
     } else {
       args.push(this._vertSrc, this._fragSrc);
@@ -789,7 +793,7 @@ class Shader {
   ensureCompiledOnContext(context) {
     if (this._compiled && this._renderer !== context) {
       throw new Error(
-        'The shader being run is attached to a different context. Do you need to copy it to this context first with .copyToContext()?'
+        "The shader being run is attached to a different context. Do you need to copy it to this context first with .copyToContext()?",
       );
     } else if (!this._compiled) {
       this._renderer = context?._renderer?.filterRenderer?._renderer || context;
@@ -828,7 +832,7 @@ class Shader {
     for (const meta of uniformMetadata) {
       const uniform = {
         ...meta,
-        _cachedData: undefined
+        _cachedData: undefined,
       };
 
       if (uniform.isSampler) {
@@ -848,7 +852,7 @@ class Shader {
   bindShader(shaderType, options) {
     if (this.shaderType && this.shaderType !== shaderType) {
       throw new Error(
-        `You've already used this shader as a ${this.shaderType} shader, but are now using it as a ${shaderType}.`
+        `You've already used this shader as a ${this.shaderType} shader, but are now using it as a ${shaderType}.`,
       );
     }
     this.shaderType = shaderType;
@@ -1156,7 +1160,7 @@ class Shader {
       return;
     }
 
-    if (uniformName === 'uSampler' && !this._renderer._settingFillUniforms) {
+    if (uniformName === "uSampler" && !this._renderer._settingFillUniforms) {
       this._userSetSampler = true;
     }
 
@@ -1211,11 +1215,11 @@ class Shader {
   enableAttrib(attr, size, type, normalized, stride, offset) {
     if (attr) {
       if (
-        typeof IS_MINIFIED === 'undefined' &&
+        typeof IS_MINIFIED === "undefined" &&
         this.attributes[attr.name] !== attr
       ) {
         console.warn(
-          `The attribute "${attr.name}"passed to enableAttrib does not belong to this shader.`
+          `The attribute "${attr.name}"passed to enableAttrib does not belong to this shader.`,
         );
       }
 
@@ -1227,7 +1231,7 @@ class Shader {
           type,
           normalized,
           stride,
-          offset
+          offset,
         );
       }
     }
@@ -1375,6 +1379,6 @@ function shader(p5, fn) {
 export default shader;
 export { Shader };
 
-if (typeof p5 !== 'undefined') {
+if (typeof p5 !== "undefined") {
   p5.registerAddon(shader);
 }

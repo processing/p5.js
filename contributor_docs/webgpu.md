@@ -96,6 +96,10 @@ While WebGL mode submits all draw commands immediately, WebGPU mode defers submi
 
 Since draws get batched up, this means that buffers used to send shader uniform values to the GPU cannot be shared. If they were shared, they would get rewritten by the next thing getting drawn before the previous one gets to the GPU! Instead, we build up a pool of buffers that we can pull from for shader uniforms and vertex information.
 
+Part of the work of drawing separate objects is changing what data is bound to the shader. To minimize this, shader inputs are grouped into little chunks which we assume will get updated at different frequencies. If a chunk doesn't get updated, that saves us some re-binding. For the chunks that get updated a lot, we queue up the data for them into a bigger buffer so that we can reuse that buffer across multiple shapes, each just reading a slightly different offset into that buffer. (As a bonus, if you draw the *same* shape multiple times in a row, we can automatically use instanced rendering for those!)
+
+This sharing only works when you are using the same shader. While normally we have separate shader for fills and strokes, in common 2D cases (no textures, lighting, custom shaders, etc), you'd normally be swapping back and forth between them a lot. Instead, for those simple cases we use a single shader that handles both fill and stroke data, letting us batch a lot more than we otherwise would.
+
 ### Compute shaders
 
 This is the main area where WebGPU as a technology diverges from WebGL. Compute shaders let you do arbitrary computation on the GPU (not just moving vertices or shading pixels), such as updating the state of a particle system, so that you can take advantage of the parallel computation of the GPU and also avoid slow data transfer from the CPU to the GPU when you do eventually need to draw to the screen.
