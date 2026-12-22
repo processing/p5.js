@@ -6087,6 +6087,33 @@ suite('p5.Shader', function () {
         assert.strictEqual(secondHook, defaultHook);
       });
 
+      test('uses the sketch noiseDetail settings when none are set in the shader', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+
+        const insideShader = myp5.baseFilterShader().modify(
+          () => {
+            myp5.noiseDetail(7, 0.2);
+            myp5.getColor(() => [myp5.noise(10), 0, 0, 1]);
+          },
+          { myp5 }
+        );
+
+        // set on the sketch, outside of the shader
+        myp5.noiseDetail(7, 0.2);
+        const sketchShader = myp5.baseFilterShader().modify(
+          () => {
+            myp5.getColor(() => [myp5.noise(10), 0, 0, 1]);
+          },
+          { myp5 }
+        );
+        myp5.noiseDetail(4, 0.5);
+
+        assert.strictEqual(
+          sketchShader.hooks.fragment['vec4 getColor'],
+          insideShader.hooks.fragment['vec4 getColor']
+        );
+      });
+
       for (let i = 1; i <= 3; i++) {
         test(`works with ${i}D vectors`, () => {
           expect(() => {

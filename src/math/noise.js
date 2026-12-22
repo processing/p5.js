@@ -23,12 +23,20 @@ function noise(p5, fn) {
   const PERLIN_ZWRAP = 1 << PERLIN_ZWRAPB;
   const PERLIN_SIZE = 4095;
 
-  let perlin_octaves = 4; // default to medium smooth
-  let perlin_amp_falloff = 0.5; // 50% reduction/octave
+  const PERLIN_DEFAULT_OCTAVES = 4; // default to medium smooth
+  const PERLIN_DEFAULT_AMP_FALLOFF = 0.5; // 50% reduction/octave
 
   const scaled_cosine = i => 0.5 * (1.0 - Math.cos(i * Math.PI));
 
-  let perlin; // will be initialized lazily by noise() or noiseSeed()
+  // Noise state is stored on each p5 instance (_perlin, _perlinOctaves and
+  // _perlinAmpFalloff) so that sketches on the same page don't affect each
+  // other. _perlin is initialized lazily by noise() or noiseSeed(); the
+  // settings fall back to the defaults above.
+  //
+  // A p5.Graphics has no noise state of its own: it uses its parent sketch's,
+  // so noiseSeed() and noiseDetail() on the sketch also apply to it.
+  const noiseOwner = target =>
+    p5.Graphics && target instanceof p5.Graphics ? target._pInst : target;
 
   /**
    * Returns random numbers that can be tuned to feel organic.
@@ -265,12 +273,17 @@ function noise(p5, fn) {
    * @return {Number}     Perlin noise value at specified coordinates.
    */
   fn.noise = function (x, y = 0, z = 0) {
-    if (perlin == null) {
-      perlin = new Array(PERLIN_SIZE + 1);
+    const owner = noiseOwner(this);
+    if (owner._perlin == null) {
+      owner._perlin = new Array(PERLIN_SIZE + 1);
       for (let i = 0; i < PERLIN_SIZE + 1; i++) {
-        perlin[i] = Math.random();
+        owner._perlin[i] = Math.random();
       }
     }
+    const perlin = owner._perlin;
+    const perlin_octaves = owner._perlinOctaves ?? PERLIN_DEFAULT_OCTAVES;
+    const perlin_amp_falloff =
+      owner._perlinAmpFalloff ?? PERLIN_DEFAULT_AMP_FALLOFF;
 
     if (x < 0) {
       x = -x;
@@ -401,11 +414,12 @@ function noise(p5, fn) {
    * }
    */
   fn.noiseDetail = function (lod, falloff = 0.5) {
+    const owner = noiseOwner(this);
     if (lod > 0) {
-      perlin_octaves = lod;
+      owner._perlinOctaves = lod;
     }
     if (falloff > 0) {
-      perlin_amp_falloff = falloff;
+      owner._perlinAmpFalloff = falloff;
     }
   };
 
@@ -414,7 +428,7 @@ function noise(p5, fn) {
    * Returns the current number of octaves used by noise().
    */
   fn._getNoiseOctaves = function () {
-    return perlin_octaves;
+    return noiseOwner(this)._perlinOctaves ?? PERLIN_DEFAULT_OCTAVES;
   };
 
   /**
@@ -422,7 +436,7 @@ function noise(p5, fn) {
    * Returns the current falloff factor used by noise().
    */
   fn._getNoiseAmpFalloff = function () {
-    return perlin_amp_falloff;
+    return noiseOwner(this)._perlinAmpFalloff ?? PERLIN_DEFAULT_AMP_FALLOFF;
   };
 
   /**
@@ -496,9 +510,10 @@ function noise(p5, fn) {
     })();
 
     lcg.setSeed(seed);
-    perlin = new Array(PERLIN_SIZE + 1);
+    const owner = noiseOwner(this);
+    owner._perlin = new Array(PERLIN_SIZE + 1);
     for (let i = 0; i < PERLIN_SIZE + 1; i++) {
-      perlin[i] = lcg.rand();
+      owner._perlin[i] = lcg.rand();
     }
   };
 }
