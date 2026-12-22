@@ -454,17 +454,29 @@ export function populateGLSLHooks(shader, src, shaderType) {
     }
   }
 
-  // Pass vertexProperty() data to fragment hooks through varyings
-  for (const { declaration, source } of shader.hooks.vertexPropertyVaryings ||
-    []) {
+  // Declare vertexProperty() attributes, plus varyings for the ones that
+  // fragment hooks read. Chained modify() calls can list a property more
+  // than once, so merge entries by name.
+  const vertexProperties = new Map();
+  for (const prop of shader.hooks.vertexProperties || []) {
+    const existing = vertexProperties.get(prop.name);
+    vertexProperties.set(prop.name, {
+      attribute: prop.attribute,
+      varying: existing?.varying || prop.varying
+    });
+  }
+  for (const [name, { attribute, varying }] of vertexProperties) {
     if (shaderType === 'vertex') {
-      hooks += `OUT ${declaration};\n`;
-      postMain = postMain.replace(
-        /\{/,
-        `{\n  ${declaration.split(' ').pop()} = ${source};`
-      );
-    } else if (shaderType === 'fragment') {
-      hooks += `IN ${declaration};\n`;
+      hooks += `IN ${attribute};\n`;
+      if (varying) {
+        hooks += `OUT ${varying};\n`;
+        postMain = postMain.replace(
+          /\{/,
+          `{\n  ${varying.split(' ').pop()} = ${name};`
+        );
+      }
+    } else if (shaderType === 'fragment' && varying) {
+      hooks += `IN ${varying};\n`;
     }
   }
 

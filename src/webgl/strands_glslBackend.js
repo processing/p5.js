@@ -555,14 +555,13 @@ export const glslBackend = {
     };
   },
 
-  generateVertexPropertyDeclaration(name, typeInfo) {
-    return `IN ${typeInfo.fnName} ${name};`;
-  },
-
-  generateVertexPropertyVarying(name, typeInfo) {
+  generateVertexProperty(name, typeInfo, readInFragment) {
     return {
-      declaration: `${typeInfo.fnName} ${VERTEX_PROPERTY_VARYING_PREFIX}${name}`,
-      source: name
+      name,
+      attribute: `${typeInfo.fnName} ${name}`,
+      varying: readInFragment
+        ? `${typeInfo.fnName} ${VERTEX_PROPERTY_VARYING_PREFIX}${name}`
+        : null
     };
   }
 };

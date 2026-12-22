@@ -7020,9 +7020,45 @@ suite('p5.Shader', function () {
           { myp5 }
         );
 
-        assert.deepEqual(vertexOnly.hooks.vertexPropertyVaryings, []);
+        assert.isNull(vertexOnly.hooks.vertexProperties[0].varying);
         assert.include(vertexOnly.vertSrc(), 'float offset');
       });
+    
+      test('keeps working through a chained modify()', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        myp5.pixelDensity(1);
+
+        const first = myp5.baseMaterialShader().modify(
+          () => {
+            let glow = myp5.vertexPropertyFloat();
+            myp5.getFinalColor(() => [glow, 0, 0, 1]);
+          },
+          { myp5 }
+        );
+        const second = first.modify(
+          () => {
+            myp5.getWorldInputs(inputs => inputs);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0, 0, 255);
+        myp5.noStroke();
+        myp5.shader(second);
+        myp5.beginShape(myp5.TRIANGLES);
+        for (const [x, y] of [
+          [-25, -25], [25, -25], [25, 25],
+          [-25, -25], [25, 25], [-25, 25]
+        ]) {
+          myp5.vertexProperty('glow', 1);
+          myp5.vertex(x, y, 0);
+        }
+        myp5.endShape();
+
+        const midColor = myp5.get(25, 25);
+        assert.approximately(midColor[0], 255, 5);
+        assert.approximately(midColor[2], 0, 5);
+      });      
     });
   });
 

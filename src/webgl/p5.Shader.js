@@ -72,7 +72,7 @@ class Shader {
       instanceIDVarying: options.instanceIDVarying || null,
 
       // Stores varyings that pass vertexProperty() data to the fragment shader
-      vertexPropertyVaryings: options.vertexPropertyVaryings || [],
+      vertexProperties: options.vertexProperties || [],
       // Set by the renderer on its own shaders, whose vertex source only uses
       // the instance index to find the model for a draw
       canBatchModels: options.canBatchModels || false,
@@ -444,7 +444,7 @@ class Shader {
       if (key === "shaderNameState") continue;
       if (key === "varyingVariables") continue;
       if (key === "instanceIDVarying") continue;
-      if (key === "vertexPropertyVaryings") continue;
+      if (key === "vertexProperties") continue;
       if (key === "vertexDeclarations") {
         newHooks.vertex.declarations =
           (newHooks.vertex.declarations || "") + "\n" + hooks[key];
@@ -520,8 +520,8 @@ class Shader {
       ),
       instanceIDVarying:
         hooks.instanceIDVarying || this.hooks.instanceIDVarying || null,
-      vertexPropertyVaryings: (hooks.vertexPropertyVaryings || []).concat(
-        this.hooks.vertexPropertyVaryings || [],
+      vertexProperties: (hooks.vertexProperties || []).concat(
+        this.hooks.vertexProperties || [],
       ),
       canBatchModels: this.hooks.canBatchModels,
       fragment: Object.assign({}, this.hooks.fragment, newHooks.fragment || {}),

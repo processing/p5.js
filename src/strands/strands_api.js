@@ -1495,7 +1495,7 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
     ) {
       const apiName = `vertexProperty${pascalTypeName}`;
       augmentFn(fn, p5, apiName, function (name) {
-        if (!strandsContext.backend?.generateVertexPropertyDeclaration) {
+        if (!strandsContext.backend?.generateVertexProperty) {
           FES.userError(
             'unsupported feature',
             `${apiName}() isn't supported with this renderer yet.`
