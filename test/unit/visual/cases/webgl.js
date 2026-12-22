@@ -91,7 +91,19 @@ visualSuite('WebGL', function () {
       p5.circle(0, 0, 20);
       p5.filter(p5.BLUR, 3);
       screenshot();
-});
+    });
+
+    visualTest('With pixelDensity(2) and ERODE', function (p5, screenshot) {
+      p5.createCanvas(50, 50, p5.WEBGL);
+      p5.pixelDensity(2);
+      p5.background(255);
+      p5.noStroke();
+      p5.fill('red');
+      p5.circle(0, 0, 30);
+      for (let i = 0; i < 4; i++) p5.filter(p5.ERODE);
+      screenshot();
+    });
+
     visualTest('On the main canvas', function (p5, screenshot) {
       p5.createCanvas(50, 50, p5.WEBGL);
       p5.noStroke();
