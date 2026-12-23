@@ -257,4 +257,90 @@ suite('SVGOverlayManager & ShapeButton', function () {
     manager.sync();
     assert.equal(manager.container.style.display, '');
   });
+
+  suite('positionHere() and 3D culling', function () {
+    test('positionHere() applies unified matrix3d() in 2D and skips unchanged writes', function () {
+      const s = myp5.buildShape(() => {
+        myp5.rect(0, 0, 50, 30);
+      });
+      const btn = new ShapeButton(s, myp5, 'Move', {}, getSVGOverlayManager(myp5));
+
+      myp5.frameCount = 1;
+      myp5.push();
+      myp5.translate(40, 20);
+      btn.positionHere();
+      myp5.pop();
+
+      const firstTransform = btn.elt.style.transform;
+      assert.include(firstTransform, 'matrix3d(');
+      assert.equal(btn._lastSeenFrame, 1);
+
+      // Simulate unchanged matrix on the next frame
+      const styleSpy = vi.spyOn(btn.elt.style, 'transform', 'set');
+      myp5.frameCount = 2;
+      myp5.push();
+      myp5.translate(40, 20);
+      btn.positionHere();
+      myp5.pop();
+
+      assert.equal(styleSpy.mock.calls.length, 0);
+      styleSpy.mockRestore();
+    });
+
+    test('positionHere() warns once when called twice on the same button in one frame', function () {
+      const s = myp5.buildShape(() => {
+        myp5.rect(0, 0, 40, 40);
+      });
+      const btn = new ShapeButton(s, myp5, 'Double', {}, getSVGOverlayManager(myp5));
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      myp5.frameCount = 5;
+      btn.positionHere();
+      btn.positionHere();
+      assert.equal(warnSpy.mock.calls.length, 1);
+      warnSpy.mockRestore();
+    });
+
+    test('positionHere() in 3D hides back-facing buttons and restores front-facing ones', async function () {
+      let webgl;
+      await new Promise(resolve => {
+        webgl = new p5(p => {
+          p.setup = () => {
+            p.createCanvas(200, 200, p.WEBGL);
+            resolve();
+          };
+          p.draw = () => {};
+        });
+      });
+
+      try {
+        const s = webgl.buildShape(() => {
+          webgl.rect(-20, -20, 40, 40);
+        });
+        const btn = new ShapeButton(s, webgl, '3D', {}, getSVGOverlayManager(webgl));
+
+        webgl.frameCount = 1;
+        webgl.push();
+        btn.positionHere();
+        webgl.pop();
+        assert.equal(btn.elt.style.display, '');
+        assert.include(btn.elt.style.transform, 'matrix3d(');
+
+        webgl.frameCount = 2;
+        webgl.push();
+        webgl.rotateY(Math.PI);
+        btn.positionHere();
+        webgl.pop();
+        assert.equal(btn.elt.style.display, 'none');
+
+        webgl.frameCount = 3;
+        webgl.push();
+        btn.positionHere();
+        webgl.pop();
+        assert.equal(btn.elt.style.display, '');
+      } finally {
+        webgl.remove();
+      }
+    });
+  });
 });
