@@ -3,6 +3,59 @@ import { Element as P5Element } from '../../dom/p5.Element.js';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 let fallbackButtonCounter = 0;
 
+const warnedMessages = new Set();
+function warnOnce(message) {
+  if (!warnedMessages.has(message)) {
+    warnedMessages.add(message);
+    console.warn(message);
+  }
+}
+
+function isOffscreenGraphics(pInst) {
+  if (!pInst) return false;
+  if (pInst._pInst && pInst._pInst !== pInst) return true;
+  const canvas = pInst.canvas || pInst.elt;
+  return Boolean(canvas && canvas.style && canvas.style.display === 'none');
+}
+
+function isVisibleIn3D(mat, bounds) {
+  const m = mat?.mat4;
+  if (!m || m.length < 16) return true;
+
+  const project = (x, y) => {
+    const w = m[3] * x + m[7] * y + m[15];
+    if (w <= 0) return null;
+    return {
+      x: (m[0] * x + m[4] * y + m[12]) / w,
+      y: (m[1] * x + m[5] * y + m[13]) / w
+    };
+  };
+
+  const x0 = bounds && typeof bounds.x === 'number' ? bounds.x : 0;
+  const y0 = bounds && typeof bounds.y === 'number' ? bounds.y : 0;
+  const w = bounds && typeof bounds.width === 'number' && bounds.width > 0 ? bounds.width : 1;
+  const h = bounds && typeof bounds.height === 'number' && bounds.height > 0 ? bounds.height : 1;
+
+  const p0 = project(x0, y0);
+  const p1 = project(x0 + w, y0);
+  const p2 = project(x0, y0 + h);
+  const p3 = project(x0 + w, y0 + h);
+  if (!p0 || !p1 || !p2 || !p3) {
+    return false;
+  }
+
+  const det = (p1.x - p0.x) * (p2.y - p0.y) - (p1.y - p0.y) * (p2.x - p0.x);
+  return det > 1e-6;
+}
+
+function matricesEqual(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 /**
  * Manages a shared sibling `<div>` overlay aligned to a p5 `<canvas>`.
  * Each interactive button lives inside its own `<svg>` root inside this
@@ -199,7 +252,10 @@ export class ShapeButton extends P5Element {
     this._label = typeof label === 'string' ? label : '';
     this._options = options && typeof options === 'object' ? { ...options } : {};
     this._overlayManager = overlayManager;
+    this._lastSeenFrame = -1;
     this._isHidden = false;
+    this._is3DCulled = false;
+    this._lastMatrix = null;
     this._hasExplicitSize = false;
 
     const btnId = overlayManager
@@ -354,7 +410,69 @@ export class ShapeButton extends P5Element {
 
   show() {
     this._isHidden = false;
+    this._is3DCulled = false;
     this.elt.style.display = '';
+    return this;
+  }
+
+  positionHere() {
+    const pInst = this._pInst;
+    if (!pInst) return this;
+
+    if (isOffscreenGraphics(pInst)) {
+      warnOnce(
+        'ShapeButton.positionHere(): Interactive shape buttons are not supported on offscreen p5.Graphics.'
+      );
+      return this;
+    }
+
+    const renderer = pInst._renderer;
+    if (!renderer || typeof renderer.getWorldToScreenMatrix !== 'function') {
+      return this;
+    }
+
+    const mat = renderer.getWorldToScreenMatrix();
+    const m = mat?.mat4;
+    if (!m || m.length < 16) return this;
+
+    if (
+      typeof pInst.frameCount === 'number' &&
+      this._lastSeenFrame === pInst.frameCount
+    ) {
+      warnOnce(
+        'ShapeButton.positionHere(): This button was already positioned this frame. One button holds one transform; call toButton() again for a second copy.'
+      );
+    }
+    this._lastSeenFrame = pInst.frameCount;
+
+    if (renderer.isP3D) {
+      let bounds = null;
+      if (typeof this.elt.getBBox === 'function') {
+        try {
+          bounds = this.elt.getBBox();
+        } catch {
+          bounds = null;
+        }
+      }
+      if (!isVisibleIn3D(mat, bounds)) {
+        if (!this._is3DCulled) {
+          this._is3DCulled = true;
+          this.elt.style.display = 'none';
+        }
+        return this;
+      }
+    }
+
+    if (this._isHidden || this._is3DCulled) {
+      this.show();
+    }
+
+    if (!matricesEqual(this._lastMatrix, m)) {
+      this._lastMatrix = Float32Array.from(m);
+      this.elt.style.transformOrigin = '0 0';
+      this.elt.style.transform = `matrix3d(${Array.from(m).join(', ')})`;
+    }
+
     return this;
   }
 
