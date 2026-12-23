@@ -61,6 +61,26 @@ suite('Files', function () {
         mockP5Prototype.httpDo('/test/unit/assets/sen.txt')
       ).rejects.toThrow('Not Found');
     });
+    test('httpGet returns a Blob for the binary datatype', async function () {
+      const data = await mockP5Prototype.httpGet(
+        '/test/unit/assets/sentences.txt',
+        'binary'
+      );
+
+      expect(data).toBeInstanceOf(Blob);
+      expect(data.size).toBeGreaterThan(0);
+    });
+
+    test('returns XML as text when the xml datatype is explicit', async function () {
+      const data = await mockP5Prototype.httpDo(
+        '/test/unit/assets/books.xml',
+        'GET',
+        'xml'
+      );
+
+      assert.isString(data);
+      expect(data).toContain('<catalog>');
+    });
   });
 
   // saveStrings()
