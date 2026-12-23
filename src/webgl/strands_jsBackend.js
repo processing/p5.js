@@ -294,6 +294,11 @@ export function createCpuHelpers(pInst) {
     return out.length === 1 ? out[0] : out;
   };
 
+  const swizX = value => (Array.isArray(value) ? value[0] : value);
+  const swizY = value => (Array.isArray(value) ? value[1] : undefined);
+  const swizZ = value => (Array.isArray(value) ? value[2] : undefined);
+  const swizW = value => (Array.isArray(value) ? value[3] : undefined);
+
   const swizSet = (value, pattern, update) => {
     const out = asComponents(value).slice();
     const updateParts = asComponents(update);
@@ -732,6 +737,10 @@ export function createCpuHelpers(pInst) {
     logicalOr,
     unop,
     swiz,
+    swizX,
+    swizY,
+    swizZ,
+    swizW,
     swizSet,
     readArray,
     writeArray,
@@ -862,6 +871,10 @@ function emitExpression(g, dag, nodeID) {
       }
       if (node.opCode === OpCode.Unary.SWIZZLE) {
         const parent = emitExpression(g, dag, node.dependsOn[0]);
+        if (node.swizzle.length === 1) {
+          const channel = channelIndex(node.swizzle);
+          return `H.swiz${'XYZW'[channel]}(${parent})`;
+        }
         return `H.swiz(${parent}, ${JSON.stringify(node.swizzle)})`;
       }
       if (node.opCode === OpCode.Binary.ARRAY_ACCESS) {

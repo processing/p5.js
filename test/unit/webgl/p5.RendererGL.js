@@ -3,6 +3,7 @@ import p5 from '../../../src/app.js';
 import '../../js/chai_helpers';
 const toArray = typedArray => Array.from(typedArray);
 import { FES } from '../../../src/friendly_errors/fes';
+import { createCpuHelpers } from '../../../src/webgl/strands_jsBackend.js';
 
 suite('p5.RendererGL', function () {
   var myp5;
@@ -4124,6 +4125,70 @@ void main() {
         expect(result.slice(10, 12)).to.deep.equal([0, 1]);
         expect(result.slice(12, 14)).to.deep.equal([-1, 1]);
         expect(result.slice(14, 18)).to.deep.equal([0, 1, 1, 0]);
+      });
+
+      test('emits specialized helpers for single-channel swizzles', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(12));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const v = myp5.vec4(1, 2, 3, 4);
+            dst[0] = v.x;
+            dst[1] = v.y;
+            dst[2] = v.z;
+            dst[3] = v.w;
+            dst[4] = v.r;
+            dst[5] = v.g;
+            dst[6] = v.b;
+            dst[7] = v.a;
+            dst[8] = v.s;
+            dst[9] = v.t;
+            dst[10] = v.p;
+            dst[11] = v.q;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([
+          1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4
+        ]);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of ['swizX', 'swizY', 'swizZ', 'swizW']) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        expect(emitted).not.to.include('H.swiz(');
+      });
+
+      test('keeps multi-channel swizzles on the generic helper', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(4));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const sw = myp5.vec4(1, 2, 3, 4).wzyx;
+            dst[0] = sw.x;
+            dst[1] = sw.y;
+            dst[2] = sw.z;
+            dst[3] = sw.w;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([4, 3, 2, 1]);
+        expect(shader._cpuComputeFn.toString()).to.include('H.swiz(');
+      });
+
+      test('single-channel swizzle helpers preserve scalar inputs', function () {
+        const helpers = createCpuHelpers(myp5);
+        expect(helpers.swizX(5)).to.equal(5);
+        expect(helpers.swizY(5)).to.be.undefined;
+        expect(helpers.swizZ(5)).to.be.undefined;
+        expect(helpers.swizW(5)).to.be.undefined;
+        expect(helpers.swizX([1, 2, 3, 4])).to.equal(1);
+        expect(helpers.swizY([1, 2, 3, 4])).to.equal(2);
+        expect(helpers.swizZ([1, 2, 3, 4])).to.equal(3);
+        expect(helpers.swizW([1, 2, 3, 4])).to.equal(4);
       });
 
       test('uses truncating integer division and remainder', async function () {
