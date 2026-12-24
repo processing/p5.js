@@ -2445,6 +2445,10 @@ function rendererWebGPU(p5, fn) {
         }
         this.flushDraw();
 
+        // The canvas still holds whatever was drawn to it before promotion,
+        // including depth that would occlude the blit
+        this.clear();
+
         this._pInst.push();
         this.states.setValue('enableLighting', false);
         this.states.setValue('activeImageLight', null);
