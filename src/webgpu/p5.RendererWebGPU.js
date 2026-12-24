@@ -825,6 +825,8 @@ function rendererWebGPU(p5, fn) {
       // can't share a draw call, but they still share the array, so
       // alternating shapes just costs one draw call each and no extra bindings.
       this._pendingBatch = null;
+      // Makes the next render pass clear its targets instead of loading them
+      this._clearNextPass = false;
       this._batchedGroups = new Set();
       this.useJointFillStroke = true;
       this._boundBindGroups = [];
@@ -1029,13 +1031,17 @@ function rendererWebGPU(p5, fn) {
       // Use framebuffer texture if active, otherwise use canvas texture
       const activeFramebuffer = this.activeFramebuffer();
 
+      const clearing = this._clearNextPass;
+      this._clearNextPass = false;
+
       const colorAttachment = {
         view: activeFramebuffer
           ? activeFramebuffer.aaColorTexture
             ? activeFramebuffer.aaColorTextureView
             : activeFramebuffer.colorTextureView
           : this._getCanvasColorTextureView(),
-        loadOp: 'load',
+        ...(clearing ? { clearValue: { r: 0, g: 0, b: 0, a: 0 } } : {}),
+        loadOp: clearing ? 'clear' : 'load',
         storeOp: 'store',
         // If using multisampled texture, resolve to non-multisampled texture
         resolveTarget:
@@ -1055,7 +1061,7 @@ function rendererWebGPU(p5, fn) {
         depthStencilAttachment: depthTextureView
           ? {
               view: depthTextureView,
-              depthLoadOp: 'load',
+              depthLoadOp: clearing ? 'clear' : 'load',
               depthStoreOp: 'store',
               depthClearValue: 1.0,
               stencilLoadOp: 'load',
@@ -2447,7 +2453,7 @@ function rendererWebGPU(p5, fn) {
 
         // The canvas still holds whatever was drawn to it before promotion,
         // including depth that would occlude the blit
-        this.clear();
+        this._clearNextPass = true;
 
         this._pInst.push();
         this.states.setValue('enableLighting', false);
