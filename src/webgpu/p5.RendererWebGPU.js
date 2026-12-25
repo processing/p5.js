@@ -8,8 +8,13 @@ import * as constants from '../core/constants';
 import { getStrokeDefs } from '../webgl/enums';
 import { DataType } from '../strands/ir_types.js';
 
-import { colorVertexShader, colorFragmentShader } from './shaders/color';
+import {
+  colorVertexShader,
+  colorFragmentShader,
+  normalFragmentShader
+} from './shaders/color';
 import { lineVertexShader, lineFragmentShader } from './shaders/line';
+import { jointVertexShader, jointFragmentShader } from './shaders/joint';
 import {
   materialVertexShader,
   materialFragmentShader
@@ -23,6 +28,10 @@ import {
   baseFilterFragmentShader
 } from './shaders/filters/base';
 import {
+  baseColorFieldVertexShader,
+  baseColorFieldFragmentShader
+} from './shaders/field/base';
+import {
   imageLightVertexShader,
   imageLightDiffusedFragmentShader,
   imageLightSpecularFragmentShader
@@ -31,14 +40,33 @@ import { baseComputeShader } from './shaders/compute';
 
 import { warnExperimental } from '../core/experimental';
 
+// Model data for batched draws lives in GPU buffers that are bound when a draw
+// is recorded, so they can't be resized afterward. Each shader starts with one
+// chunk and adds a chunk twice the size of the last, up to a cap that keeps a
+// single binding well under the storage buffer size limit.
+const MODEL_CHUNK_INITIAL_SLOTS = 1024;
+const MODEL_CHUNK_MAX_SLOTS = 16384;
+
 const FRAME_STATE = {
   PENDING: 0,
   UNPROMOTED: 1,
   PROMOTED: 2
 };
 
+// Big shapes are gpu bound anyway so combining them doesn't help, and it would
+// use a lot of memory
+const JOINT_MAX_VERTICES = 10000;
+
+const JOINT_FILL_MODES = [
+  constants.PATH,
+  constants.TRIANGLES,
+  constants.TRIANGLE_STRIP
+];
+
 function rendererWebGPU(p5, fn) {
-  const { lineDefs } = getStrokeDefs((n, v, t) => `const ${n}: ${t} = ${v};\n`);
+  const { lineDefs, STROKE_CAP_ENUM, STROKE_JOIN_ENUM } = getStrokeDefs(
+    (n, v, t) => `const ${n}: ${t} = ${v};\n`
+  );
 
   // RendererWebGPU depends on these other classes being set up prior,
   // as it is optimized for being in a standalone build, not core
@@ -789,6 +817,19 @@ function rendererWebGPU(p5, fn) {
 
       this.dynamicEntryOffsets = new Uint32Array(64);
 
+      // Shaders can read their per-draw model data (the uModel* uniforms and
+      // the material color) out of a big array, indexed by instance.
+      // Consecutive draws of the same geometry that only differ in that data
+      // get merged into one instanced draw, which is held here until something
+      // would make it differ from the next draw. Draws of different geometry
+      // can't share a draw call, but they still share the array, so
+      // alternating shapes just costs one draw call each and no extra bindings.
+      this._pendingBatch = null;
+      this._batchedGroups = new Set();
+      this.useJointFillStroke = true;
+      this._boundBindGroups = [];
+      this._stencilReference = 0;
+
       // Cache for current frame's canvas texture view
       this.currentCanvasColorTexture = null;
       this.currentCanvasColorTextureView = null;
@@ -1028,9 +1069,14 @@ function rendererWebGPU(p5, fn) {
       const passEncoder = commandEncoder.beginRenderPass(renderPassDescriptor);
       this.activeRenderPassEncoder = commandEncoder;
       this.activeRenderPass = passEncoder;
+      // What the pass has bound so far, so that repeat draws can skip setting
+      // the same things again
+      this._boundBindGroups = [];
+      this._stencilReference = 0;
     }
 
     _finishActiveRenderPass() {
+      this._flushPendingBatch();
       if (!this.activeRenderPass) return;
 
       const commandEncoder = this.activeRenderPassEncoder;
@@ -1250,24 +1296,75 @@ function rendererWebGPU(p5, fn) {
     }
 
     _freeBuffers(buffers) {
-      const destroyIfExists = buf => {
-        if (buf && buf.destroy) {
-          buf.destroy();
+      const geometry = buffers.geometry;
+      const retired = new Set();
+
+      // The combined fill/stroke data is a copy of the geometry's, so rebuild
+      // it next draw in case it got edited before being freed
+      if (geometry) geometry._joint = undefined;
+
+      // Retire cached buffers, rather than immediately destroying buffers
+      // that may still be referenced by pending GPU work.
+      const retire = buffer => {
+        if (buffer && typeof buffer.destroy === 'function') {
+          retired.add(buffer);
         }
       };
 
-      destroyIfExists(buffers.indexBuffer);
+      retire(buffers.indexBuffer);
+      buffers.indexBuffer = null;
 
-      const freeDefs = defs => {
-        for (const def of defs) {
-          destroyIfExists(buffers[def.dst]);
-          buffers[def.dst] = null;
+      for (const def of [
+        ...this.buffers.stroke,
+        ...this.buffers.fill,
+        ...(this.buffers.joint || []),
+        ...this.buffers.user
+      ]) {
+        retire(buffers[def.dst]);
+        buffers[def.dst] = null;
+      }
+
+      // Cached vertex buffers may also be tracked by this geometry's pool.
+      // Detach all records so they cannot be reused after freeGeometry().
+      if (geometry?._vertexBufferPools) {
+        for (const groups of [
+          geometry._vertexBufferPools,
+          geometry._vertexBuffersInUse,
+          geometry._vertexBuffersToReturn
+        ]) {
+          for (const records of Object.values(groups || {})) {
+            for (const info of records) {
+              retire(info.buffer);
+              info.dataCopy = null;
+            }
+          }
         }
-      };
 
-      freeDefs(this.buffers.stroke);
-      freeDefs(this.buffers.fill);
-      freeDefs(this.buffers.user);
+        const index = this._geometriesWithPools.indexOf(geometry);
+        if (index !== -1) {
+          this._geometriesWithPools.splice(index, 1);
+        }
+
+        delete geometry._vertexBufferPools;
+        delete geometry._vertexBuffersInUse;
+        delete geometry._vertexBuffersToReturn;
+      }
+
+      this._retiredBuffers.push(...retired);
+    }
+
+    _scheduleRetiredBufferDestruction() {
+      if (this._retiredBuffers.length === 0) return;
+
+      // Submit any commands that might still reference these buffers.
+      this.flushDraw();
+
+      const retired = [...new Set(this._retiredBuffers)];
+      this._retiredBuffers = [];
+
+      for (const buffer of retired) {
+        buffer.destroy();
+      }
     }
 
     _getValidSampleCount(requestedCount) {
@@ -1451,11 +1548,33 @@ function rendererWebGPU(p5, fn) {
           bufferPool: [],
           nextBufferPool: [],
 
-          dynamic: groupUniforms.some(u => u.name.startsWith('uModel')),
+          batched: !!group.batched,
+          chunks: [],
+          chunkIndex: 0,
+          currentChunk: null,
+          currentSlot: -1,
+
+          dynamic:
+            !group.batched && groupUniforms.some(u => u.name.startsWith('uModel')),
           buffersInUse: new Set(),
           currentBuffer: null // For caching
         });
       }
+
+      shader._batchedGroup = shader._uniformBufferGroups.find(g => g.batched);
+      // Merged draws all get different instance indices, so anything that
+      // looks at the instance index or gets its own storage can't be merged.
+      // Only shaders p5 made itself opt in, since others may use the instance
+      // index for their own purposes. modify() keeps that, so for those only
+      // the hooks need checking.
+      shader._batchable =
+        !!shader._batchedGroup &&
+        !!shader.hooks.canBatchModels &&
+        !shader._storageBuffers?.length &&
+        !/\binstance(ID|Index)\b/.test(
+          JSON.stringify([shader.hooks?.vertex, shader.hooks?.fragment])
+        );
+      shader._lastBatchChunk = {};
 
       // Register this shader in our registry for pool cleanup
       this._shadersWithPools.push(shader);
@@ -1473,8 +1592,12 @@ function rendererWebGPU(p5, fn) {
           visibility:
             shader.shaderType === 'compute'
               ? GPUShaderStage.COMPUTE
-              : GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
-          buffer: { type: 'uniform', hasDynamicOffset: bufferGroup.dynamic }
+              : bufferGroup.batched
+                ? GPUShaderStage.VERTEX
+                : GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+          buffer: bufferGroup.batched
+            ? { type: 'read-only-storage' }
+            : { type: 'uniform', hasDynamicOffset: bufferGroup.dynamic }
         });
         structEntries.set(bufferGroup.group, entries);
       }
@@ -1873,6 +1996,7 @@ function rendererWebGPU(p5, fn) {
       }
 
       // Flush any pending draws to canvas first
+      this._flushPendingBatch();
       this.flushDraw();
 
       // Mark as promoted
@@ -1959,6 +2083,9 @@ function rendererWebGPU(p5, fn) {
       ) {
         this.mainFramebuffer.resize(this.width, this.height);
       }
+
+      // Held draws were meant for where the frame was before promoting
+      this._flushPendingBatch();
 
       // Mark as promoted WITHOUT copying canvas content
       this._frameState = FRAME_STATE.PROMOTED;
@@ -2213,6 +2340,23 @@ function rendererWebGPU(p5, fn) {
           commandsToSubmit.unshift(encoder.finish());
         }
 
+        // writeBuffer copies bytes immediately so the buffer is safe to reuse right after
+        for (const bufferGroup of this._batchedGroups) {
+          for (const chunk of bufferGroup.chunks) {
+            if (chunk.used === 0) continue;
+            this.queue.writeBuffer(
+              chunk.buffer,
+              0,
+              chunk.data,
+              0,
+              (chunk.used * bufferGroup.size) / 4
+            );
+            chunk.used = 0;
+          }
+          bufferGroup.chunkIndex = 0;
+        }
+        this._batchedGroups.clear();
+
         // Submit the commands
         this.queue.submit(commandsToSubmit);
 
@@ -2326,17 +2470,8 @@ function rendererWebGPU(p5, fn) {
 
       // Return all vertex buffers to their pools
       this._returnVertexBuffersToPool();
-
-      // Destroy all retired buffers
-      const retired = this._retiredBuffers;
-      this._postSubmitCallbacks.push(() => {
-        for (const buffer of retired) {
-          if (buffer && buffer.destroy) {
-            buffer.destroy();
-          }
-        }
-      });
-      this._retiredBuffers = [];
+      // Retire buffers after their GPU work has completed.
+      this._scheduleRetiredBufferDestruction();
 
       if (this._frameState === FRAME_STATE.PROMOTED) {
         for (const { fbo, diff } of states) {
@@ -2357,7 +2492,12 @@ function rendererWebGPU(p5, fn) {
     // Rendering
     //////////////////////////////////////////////
 
-    _drawBuffers(geometry, { mode = constants.TRIANGLES, count = 1 }) {
+    // jointRange is the slice of the combined fill/stroke vertices to draw,
+    // since it might only be one of the two
+    _drawBuffers(
+      geometry,
+      { mode = constants.TRIANGLES, count = 1, jointRange }
+    ) {
       const buffers = this.geometryBufferCache.getCached(geometry);
       if (!buffers) return;
 
@@ -2377,42 +2517,457 @@ function rendererWebGPU(p5, fn) {
         return;
       }
 
+      if (currentShader._batchable && count === 1) {
+        this._batchDraw(geometry, buffers, currentShader, mode, jointRange);
+        return;
+      }
+
+      this._flushPendingBatch();
       this._beginActiveRenderPass();
       const passEncoder = this.activeRenderPass;
 
-      this.setupShaderBindGroups(currentShader, passEncoder, { mode, buffers });
-      // Bind vertex buffers
-      for (const buffer of currentShader._vertexBuffers ||
-        this._getVertexBuffers(currentShader)) {
-        const location = currentShader.attributes[buffer.attr].location;
-        const gpuBuffer = buffers[buffer.dst];
-        passEncoder.setVertexBuffer(location, gpuBuffer, 0);
-      }
-
-      if (currentShader.shaderType === 'fill') {
-        // Bind index buffer and issue draw
-        if (buffers.indexBuffer) {
-          const indexFormat = buffers.indexFormat || 'uint16';
-          passEncoder.setIndexBuffer(buffers.indexBuffer, indexFormat);
-          passEncoder.drawIndexed(geometry.faces.length * 3, count, 0, 0, 0);
-        } else {
-          passEncoder.draw(geometry.vertices.length, count, 0, 0);
-        }
-      } else if (currentShader.shaderType === 'text') {
-        if (!buffers.indexBuffer) {
-          throw new Error('Text geometry must have an index buffer');
-        }
-        const indexFormat = buffers.indexFormat || 'uint16';
-        passEncoder.setIndexBuffer(buffers.indexBuffer, indexFormat);
-        passEncoder.drawIndexed(geometry.faces.length * 3, count, 0, 0, 0);
-      }
-
-      if (buffers.lineVerticesBuffer && currentShader.shaderType === 'stroke') {
-        passEncoder.draw(geometry.lineVertices.length / 3, count, 0, 0);
-      }
+      // The draw can't be merged with others, so it gets one model that all of
+      // its instances share
+      const batch = this._singleModelBatch(currentShader);
+      this.setupShaderBindGroups(
+        currentShader,
+        passEncoder,
+        { mode, buffers },
+        batch
+      );
+      this._encodeDraw(
+        currentShader,
+        geometry,
+        buffers,
+        passEncoder,
+        count,
+        0,
+        this._captureDrawState(currentShader, geometry, buffers, jointRange)
+      );
 
       // Mark that we have pending draws that need submission
       this._hasPendingDraws = true;
+    }
+
+    // Draws fill and stroke together so alternating between them can still
+    // batch. Anything lit, textured, instanced, or with a custom shader goes
+    // the normal way.
+    _canDrawJoint(geometry, mode, count) {
+      if (!this.useJointFillStroke) return false;
+      const states = this.states;
+      if (
+        count !== 1 ||
+        this._instanceList ||
+        this.geometryBuilder ||
+        states.enableLighting ||
+        states._tex ||
+        states._useNormalMaterial ||
+        states.userFillShader ||
+        states.userStrokeShader ||
+        this._drawingImage ||
+        this._drawingFilter ||
+        geometry.parts.length !== 1 ||
+        this._hasPartMaterial(geometry.partState) ||
+        Object.keys(geometry.userVertexProperties).length > 0
+      ) {
+        return false;
+      }
+      const size =
+        (geometry.faces.length * 3 || geometry.vertices.length) +
+        geometry.lineVertices.length / 3;
+      if (size > JOINT_MAX_VERTICES) return false;
+      const drawsFill =
+        states.fillColor &&
+        mode !== constants.LINES &&
+        mode !== constants.POINTS;
+      return !drawsFill || JOINT_FILL_MODES.includes(mode);
+    }
+
+    // Same check Renderer3D._drawGeometry uses
+    _hasPartMaterial(state) {
+      return (
+        !!state &&
+        (state.fill != null ||
+          state.texture != null ||
+          state.ambientColor != null ||
+          state.specularColor != null ||
+          state.shininess != null ||
+          state.specularTexture != null ||
+          state.ambientTexture != null ||
+          state.shininessTexture != null)
+      );
+    }
+
+    _drawGeometry(geometry, options = {}) {
+      const { mode = constants.TRIANGLES, count = 1 } = options;
+      if (this._canDrawJoint(geometry, mode, count)) {
+        this._drawJoint(geometry, mode);
+        return;
+      }
+      super._drawGeometry(geometry, options);
+    }
+
+    _getJointShader() {
+      if (!this._defaultJointShader) {
+        this._defaultJointShader = new Shader(
+          this,
+          lineDefs + jointVertexShader,
+          lineDefs + jointFragmentShader,
+          { canBatchModels: true }
+        );
+        const RenderBuffer = this.buffers.stroke[0].constructor;
+        this.buffers.joint = [
+          new RenderBuffer(3, 'jointPositions', 'jointPositionBuffer', 'aPosition', this),
+          new RenderBuffer(1, 'jointKinds', 'jointKindBuffer', 'aKind', this),
+          new RenderBuffer(1, 'jointSides', 'jointSideBuffer', 'aSide', this),
+          new RenderBuffer(3, 'jointTangentsIn', 'jointTangentsInBuffer', 'aTangentIn', this),
+          new RenderBuffer(3, 'jointTangentsOut', 'jointTangentsOutBuffer', 'aTangentOut', this),
+          new RenderBuffer(4, 'jointColors', 'jointColorBuffer', 'aVertexColor', this)
+        ];
+      }
+      return this._defaultJointShader;
+    }
+
+    // Fill goes first so jointRange can slice off either part
+    _buildJointData(geometry, mode) {
+      const vertices = geometry.vertices;
+
+      // Fill is always drawn as triangles of vertex indices, so everything
+      // that can describe a shape gets turned into that. Cached geometry has
+      // faces. ShapeBuilder gives us vertices already in triangle order (it
+      // duplicates them instead of making faces), or a strip.
+      let faceIndices = [];
+      if (geometry.faces.length > 0) {
+        faceIndices = geometry.faces.flat();
+      } else if (mode === constants.TRIANGLE_STRIP) {
+        for (let i = 2; i < vertices.length; i++) {
+          faceIndices.push(...(i % 2 ? [i - 1, i - 2, i] : [i - 2, i - 1, i]));
+        }
+      } else {
+        const usable = vertices.length - (vertices.length % 3);
+        for (let i = 0; i < usable; i++) faceIndices.push(i);
+      }
+
+      const fillCount = faceIndices.length;
+      const lineCount = geometry.lineVertices.length / 3;
+      const total = fillCount + lineCount;
+      const positions = new Float32Array(total * 3);
+      const kinds = new Float32Array(total);
+      const sides = new Float32Array(total);
+      const tangentsIn = new Float32Array(total * 3);
+      const tangentsOut = new Float32Array(total * 3);
+      // -1 means use the shape's color
+      const colors = new Float32Array(total * 4).fill(-1);
+
+      const vertexColors = geometry.vertexColors;
+      const useFillColors = vertexColors.length > 0 && !vertexColors.isDefault;
+      for (let i = 0; i < fillCount; i++) {
+        const index = faceIndices[i];
+        const vertex = vertices[index];
+        positions[i * 3] = vertex.x;
+        positions[i * 3 + 1] = vertex.y;
+        positions[i * 3 + 2] = vertex.z;
+        if (useFillColors) {
+          for (let c = 0; c < 4; c++) {
+            colors[i * 4 + c] = vertexColors[index * 4 + c];
+          }
+        }
+      }
+
+      if (lineCount > 0) {
+        positions.set(geometry.lineVertices.dataArray(), fillCount * 3);
+        sides.set(geometry.lineSides.dataArray(), fillCount);
+        tangentsIn.set(geometry.lineTangentsIn.dataArray(), fillCount * 3);
+        tangentsOut.set(geometry.lineTangentsOut.dataArray(), fillCount * 3);
+        kinds.fill(1, fillCount);
+        const lineColors = geometry.lineVertexColors;
+        if (
+          geometry.vertexStrokeColors.length > 0 &&
+          lineColors.length === lineCount * 4
+        ) {
+          colors.set(lineColors.dataArray(), fillCount * 4);
+        }
+      }
+
+      geometry.jointPositions = positions;
+      geometry.jointKinds = kinds;
+      geometry.jointSides = sides;
+      geometry.jointTangentsIn = tangentsIn;
+      geometry.jointTangentsOut = tangentsOut;
+      geometry.jointColors = colors;
+      for (const def of this.buffers.joint) {
+        geometry.dirtyFlags[def.src] = true;
+      }
+      geometry.dirtyFlags.jointLineVertices = false;
+      geometry._joint = { fillCount, lineCount };
+    }
+
+    _drawJoint(geometry, mode) {
+      const drawsFill =
+        this.states.fillColor &&
+        mode !== constants.LINES &&
+        mode !== constants.POINTS &&
+        geometry.vertices.length >= 3;
+      const drawsStroke =
+        this.states.strokeColor && geometry.lineVertices.length > 0;
+      if (!drawsFill && !drawsStroke) return;
+
+      const shader = this._getJointShader();
+      // Immediate mode refills the same geometry every time so it always
+      // rebuilds. Cached ones only rebuild after freeGeometry or when the
+      // stroke is regenerated, same as the other buffers.
+      if (
+        !geometry._joint ||
+        geometry.dirtyFlags.jointLineVertices !== false ||
+        geometry === this.shapeBuilder.geometry
+      ) {
+        this._buildJointData(geometry, mode);
+      }
+      const { fillCount, lineCount } = geometry._joint;
+      const first = drawsFill ? 0 : fillCount;
+      const last = drawsStroke ? fillCount + lineCount : fillCount;
+      if (last <= first) return;
+
+      shader.bindShader('joint');
+      this._setGlobalUniforms(shader);
+      shader.setUniform('uMaterialColor', this.states.curFillColor);
+      shader.setUniform('uStrokeColor', this.states.curStrokeColor);
+      shader.setUniform('uStrokeWeight', this.states.strokeWeight);
+      shader.setUniform('uSimpleLines', this._simpleLines);
+      shader.setUniform('uStrokeCap', STROKE_CAP_ENUM[this.curStrokeCap]);
+      shader.setUniform('uStrokeJoin', STROKE_JOIN_ENUM[this.curStrokeJoin]);
+      shader.bindTextures();
+
+      for (const buff of this.buffers.joint) {
+        buff._prepareBuffer(geometry, shader);
+      }
+
+      this._drawBuffers(geometry, {
+        mode: constants.TRIANGLES,
+        count: 1,
+        jointRange: { first, count: last - first }
+      });
+      shader.unbindShader();
+    }
+
+    // A held batch is flushed after later draws have been recorded, and
+    // immediate mode refills the same geometry and swaps its cached buffers for
+    // each shape. So what a draw covers has to be captured when it's recorded.
+    _captureDrawState(shader, geometry, buffers, jointRange) {
+      return {
+        jointRange,
+        vertexBuffers: (
+          shader._vertexBuffers || this._getVertexBuffers(shader)
+        ).map(buffer => buffers[buffer.dst]),
+        indexBuffer: buffers.indexBuffer,
+        faceCount: geometry.faces.length,
+        vertexCount: geometry.vertices.length,
+        lineVertexCount: geometry.lineVertices
+          ? geometry.lineVertices.length / 3
+          : 0
+      };
+    }
+
+    _encodeDraw(
+      shader,
+      geometry,
+      buffers,
+      passEncoder,
+      count,
+      firstInstance,
+      captured = this._captureDrawState(shader, geometry, buffers)
+    ) {
+      // Bind vertex buffers
+      const bufferDefs = shader._vertexBuffers || this._getVertexBuffers(shader);
+      for (let i = 0; i < bufferDefs.length; i++) {
+        const location = shader.attributes[bufferDefs[i].attr].location;
+        passEncoder.setVertexBuffer(location, captured.vertexBuffers[i], 0);
+      }
+      const { indexBuffer } = captured;
+
+      if (shader.shaderType === 'fill') {
+        // Bind index buffer and issue draw
+        if (indexBuffer) {
+          const indexFormat = buffers.indexFormat || 'uint16';
+          passEncoder.setIndexBuffer(indexBuffer, indexFormat);
+          passEncoder.drawIndexed(
+            captured.faceCount * 3,
+            count,
+            0,
+            0,
+            firstInstance
+          );
+        } else {
+          passEncoder.draw(captured.vertexCount, count, 0, firstInstance);
+        }
+      } else if (shader.shaderType === 'text') {
+        if (!indexBuffer) {
+          throw new Error('Text geometry must have an index buffer');
+        }
+        const indexFormat = buffers.indexFormat || 'uint16';
+        passEncoder.setIndexBuffer(indexBuffer, indexFormat);
+        passEncoder.drawIndexed(
+          captured.faceCount * 3,
+          count,
+          0,
+          0,
+          firstInstance
+        );
+      }
+
+      if (shader.shaderType === 'joint') {
+        const { first, count: vertexCount } = captured.jointRange;
+        passEncoder.draw(vertexCount, count, first, firstInstance);
+      }
+
+      if (buffers.lineVerticesBuffer && shader.shaderType === 'stroke') {
+        passEncoder.draw(
+          captured.lineVertexCount,
+          count,
+          0,
+          firstInstance
+        );
+      }
+    }
+
+    // Reserves room for one more shader model in a shared buffer. Bindings
+    // that point partway into a buffer need to start at a multiple of the
+    // storage offset alignment, so `aligned` skips ahead to one.
+    _allocModelSlot(shader, aligned) {
+      const bufferGroup = shader._batchedGroup;
+      const stride = bufferGroup.size;
+      let chunk = bufferGroup.chunks[bufferGroup.chunkIndex];
+      if (chunk && aligned) {
+        while ((chunk.used * stride) % this.uniformBufferAlignment !== 0) {
+          chunk.used++;
+        }
+      }
+      if (!chunk || chunk.used >= chunk.capacity) {
+        if (chunk) bufferGroup.chunkIndex++;
+        chunk = bufferGroup.chunks[bufferGroup.chunkIndex];
+        if (!chunk) {
+          const prev = bufferGroup.chunks[bufferGroup.chunkIndex - 1];
+          // This happens while draws are still being recorded, so we don't know
+          // how many there will be this frame. Doubling each time means a busy
+          // frame needs few chunks. They're reused across frames, so later
+          // frames start with the capacity the busiest one needed.
+          const capacity = prev
+            ? Math.min(prev.capacity * 2, MODEL_CHUNK_MAX_SLOTS)
+            : MODEL_CHUNK_INITIAL_SLOTS;
+          const data = new Float32Array((capacity * stride) / 4);
+          chunk = {
+            capacity,
+            used: 0,
+            data,
+            dataView: new DataView(data.buffer),
+            buffer: this.device.createBuffer({
+              size: capacity * stride,
+              usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+            })
+          };
+          bufferGroup.chunks.push(chunk);
+        }
+      }
+      const slot = chunk.used++;
+      this._batchedGroups.add(bufferGroup);
+      this._packUniformGroup(shader, bufferGroup.uniforms, {
+        data: chunk.data,
+        dataView: chunk.dataView,
+        offset: slot * stride
+      });
+      return { chunk, slot };
+    }
+
+    _singleModelBatch(shader) {
+      if (!shader._batchedGroup) return undefined;
+      const { chunk, slot } = this._allocModelSlot(shader, true);
+      return { chunk, slot, single: true };
+    }
+
+    _batchDraw(geometry, buffers, shader, mode, jointRange) {
+      const shaderOptions = this._shaderOptions({ mode, buffers });
+      const { chunk, slot } = this._allocModelSlot(shader, false);
+
+      const prev = this._pendingBatch;
+      if (
+        prev &&
+        prev.shader === shader &&
+        prev.geometry === geometry &&
+        prev.buffers === buffers &&
+        prev.chunk === chunk &&
+        prev.firstInstance + prev.count === slot &&
+        prev.indexBuffer === buffers.indexBuffer &&
+        prev.captured.jointRange?.first === jointRange?.first &&
+        prev.captured.jointRange?.count === jointRange?.count &&
+        this._batchOptionsMatch(prev.shaderOptions, shaderOptions) &&
+        this._batchVertexBuffersMatch(prev, shader, buffers)
+      ) {
+        prev.count++;
+        return;
+      }
+
+      this._flushPendingBatch();
+      const captured = this._captureDrawState(
+        shader,
+        geometry,
+        buffers,
+        jointRange
+      );
+      const { vertexBuffers } = captured;
+      this._pendingBatch = {
+        captured,
+        shader,
+        geometry,
+        buffers,
+        mode,
+        shaderOptions,
+        indexBuffer: buffers.indexBuffer,
+        vertexBuffers,
+        chunk,
+        firstInstance: slot,
+        count: 1,
+        single: false
+      };
+      this._hasPendingDraws = true;
+    }
+
+    _batchOptionsMatch(a, b) {
+      for (const key in a) {
+        if (a[key] !== b[key]) return false;
+      }
+      return true;
+    }
+
+    _batchVertexBuffersMatch(batch, shader, buffers) {
+      const defs = shader._vertexBuffers || this._getVertexBuffers(shader);
+      for (let i = 0; i < defs.length; i++) {
+        if (batch.vertexBuffers[i] !== buffers[defs[i].dst]) return false;
+      }
+      return true;
+    }
+
+    _flushPendingBatch() {
+      const batch = this._pendingBatch;
+      if (!batch) return;
+      this._pendingBatch = null;
+
+      this._beginActiveRenderPass();
+      const passEncoder = this.activeRenderPass;
+      this.setupShaderBindGroups(
+        batch.shader,
+        passEncoder,
+        { mode: batch.mode, buffers: batch.buffers },
+        batch
+      );
+      this._encodeDraw(
+        batch.shader,
+        batch.geometry,
+        batch.buffers,
+        passEncoder,
+        batch.count,
+        batch.firstInstance,
+        batch.captured
+      );
     }
 
     // Handles draw calls where instance count comes from a StorageList on the GPU.
@@ -2468,7 +3023,12 @@ function rendererWebGPU(p5, fn) {
       this._beginActiveRenderPass();
       const passEncoder = this.activeRenderPass;
 
-      this.setupShaderBindGroups(currentShader, passEncoder, { mode, buffers });
+      this.setupShaderBindGroups(
+        currentShader,
+        passEncoder,
+        { mode, buffers },
+        this._singleModelBatch(currentShader)
+      );
       for (const buffer of currentShader._vertexBuffers ||
         this._getVertexBuffers(currentShader)) {
         const location = currentShader.attributes[buffer.attr].location;
@@ -2503,8 +3063,14 @@ function rendererWebGPU(p5, fn) {
       this._hasPendingDraws = true;
     }
 
-    setupShaderBindGroups(currentShader, passEncoder, shaderOptionsParams) {
-      const shaderOptions = this._shaderOptions(shaderOptionsParams);
+    setupShaderBindGroups(
+      currentShader,
+      passEncoder,
+      shaderOptionsParams,
+      batch
+    ) {
+      const shaderOptions =
+        batch?.shaderOptions || this._shaderOptions(shaderOptionsParams);
       if (
         shaderOptions.compute ||
         this.activeShader !== currentShader ||
@@ -2517,20 +3083,38 @@ function rendererWebGPU(p5, fn) {
         this.activeShaderOptions = shaderOptions;
 
         // Set stencil reference value for clipping
-        const drawTarget = this.drawTarget();
-        if (drawTarget._isClipApplied && !this._clipping) {
+        let stencilReference;
+        if (shaderOptions.clipApplied && !shaderOptions.clipping) {
           // When using the clip mask, test against reference value 0 (background)
           // WebGL uses NOTEQUAL with ref 0, so fragments pass where stencil != 0
           // In WebGPU with 'not-equal', we need ref 0 to pass where stencil != 0
-          passEncoder.setStencilReference(0);
-        } else if (this._clipping) {
+          stencilReference = 0;
+        } else if (shaderOptions.clipping) {
           // When writing to the clip mask, write reference value 1
-          passEncoder.setStencilReference(1);
+          stencilReference = 1;
+        }
+        if (
+          stencilReference !== undefined &&
+          stencilReference !== this._stencilReference
+        ) {
+          passEncoder.setStencilReference(stencilReference);
+          this._stencilReference = stencilReference;
         }
       }
 
       for (const bufferGroup of currentShader._uniformBufferGroups) {
-        if (bufferGroup.dynamic) {
+        if (bufferGroup.batched) {
+          // The model data was already written when the draw was recorded.
+          // Draws in a batch share the whole buffer and pick their model with
+          // their instance index. Single draws see just their own model.
+          const lastChunk = currentShader._lastBatchChunk;
+          if (batch.single || lastChunk[bufferGroup.cacheKey] !== batch.chunk) {
+            currentShader._cachedBindGroup[bufferGroup.group] = undefined;
+          }
+          lastChunk[bufferGroup.cacheKey] = batch.single ? null : batch.chunk;
+          bufferGroup.currentChunk = batch.chunk;
+          bufferGroup.currentSlot = batch.single ? batch.slot : -1;
+        } else if (bufferGroup.dynamic) {
           // Bind uniforms into a part of a big dynamic memory block because
           // the group changes often
           const uniformBufferInfo =
@@ -2621,7 +3205,21 @@ function rendererWebGPU(p5, fn) {
           // Check if this is a uniform buffer binding
           const uniformBufferInfo =
             bufferGroup?.currentBuffer || bufferGroup?.currentDynamicBuffer;
-          if (uniformBufferInfo) {
+          if (bufferGroup?.batched) {
+            if (!bindGroup) {
+              const single = bufferGroup.currentSlot >= 0;
+              bgEntries.push({
+                binding: entry.binding,
+                resource: single
+                  ? {
+                      buffer: bufferGroup.currentChunk.buffer,
+                      offset: bufferGroup.currentSlot * bufferGroup.size,
+                      size: bufferGroup.size
+                    }
+                  : { buffer: bufferGroup.currentChunk.buffer }
+              });
+            }
+          } else if (uniformBufferInfo) {
             if (bufferGroup.dynamic) {
               this.dynamicEntryOffsets[dynamicOffsetIdx++] =
                 bufferGroup.lastOffset;
@@ -2682,10 +3280,21 @@ function rendererWebGPU(p5, fn) {
             entries: bgEntries
           });
         }
-        currentShader._cachedBindGroup[group] = bindGroup;
+        // A binding that points at one model is only good for that draw
+        currentShader._cachedBindGroup[group] =
+          batch?.single && currentShader._batchedGroup?.group === group
+            ? undefined
+            : bindGroup;
         if (dynamicOffsetIdx === 0) {
-          passEncoder.setBindGroup(group, bindGroup);
+          // Compute passes are separate encoders, so only track render passes
+          if (shaderOptions.compute) {
+            passEncoder.setBindGroup(group, bindGroup);
+          } else if (this._boundBindGroups[group] !== bindGroup) {
+            passEncoder.setBindGroup(group, bindGroup);
+            this._boundBindGroups[group] = bindGroup;
+          }
         } else {
+          if (!shaderOptions.compute) this._boundBindGroups[group] = undefined;
           passEncoder.setBindGroup(
             group,
             bindGroup,
@@ -2913,7 +3522,7 @@ function rendererWebGPU(p5, fn) {
     }
 
     _getShaderAttributes(shader) {
-      const mainMatch = /fn main\(.+:\s*([^\s)]+)/.exec(shader._vertSrc);
+      const mainMatch = /fn main\(\s*\w+\s*:\s*(\w+)/.exec(shader._vertSrc);
       if (!mainMatch)
         throw new Error("Can't find `fn main` in vertex shader source");
       const inputType = mainMatch[1];
@@ -2950,6 +3559,25 @@ function rendererWebGPU(p5, fn) {
           uniforms
         });
       }
+
+      // Groups declared as an array of structs, with one element per draw
+      const modelArrayRegex =
+        /@group\((\d+)\)\s+@binding\((\d+)\)\s+var<storage,\s*read>\s+(\w+)\s*:\s*array<(ModelUniforms)>;/g;
+      while ((match = modelArrayRegex.exec(src)) !== null) {
+        const [, groupNum, binding, varName, structType] = match;
+        uniformGroups.push({
+          group: parseInt(groupNum),
+          binding: parseInt(binding),
+          varName,
+          structType,
+          uniforms: this._parseStruct(src, structType),
+          batched: true
+        });
+      }
+
+      // Pipeline layouts are built in this order, so it has to follow the
+      // group numbers no matter which kind of declaration each came from
+      uniformGroups.sort((a, b) => a.group - b.group || a.binding - b.binding);
 
       if (uniformGroups.length === 0 && shader.shaderType !== 'compute') {
         throw new Error(
@@ -3051,6 +3679,7 @@ function rendererWebGPU(p5, fn) {
           const bindingIndex = parseInt(binding);
 
           const key = `${groupIndex},${bindingIndex}`;
+          if (structUniformBindings[key]) continue;
           const existing = storageBuffers[key];
           // If any stage uses read_write, the bind group layout must use read_write
           const finalAccessMode =
@@ -3112,6 +3741,20 @@ function rendererWebGPU(p5, fn) {
     }
 
     updateUniformValue(shader, uniform, data) {
+      const batchedGroup = shader._batchedGroup;
+      if (
+        batchedGroup &&
+        uniform.group === batchedGroup.group &&
+        uniform.binding === batchedGroup.binding
+      ) {
+        // Packed into its own slot when drawing, so held draws aren't affected
+        uniform._mappedData = this._mapUniformData(
+          uniform,
+          uniform._cachedData
+        );
+        return;
+      }
+      if (this._pendingBatch?.shader === shader) this._flushPendingBatch();
       if (uniform.isSampler) {
         uniform.texture =
           data instanceof Texture ? data : this.getTexture(data);
@@ -3135,6 +3778,7 @@ function rendererWebGPU(p5, fn) {
       // The uniform keeps pointing at the texture it was first given, so
       // swap in the replacement here and rebuild the bind group around it
       if (this.textureNeedsRecreating(tex)) {
+        if (this._pendingBatch?.shader === shader) this._flushPendingBatch();
         tex = this.getTexture(tex.src);
         uniform.texture = tex;
         shader.buffersDirty.add(uniform.group * 1000 + uniform.binding);
@@ -3243,6 +3887,7 @@ function rendererWebGPU(p5, fn) {
           materialVertexShader({ useTextureMaps }),
           materialFragmentShader({ useTextureMaps }),
           {
+            canBatchModels: true,
             vertex: {
               'void beforeVertex': '() {}',
               'Vertex getObjectInputs': '(inputs: Vertex) { return inputs; }',
@@ -3271,6 +3916,33 @@ function rendererWebGPU(p5, fn) {
       return this[cacheKey];
     }
 
+    _getNormalShader() {
+      if (!this._defaultNormalShader) {
+        this._defaultNormalShader = new Shader(
+          this,
+          colorVertexShader,
+          normalFragmentShader,
+          {
+            canBatchModels: true,
+            vertex: {
+              'void beforeVertex': '() {}',
+              'Vertex getObjectInputs': '(inputs: Vertex) { return inputs; }',
+              'Vertex getWorldInputs': '(inputs: Vertex) { return inputs; }',
+              'Vertex getCameraInputs': '(inputs: Vertex) { return inputs; }',
+              'void afterVertex': '() {}'
+            },
+            fragment: {
+              'void beforeFragment': '() {}',
+              'vec4<f32> getFinalColor':
+                '(color: vec4<f32>, texCoord: vec2<f32>) { return color; }',
+              'void afterFragment': '() {}'
+            }
+          }
+        );
+      }
+      return this._defaultNormalShader;
+    }
+
     _getColorShader() {
       if (!this._defaultColorShader) {
         this._defaultColorShader = new Shader(
@@ -3278,6 +3950,7 @@ function rendererWebGPU(p5, fn) {
           colorVertexShader,
           colorFragmentShader,
           {
+            canBatchModels: true,
             vertex: {
               'void beforeVertex': '() {}',
               'Vertex getObjectInputs': '(inputs: Vertex) { return inputs; }',
@@ -3304,6 +3977,7 @@ function rendererWebGPU(p5, fn) {
           lineDefs + lineVertexShader,
           lineDefs + lineFragmentShader,
           {
+            canBatchModels: true,
             vertex: {
               'void beforeVertex': '() {}',
               'StrokeVertex getObjectInputs':
@@ -3333,7 +4007,8 @@ function rendererWebGPU(p5, fn) {
         this._defaultFontShader = new Shader(
           this,
           fontVertexShader,
-          fontFragmentShader
+          fontFragmentShader,
+          { canBatchModels: true }
         );
       }
       return this._defaultFontShader;
@@ -5040,6 +5715,28 @@ ${hookUniformFields}}
         );
       }
       return this._baseFilterShader;
+    }
+
+    baseColorFieldShader() {
+      if (!this._baseColorFieldShader) {
+        this._baseColorFieldShader = new Shader(
+          this,
+          baseColorFieldVertexShader,
+          baseColorFieldFragmentShader,
+          {
+            vertex: {},
+            fragment: {
+              'vec4<f32> getColor': `(inputs: FieldInputs) -> vec4<f32> {
+                return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+              }`
+            },
+            hookAliases: {
+              getColor: ['fieldColor']
+            }
+          }
+        );
+      }
+      return this._baseColorFieldShader;
     }
 
     baseComputeShader() {

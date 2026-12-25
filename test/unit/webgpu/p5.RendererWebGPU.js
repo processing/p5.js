@@ -29,8 +29,460 @@ suite('WebGPU p5.RendererWebGPU', function () {
     window.devicePixelRatio = prevPixelRatio;
   });
 
+  suite('Draw batching', function () {
+    // A vertex shader that reads the model array and also uses the instance
+    // index for its own purposes
+    const customVert = `
+struct VertexInput {
+  @location(0) aPosition: vec3<f32>,
+  @location(1) aNormal: vec3<f32>,
+  @location(2) aTexCoord: vec2<f32>,
+  @location(3) aVertexColor: vec4<f32>,
+};
+struct VertexOutput {
+  @builtin(position) Position: vec4<f32>,
+  @location(0) vColor: vec4<f32>,
+};
+struct MaterialUniforms { uUseVertexColor: u32, }
+struct ModelUniforms {
+  uModelViewMatrix: mat4x4<f32>,
+  uNormalMatrix: mat3x3<f32>,
+  uMaterialColor: vec4<f32>,
+}
+struct CameraUniforms {
+  uProjectionMatrix: mat4x4<f32>,
+  uCameraNormalMatrix: mat3x3<f32>,
+}
+@group(0) @binding(0) var<uniform> material: MaterialUniforms;
+@group(1) @binding(0) var<storage, read> models: array<ModelUniforms>;
+@group(2) @binding(0) var<uniform> camera: CameraUniforms;
+@vertex
+fn main(input: VertexInput, @builtin(instance_index) i: u32) -> VertexOutput {
+  let model = models[min(i, arrayLength(&models) - 1u)];
+  var output: VertexOutput;
+  output.Position = camera.uProjectionMatrix * model.uModelViewMatrix * vec4<f32>(input.aPosition, 1.0);
+  output.vColor = model.uMaterialColor;
+  return output;
+}`;
+    const customFrag = `
+struct FragmentInput { @location(0) vColor: vec4<f32>, };
+@fragment
+fn main(input: FragmentInput) -> @location(0) vec4<f32> {
+  return vec4<f32>(input.vColor.rgb * input.vColor.a, input.vColor.a);
+}`;
+
+    const drawCircles = (count, drawShape = () => 'circle') => {
+      myp5.noStroke();
+      for (let i = 0; i < count; i++) {
+        myp5.fill(i * 20, 0, 0);
+        myp5[drawShape(i)](-20 + i * 3, 0, 10);
+      }
+    };
+
+    test('merges consecutive draws of the same geometry into one draw', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      drawCircles(8);
+      renderer.flushDraw();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(8);
+    });
+
+    test('does not merge draws that alternate between geometries', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      drawCircles(8, i => (i % 2 ? 'square' : 'circle'));
+      renderer.flushDraw();
+      expect(spy).toHaveBeenCalledTimes(8);
+    });
+
+    test('draws in a batch each use their own color', async function () {
+      myp5.pixelDensity(1);
+      myp5.background(0);
+      myp5.noStroke();
+      myp5.fill(255, 0, 0);
+      myp5.square(-25, -25, 25);
+      myp5.fill(0, 255, 0);
+      myp5.square(0, -25, 25);
+      myp5.fill(0, 0, 255);
+      myp5.square(-25, 0, 25);
+      const [r1, g1] = await myp5.get(10, 10);
+      const [, g2] = await myp5.get(35, 10);
+      const [, , b3] = await myp5.get(10, 35);
+      expect(r1).to.be.greaterThan(200);
+      expect(g1).to.equal(0);
+      expect(g2).to.be.greaterThan(200);
+      expect(b3).to.be.greaterThan(200);
+    });
+
+    test('the built-in color shader can be batched', async function () {
+      const shader = myp5.baseColorShader();
+      myp5.shader(shader);
+      myp5.noStroke();
+      myp5.plane(10, 10);
+      expect(shader._batchable).to.equal(true);
+    });
+
+    test('normalMaterial colors a surface by its normal', async function () {
+      myp5.pixelDensity(1);
+      myp5.background(0);
+      myp5.noStroke();
+      myp5.normalMaterial();
+      myp5.plane(40, 40);
+      // A plane facing the camera has a view space normal of (0, 0, 1)
+      const [r, g, b, a] = await myp5.get(25, 25);
+      expect(r).to.be.closeTo(0, 2);
+      expect(g).to.be.closeTo(0, 2);
+      expect(b).to.be.closeTo(255, 2);
+      expect(a).to.equal(255);
+    });
+
+    test('the normal shader can be batched', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.noStroke();
+      myp5.normalMaterial();
+      for (let i = 0; i < 5; i++) myp5.circle(-20 + i * 5, 0, 10);
+      renderer.flushDraw();
+      expect(renderer._getNormalShader()._batchable).to.equal(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(5);
+    });
+
+    test('lit draws are merged and the material shader can be batched', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.noStroke();
+      myp5.lights();
+      for (let i = 0; i < 6; i++) {
+        myp5.fill(i * 40, 100, 0);
+        myp5.circle(-20 + i * 5, 0, 10);
+      }
+      renderer.flushDraw();
+      expect(renderer._getLightShader()._batchable).to.equal(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(6);
+    });
+
+    test('the material shader with texture maps can be batched', async function () {
+      const shader = myp5._renderer._getLightShader(true);
+      shader.init();
+      expect(shader._batchable).to.equal(true);
+    });
+
+    test('changing a texture between draws stops them merging', async function () {
+      const renderer = myp5._renderer;
+      const a = myp5.createFramebuffer({ width: 4, height: 4 });
+      const b = myp5.createFramebuffer({ width: 4, height: 4 });
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.noStroke();
+      for (const tex of [a, a, b, b, a]) {
+        myp5.texture(tex);
+        myp5.circle(0, 0, 10);
+      }
+      renderer.flushDraw();
+      // Runs of the same texture can merge, but a change in between can't
+      expect(spy).toHaveBeenCalledTimes(3);
+      expect(spy.mock.calls.map(c => c[4])).to.deep.equal([2, 2, 1]);
+    });
+
+    test('fills and strokes of the same geometry are merged into one draw', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.fill(0, 255, 0);
+      myp5.stroke(255, 0, 0);
+      for (let i = 0; i < 5; i++) myp5.circle(-20 + i * 5, 0, 10);
+      renderer.flushDraw();
+      // This used to be one draw each when alternating
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(5);
+    });
+
+    test('combined fill and stroke data is rebuilt after the stroke is regenerated', async function () {
+      const renderer = myp5._renderer;
+      myp5.circle(0, 0, 10);
+      const geom = renderer.geometryBufferCache.getGeometryByID('ellipse|25|');
+      expect(geom.dirtyFlags.jointLineVertices).to.equal(false);
+
+      geom._edgesToVertices(renderer);
+      // The old stroke path clears lineVertices when it uploads, that
+      // shouldn't stop the combined data from rebuilding
+      renderer.useJointFillStroke = false;
+      myp5.circle(0, 0, 10);
+      expect(geom.dirtyFlags.lineVertices).to.equal(false);
+      expect(geom.dirtyFlags.jointLineVertices).to.equal(true);
+
+      renderer.useJointFillStroke = true;
+      const spy = vi.spyOn(renderer, '_buildJointData');
+      myp5.circle(0, 0, 10);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(geom.dirtyFlags.jointLineVertices).to.equal(false);
+    });
+
+    test('combined fill and stroke data is rebuilt after freeGeometry', async function () {
+      // No stroke, so there are no edges for model() to regenerate when it's
+      // redrawn, which would rebuild the data on its own
+      const geom = myp5.buildGeometry(() => {
+        myp5.noStroke();
+        myp5.triangle(0, 0, 10, 0, 5, 10);
+      });
+      myp5.model(geom);
+      const before = Array.from(geom.jointPositions);
+
+      geom.vertices[0].x += 20;
+      myp5.freeGeometry(geom);
+      myp5.model(geom);
+      expect(Array.from(geom.jointPositions)).not.to.deep.equal(before);
+    });
+
+    test('very large geometry is not combined into one fill and stroke draw', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_drawJoint');
+      myp5.circle(0, 0, 10);
+      expect(spy).toHaveBeenCalledTimes(1);
+      spy.mockClear();
+      // This many triangles is gpu bound, not draw call bound
+      myp5.sphere(10, 60, 60);
+      expect(spy).not.toHaveBeenCalled();
+    });
+
+    test('strokes of the same geometry are merged and the stroke shader can be batched', async function () {
+      const renderer = myp5._renderer;
+      // Still used for custom stroke shaders, so test it on its own
+      renderer.useJointFillStroke = false;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.noFill();
+      myp5.stroke(255, 0, 0);
+      for (let i = 0; i < 5; i++) myp5.circle(-20 + i * 5, 0, 10);
+      renderer.flushDraw();
+      expect(renderer._getLineShader()._batchable).to.equal(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(5);
+    });
+
+    test('the font shader can be batched', async function () {
+      const shader = myp5._renderer._getFontShader();
+      shader.init();
+      expect(shader._batchable).to.equal(true);
+    });
+
+    test('a shader with hooks that do not use the instance index is still batched', async function () {
+      const shader = myp5.baseColorShader().modify(
+        () => {
+          myp5.getWorldInputs(inputs => {
+            inputs.position.x += 0;
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+      myp5.shader(shader);
+      myp5.noStroke();
+      myp5.plane(10, 10);
+      expect(shader._batchable).to.equal(true);
+    });
+
+    test('a shader with hooks that use the instance index is not batched', async function () {
+      const shader = myp5.baseColorShader().modify(
+        () => {
+          myp5.getWorldInputs(inputs => {
+            inputs.position.x += myp5.instanceIndex * 0;
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+      myp5.shader(shader);
+      myp5.noStroke();
+      myp5.plane(10, 10);
+      expect(shader._batchable).to.equal(false);
+    });
+
+    test('a custom shader that declares the model array is not batched', async function () {
+      const renderer = myp5._renderer;
+      const shader = myp5.createShader(customVert, customFrag);
+      myp5.shader(shader);
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      drawCircles(4);
+      renderer.flushDraw();
+      expect(shader._batchable).to.equal(false);
+      expect(spy).toHaveBeenCalledTimes(4);
+    });
+
+    test('draws with user instancing bind a single model', async function () {
+      const renderer = myp5._renderer;
+      const spy = vi.spyOn(renderer, '_encodeDraw');
+      myp5.noStroke();
+      myp5.fill(255, 0, 0);
+      myp5.model(myp5.buildGeometry(() => myp5.circle(0, 0, 10)), 5);
+      renderer.flushDraw();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][4]).to.equal(5);
+    });
+  });
+
   suite('Buffer Pooling', function () {
-    test('drawing geometry twice reuses vertex buffers', async function () {
+    const getGeometryBuffers = (renderer, geometry) => {
+      const buffers = new Set();
+      const cacheEntry = renderer.geometryBufferCache.getCached(geometry);
+
+      if (cacheEntry) {
+        if (cacheEntry.indexBuffer) buffers.add(cacheEntry.indexBuffer);
+        for (const def of [
+          ...renderer.buffers.stroke,
+          ...renderer.buffers.fill,
+          ...renderer.buffers.user
+        ]) {
+          if (cacheEntry[def.dst]) buffers.add(cacheEntry[def.dst]);
+        }
+      }
+
+      for (const groups of [
+        geometry._vertexBufferPools,
+        geometry._vertexBuffersInUse,
+        geometry._vertexBuffersToReturn
+      ]) {
+        for (const records of Object.values(groups || {})) {
+          for (const info of records) {
+            if (info.buffer) buffers.add(info.buffer);
+          }
+        }
+      }
+
+      return buffers;
+    };
+
+    const spyOnBufferDestruction = buffers => {
+      return [...buffers].map(buffer => {
+        const originalDestroy = buffer.destroy.bind(buffer);
+        return vi.spyOn(buffer, 'destroy').mockImplementation(() => {
+          originalDestroy();
+        });
+      });
+    };
+
+    test('retired geometry buffers destroy after freeing across frames',
+      async function () {
+        const renderer = myp5._renderer;
+        const geom = myp5.buildGeometry(() => {
+          myp5.triangle(0, 0, 10, 0, 5, 10);
+        });
+        const previousDraw = myp5.draw;
+        let destroySpies = [];
+        let drawCount = 0;
+
+        try {
+          myp5.noLoop();
+          myp5.draw = () => {
+            drawCount++;
+            myp5.model(geom);
+          };
+          await myp5.redraw(3);
+          expect(drawCount).toBe(3);
+
+          const oldBuffers = getGeometryBuffers(renderer, geom);
+          expect(oldBuffers.size).toBeGreaterThan(0);
+          destroySpies = spyOnBufferDestruction(oldBuffers);
+
+          myp5.freeGeometry(geom);
+
+          expect(drawCount).toBe(3);
+          for (const destroySpy of destroySpies) {
+            expect(destroySpy).toHaveBeenCalledTimes(1);
+          }
+        } finally {
+          for (const destroySpy of destroySpies) {
+            destroySpy.mockRestore();
+          }
+          myp5.draw = previousDraw;
+          myp5.noLoop();
+        }
+      }
+    );
+
+    test('freeGeometry submits pending draws before destroying retired buffers',
+      async function () {
+        const renderer = myp5._renderer;
+        const geom = myp5.buildGeometry(() => {
+          myp5.triangle(0, 0, 10, 0, 5, 10);
+        });
+        let submitSpy;
+        let destroySpies = [];
+
+        try {
+          myp5.model(geom);
+
+          const oldBuffers = getGeometryBuffers(renderer, geom);
+          expect(oldBuffers.size).toBeGreaterThan(0);
+
+          destroySpies = spyOnBufferDestruction(oldBuffers);
+
+          submitSpy = vi.spyOn(renderer.queue, 'submit');
+
+          myp5.freeGeometry(geom);
+
+          expect(submitSpy).toHaveBeenCalled();
+          for (const destroySpy of destroySpies) {
+            expect(destroySpy).toHaveBeenCalledTimes(1);
+            expect(submitSpy.mock.invocationCallOrder[0]).toBeLessThan(
+              destroySpy.mock.invocationCallOrder[0]
+            );
+          }
+        } finally {
+          submitSpy?.mockRestore();
+          for (const destroySpy of destroySpies) {
+            destroySpy.mockRestore();
+          }
+        }
+      }
+    );
+
+    test('free and redraw uses fresh buffers while old buffers await queue completion',
+      async function () {
+        const renderer = myp5._renderer;
+        const geom = myp5.buildGeometry(() => {
+          myp5.triangle(0, 0, 10, 0, 5, 10);
+        });
+        let destroySpies = [];
+
+        try {
+          myp5.model(geom);
+          await renderer.finishDraw();
+
+          const oldBuffers = getGeometryBuffers(renderer, geom);
+          expect(oldBuffers.size).toBeGreaterThan(0);
+
+          destroySpies = spyOnBufferDestruction(oldBuffers);
+
+          myp5.freeGeometry(geom);
+          myp5.model(geom);
+
+          const newBuffers = getGeometryBuffers(renderer, geom);
+          expect(newBuffers.size).toBeGreaterThan(0);
+          for (const oldBuffer of oldBuffers) {
+            expect(newBuffers).not.toContain(oldBuffer);
+          }
+          for (const destroySpy of destroySpies) {
+            expect(destroySpy).toHaveBeenCalledTimes(1);
+          }
+
+          await renderer.finishDraw();
+        } finally {
+          for (const destroySpy of destroySpies) {
+            destroySpy.mockRestore();
+          }
+        }
+      }
+    );
+
+    // Combined fill/stroke draws use different buffer names
+    const positionBufferName = () =>
+      myp5._renderer.useJointFillStroke ? 'jointPositionBuffer' : 'vertexBuffer';
+
+    for (const useJoint of [true, false]) {
+    test(`drawing geometry twice reuses vertex buffers (combined fill and stroke: ${useJoint})`, async function () {
+      myp5._renderer.useJointFillStroke = useJoint;
+      const bufferName = positionBufferName();
       // Create a simple geometry
       const geom = myp5.buildGeometry(() => {
         myp5.triangle(0, 0, 10, 0, 5, 10);
@@ -41,11 +493,11 @@ suite('WebGPU p5.RendererWebGPU', function () {
       myp5.model(geom);
 
       // Check the vertex buffer pool size for position attribute
-      const poolForVertexBuffer = geom._vertexBufferPools?.vertexBuffer;
+      const poolForVertexBuffer = geom._vertexBufferPools?.[bufferName];
       expect(poolForVertexBuffer).to.exist;
       const initialPoolSize = poolForVertexBuffer.length;
       const initialInUseSize =
-        geom._vertexBuffersInUse?.vertexBuffer?.length || 0;
+        geom._vertexBuffersInUse?.[bufferName]?.length || 0;
 
       // Draw the geometry again
       myp5.background(255);
@@ -54,7 +506,7 @@ suite('WebGPU p5.RendererWebGPU', function () {
       // Verify the pool hasn't grown - buffers should be reused
       const finalPoolSize = poolForVertexBuffer.length;
       const finalInUseSize =
-        geom._vertexBuffersInUse?.vertexBuffer?.length || 0;
+        geom._vertexBuffersInUse?.[bufferName]?.length || 0;
 
       // Pool size should stay the same or be smaller (buffers moved from pool to in-use)
       // The total number of buffers (pool + in-use) should remain constant
@@ -62,42 +514,173 @@ suite('WebGPU p5.RendererWebGPU', function () {
         finalPoolSize + finalInUseSize
       );
     });
+    }
+
+    test('freeGeometry releases and recreates multipart buffer pools', async function () {
+      const renderer = myp5._renderer;
+
+      const texA = myp5.createGraphics(10, 10);
+      const texB = myp5.createGraphics(10, 10);
+
+      const geom = myp5.buildGeometry(() => {
+        myp5.stroke(255);
+
+        myp5.texture(texA);
+        myp5.box(10);
+
+        myp5.texture(texB);
+        myp5.box(10);
+      });
+
+      expect(geom.parts.length).toBeGreaterThan(1);
+
+      const getBuffers = part =>
+        [
+          part._vertexBufferPools,
+          part._vertexBuffersInUse,
+          part._vertexBuffersToReturn
+        ].flatMap(groups =>
+          Object.values(groups || {}).flatMap(records =>
+            records.map(info => info.buffer)
+          )
+        );
+
+      myp5.background(255);
+      myp5.model(geom);
+
+      const cache = renderer.geometryBufferCache;
+      const ids = geom.parts.map(part => part.gid);
+
+      for (const id of ids) {
+        expect(cache.isCached(id)).toBe(true);
+      }
+
+      const previousBuffers = geom.parts.map(part => {
+        expect(part.lineVertices.length).toBeGreaterThan(0);
+        const buffers = getBuffers(part);
+        expect(buffers.length).toBeGreaterThan(0);
+        return buffers;
+      });
+
+      myp5.freeGeometry(geom);
+
+      for (const id of ids) {
+        expect(cache.isCached(id)).toBe(false);
+      }
+
+      for (const part of geom.parts) {
+        expect(part._vertexBufferPools).toBeUndefined();
+        expect(part._vertexBuffersInUse).toBeUndefined();
+        expect(part._vertexBuffersToReturn).toBeUndefined();
+        expect(renderer._geometriesWithPools).not.toContain(part);
+      }
+
+      myp5.background(255);
+      myp5.model(geom);
+
+      for (const id of ids) {
+        expect(cache.isCached(id)).toBe(true);
+      }
+
+      geom.parts.forEach((part, index) => {
+        const newBuffers = getBuffers(part);
+        expect(newBuffers.length).toBeGreaterThan(0);
+        expect(renderer._geometriesWithPools).toContain(part);
+
+        for (const buffer of newBuffers) {
+          expect(previousBuffers[index]).not.toContain(buffer);
+        }
+      });
+    });
+
+    test('freeGeometry destroys multipart part buffers exactly once',
+      async function () {
+        const renderer = myp5._renderer;
+        const texA = myp5.createGraphics(10, 10);
+        const texB = myp5.createGraphics(10, 10);
+        const geom = myp5.buildGeometry(() => {
+          myp5.texture(texA);
+          myp5.box(10);
+          myp5.texture(texB);
+          myp5.box(10);
+        });
+        let destroySpies = [];
+
+        try {
+          myp5.model(geom);
+          await renderer.finishDraw();
+
+          const oldBuffers = new Set();
+          for (const part of geom.parts) {
+            for (const buffer of getGeometryBuffers(renderer, part)) {
+              oldBuffers.add(buffer);
+            }
+          }
+          expect(oldBuffers.size).toBeGreaterThan(0);
+
+          destroySpies = spyOnBufferDestruction(oldBuffers);
+
+          myp5.freeGeometry(geom);
+
+          for (const destroySpy of destroySpies) {
+            expect(destroySpy).toHaveBeenCalledTimes(1);
+          }
+        } finally {
+          for (const destroySpy of destroySpies) {
+            destroySpy.mockRestore();
+          }
+        }
+      }
+    );
 
     test('freeGeometry causes new buffer allocation on next draw', async function () {
-      // Create a simple geometry
       const geom = myp5.buildGeometry(() => {
         myp5.triangle(0, 0, 10, 0, 5, 10);
       });
 
-      // Draw the geometry once
+      // First draw
       myp5.background(255);
       myp5.model(geom);
 
-      // Get initial buffer count
-      const poolForVertexBuffer = geom._vertexBufferPools?.vertexBuffer;
-      expect(poolForVertexBuffer).to.exist;
-      const initialTotalBuffers =
-        poolForVertexBuffer.length +
-        (geom._vertexBuffersInUse?.vertexBuffer?.length || 0);
+      const getBuffers = geometry => [
+        geometry._vertexBufferPools,
+        geometry._vertexBuffersInUse,
+        geometry._vertexBuffersToReturn
+      ].flatMap(groups =>
+        Object.values(groups || {}).flatMap(records =>
+          records.map(info => info.buffer)
+        )
+      );
 
-      // Free the geometry
+      const oldBuffers = getBuffers(geom);
+      expect(oldBuffers.length).to.be.greaterThan(0);
+
+      // Free the geometry and its buffer pools.
       myp5.freeGeometry(geom);
 
-      // Draw the geometry again
+      expect(geom._vertexBufferPools).to.be.undefined;
+      expect(geom._vertexBuffersInUse).to.be.undefined;
+      expect(geom._vertexBuffersToReturn).to.be.undefined;
+      expect(myp5._renderer._geometriesWithPools).not.toContain(geom);
+
+      // Drawing again should allocate fresh GPU buffers.
       myp5.background(255);
       myp5.model(geom);
 
-      // After freeGeometry, new buffers should be allocated
-      const finalTotalBuffers =
-        poolForVertexBuffer.length +
-        (geom._vertexBuffersInUse?.vertexBuffer?.length || 0);
+      const newBuffers = getBuffers(geom);
+      expect(newBuffers.length).to.be.greaterThan(0);
 
-      // We should have more buffers now since freeGeometry marks geometry as dirty
-      // and new buffers need to be created
-      expect(finalTotalBuffers).to.be.greaterThan(initialTotalBuffers);
+      for (const buffer of newBuffers) {
+        expect(oldBuffers).not.toContain(buffer);
+      }
+
+      expect(myp5._renderer._geometriesWithPools).toContain(geom);
     });
 
-    test('immediate mode geometry reuses buffers across frames', async function () {
+    for (const useJoint of [true, false]) {
+    test(`immediate mode geometry reuses buffers across frames (combined fill and stroke: ${useJoint})`, async function () {
+      myp5._renderer.useJointFillStroke = useJoint;
+      const bufferName = positionBufferName();
       // Function to draw the same shape using immediate mode
       const drawSameShape = () => {
         myp5.background(255);
@@ -115,12 +698,12 @@ suite('WebGPU p5.RendererWebGPU', function () {
       // Get the immediate mode geometry (shapeBuilder geometry)
       const immediateGeom = myp5._renderer.shapeBuilder.geometry;
       const poolForVertexBuffer =
-        immediateGeom._vertexBufferPools?.vertexBuffer;
+        immediateGeom._vertexBufferPools?.[bufferName];
       expect(poolForVertexBuffer).to.exist;
 
       const initialTotalBuffers =
         poolForVertexBuffer.length +
-        (immediateGeom._vertexBuffersInUse?.vertexBuffer?.length || 0);
+        (immediateGeom._vertexBuffersInUse?.[bufferName]?.length || 0);
 
       // Draw the same shape for several more frames
       for (let frame = 0; frame < 5; frame++) {
@@ -130,7 +713,7 @@ suite('WebGPU p5.RendererWebGPU', function () {
         // Check that total buffer count hasn't increased
         const currentTotalBuffers =
           poolForVertexBuffer.length +
-          (immediateGeom._vertexBuffersInUse?.vertexBuffer?.length || 0);
+          (immediateGeom._vertexBuffersInUse?.[bufferName]?.length || 0);
 
         expect(currentTotalBuffers).to.equal(
           initialTotalBuffers,
@@ -138,6 +721,7 @@ suite('WebGPU p5.RendererWebGPU', function () {
         );
       }
     });
+    }
   });
 
   suite('noSmooth()', function () {
