@@ -9,7 +9,6 @@ import canvas from '../core/helpers';
 
 function canvasNavigation(p5, fn, lifecycles) {
   const MAX_ITEMS = 50;
-  const STORE_LIMIT = 500;
   const GROUP_PADDING = 6;
   const POINT_RADIUS = 5;
   const MIN_BOX = 4;
@@ -17,8 +16,6 @@ function canvasNavigation(p5, fn, lifecycles) {
   const EDGE_REACH = 1;
   const ARC_STEP = Math.PI / 12;
   const NEAR = 1e-3;
-  const FAR = 1e6;
-  const REGION_SETTLE = 100;
   const CACHE_LIMIT = 500;
   const POLITENESS = ['polite', 'assertive'];
   const SOLIDS = [
@@ -52,382 +49,407 @@ function canvasNavigation(p5, fn, lifecycles) {
     ArrowUp: -1
   };
 
-  const toolkits = new WeakMap();
-
   const textBoxes = new Map();
-  const stretches = new WeakMap();
-  const elementBoxes = new WeakMap();
-  const colorNames = new Map();
 
-  function _createToolkit(pInst) {
-    return {
-      /**
-       * Lets screen readers and keyboards reach what is drawn on the canvas.
-       * Named shapes, groups and text are listed; `{ autoLabel: true }` lists every shape.
-       *
-       * @method enable
-       * @for p5.Aria
-       * @param {Object} [options]  object with an `autoLabel` property.
-       *
-       * @example
-       * function setup() {
-       *   createCanvas(200, 200);
-       *   aria.enable();
-       * }
-       *
-       * function draw() {
-       *   background('skyblue');
-       *
-       *   aria.label('sun');
-       *   fill('yellow');
-       *   circle(150, 50, 50);
-       *
-       *   aria.label('grass');
-       *   fill('green');
-       *   rect(0, 150, 200, 50);
-       * }
-       *
-       * @example
-       * function setup() {
-       *   createCanvas(200, 120);
-       *   // autoLabel names shapes by color and kind, such as "yellow circle".
-       *   aria.enable({ autoLabel: true });
-       *
-       *   background('skyblue');
-       *   noStroke();
-       *   fill('yellow');
-       *   circle(50, 60, 60);
-       *
-       *   fill('black');
-       *   textSize(16);
-       *   text('Sunny, 31°C', 100, 65);
-       *
-       *   describe('A yellow sun next to the text "Sunny, 31°C" on a blue sky.');
-       * }
-       */
-      enable(options) {
-        pInst._accessibleOutputs.nav = true;
-        pInst._navState().autoLabel = Boolean(options && options.autoLabel);
-        pInst._navCreateDOM();
-      },
+  class Aria {
+    constructor(pInst) {
+      this._pInst = pInst;
+    }
 
-      /**
-       * Names the next shape or text drawn, or the group it is called in.
-       * The options can make it a button (`activate`) or a Tab stop (`tabIndex`).
-       *
-       * @method label
-       * @for p5.Aria
-       * @param {String|Number} text  name of the item or group.
-       * @param {Object} [options]  object with `key`, `activate`,
-       *                            `tabIndex`, and `role` properties.
-       *
-       * @example
-       * function setup() {
-       *   createCanvas(200, 120);
-       *   aria.enable({autoLabel: true});
-       *
-       *   background('skyblue');
-       *   noStroke();
-       *
-       *   // Name the circle, so it is read as "sun".
-       *   aria.label('sun');
-       *   fill('yellow');
-       *   circle(50, 60, 60);
-       *
-       *   fill('black');
-       *   textSize(16);
-       *   text('Sunny, 31°C', 100, 65);
-       *
-       *   circle(20, 20, 60);
-       *   describe('A yellow sun next to the text "Sunny, 31°C" on a blue sky.');
-       * }
-       *
-       * @example
-       * let on = false;
-       *
-       * function setup() {
-       *   createCanvas(200, 200);
-       *   aria.enable();
-       * }
-       *
-       * function draw() {
-       *   background(on ? 'gold' : 220);
-       *
-       *   // Make the rectangle a button named "Light switch".
-       *   aria.label('Light switch', { activate: toggleLight });
-       *   fill('blue');
-       *   rect(50, 70, 100, 60, 10);
-       *
-       *   describe('A blue button. Pressing it turns the gray background gold.');
-       * }
-       *
-       * function toggleLight() {
-       *   on = !on;
-       * }
-       *
-       * @example
-       * // Keys to try:
-       * //   Tab and Shift+Tab: stop on Play and on sun. A ring shows where you are.
-       * //   Arrow keys:        move between Play, sun and cloud.
-       * //   Enter or Space:    press Play.
-       * //   Escape:            leave the items. The ring goes around the canvas.
-       *
-       * let playing = false;
-       *
-       * function setup() {
-       *   createCanvas(200, 200);
-       *   aria.enable();
-       * }
-       *
-       * function draw() {
-       *   background(playing ? 'lightgreen' : 'skyblue');
-       *   noStroke();
-       *
-       *   // A button is always a Tab stop.
-       *   aria.label('Play', { activate: togglePlay });
-       *   fill('blue');
-       *   rect(20, 140, 70, 40, 5);
-       *
-       *   // tabIndex 0: Tab stops on the sun.
-       *   aria.label('sun', { tabIndex: 0 });
-       *   fill('yellow');
-       *   circle(150, 50, 50);
-       *
-       *   // tabIndex -1: Tab skips the cloud, but the arrow keys reach it.
-       *   aria.label('cloud', { tabIndex: -1 });
-       *   fill('white');
-       *   ellipse(60, 50, 70, 30);
-       *
-       *   describe('A sun, a cloud and a blue Play button on a blue sky.');
-       * }
-       *
-       * function togglePlay() {
-       *   playing = !playing;
-       * }
-       */
-      label(text, options = {}) {
-        const nav = pInst._navState();
-        const label = { label: text, ...options };
-        const group = nav.groups.at(-1);
-        if (group) {
-          _applyLabel(group, label);
-        } else {
-          nav.pendingLabel = label;
-        }
-      },
+    /**
+     * Lets screen readers and keyboards reach what is drawn on the canvas.
+     * Named shapes, groups and text are listed; `{ autoLabel: true }` lists every shape.
+     *
+     * @method enable
+     * @for p5.Aria
+     * @param {Object} [options]  object with an `autoLabel` property.
+     *
+     * @example
+     * function setup() {
+     *   createCanvas(200, 200);
+     *   aria.enable();
+     * }
+     *
+     * function draw() {
+     *   background('skyblue');
+     *
+     *   aria.label('sun');
+     *   fill('yellow');
+     *   circle(150, 50, 50);
+     *
+     *   aria.label('grass');
+     *   fill('green');
+     *   rect(0, 150, 200, 50);
+     * }
+     *
+     * @example
+     * function setup() {
+     *   createCanvas(200, 120);
+     *   // autoLabel names shapes by color and kind, such as "yellow circle".
+     *   aria.enable({ autoLabel: true });
+     *
+     *   background('skyblue');
+     *   noStroke();
+     *   fill('yellow');
+     *   circle(50, 60, 60);
+     *
+     *   fill('black');
+     *   textSize(16);
+     *   text('Sunny, 31°C', 100, 65);
+     *
+     *   describe('A yellow sun next to the text "Sunny, 31°C" on a blue sky.');
+     * }
+     */
+    enable(options) {
+      this._pInst._accessibleOutputs.nav = true;
+      this._pInst._navState().autoLabel = options?.autoLabel;
+      this._pInst._navCreateDOM();
+    }
 
-      /**
-       * Makes a screen reader read a message aloud.
-       * It is `'polite'` by default; `'assertive'` is read right away.
-       *
-       * @method announce
-       * @for p5.Aria
-       * @param {String} text  message to read aloud.
-       * @param {String} [politeness]  either `'polite'` or `'assertive'`.
-       *                               Defaults to `'polite'`.
-       *
-       * @example
-       * let on = false;
-       *
-       * function setup() {
-       *   createCanvas(200, 200);
-       *   aria.enable();
-       * }
-       *
-       * function draw() {
-       *   background(on ? 'gold' : 220);
-       *
-       *   // Make the rectangle a button named "Light switch".
-       *   aria.label('Light switch', { activate: toggleLight });
-       *   fill('blue');
-       *   rect(50, 70, 100, 60, 10);
-       *
-       *   describe('A blue button. Pressing it turns the gray background gold.');
-       * }
-       *
-       * function toggleLight() {
-       *   on = !on;
-       *
-       *   // Tell the screen reader what changed.
-       *   aria.announce(on ? 'Light on' : 'Light off');
-       * }
-       *
-       * @example
-       * let score = 0;
-       * let over = false;
-       *
-       * function setup() {
-       *   createCanvas(200, 120);
-       *   aria.enable();
-       * }
-       *
-       * function draw() {
-       *   background(over ? 'salmon' : 220);
-       *   noStroke();
-       *   textSize(14);
-       *   textAlign(CENTER, CENTER);
-       *
-       *   aria.label('Add a point', { activate: addPoint });
-       *   fill('blue');
-       *   rect(20, 40, 70, 40, 5);
-       *
-       *   aria.label('End game', { activate: endGame });
-       *   fill('red');
-       *   rect(110, 40, 70, 40, 5);
-       *
-       *   describe('A blue button that adds a point and a red button that ends the game.');
-       * }
-       *
-       * function addPoint() {
-       *   score += 1;
-       *   // 'polite' waits until the screen reader finishes talking. It is the default.
-       *   aria.announce('Score ' + score, 'polite');
-       * }
-       *
-       * function endGame() {
-       *   over = true;
-       *   // 'assertive' is read right away. Use it only when it cannot wait.
-       *   aria.announce('Game over', 'assertive');
-       * }
-       */
-      announce(text, politeness) {
-        pInst._navSay(String(text), politeness);
-      },
-
-      /**
-       * Starts a group, so the drawing calls after it are read as one item.
-       * The first parameter is the role, `'group'`; the second is the name.
-       *
-       * @method begin
-       * @for p5.Aria
-       * @param {String} role  kind of thing being started. Use `'group'`.
-       * @param {String} [label]  name of the group. Defaults to the role.
-       *
-       * @example
-       * function setup() {
-       *   createCanvas(200, 200);
-       *   aria.enable();
-       *
-       *   background('skyblue');
-       *   noStroke();
-       *
-       *   // Read the roof, wall and door as one item.
-       *   aria.begin('group', 'house');
-       *
-       *   fill('red');
-       *   triangle(40, 90, 100, 30, 160, 90);
-       *
-       *   fill('orange');
-       *   square(60, 90, 80);
-       *
-       *   fill('blue');
-       *   rect(90, 120, 20, 50);
-       *
-       *   aria.end('group');
-       *
-       *   fill('black');
-       *   textSize(16);
-       *   text('Home', 80, 190);
-       *
-       *   describe('An orange house with a red roof and a blue door, above the text "Home".');
-       * }
-       *
-       * @example
-       * function setup() {
-       *   createCanvas(200, 200);
-       *   aria.enable();
-       *
-       *   background(240);
-       *   noStroke();
-       *   textSize(12);
-       *   textAlign(CENTER);
-       *
-       *   let fruits = ['Apples', 'Bananas', 'Cherries'];
-       *   let counts = [5, 8, 3];
-       *
-       *   for (let i = 0; i < 3; i += 1) {
-       *     let x = 20 + i * 60;
-       *     let h = counts[i] * 15;
-       *
-       *     // Read each bar, its count and its name as one item.
-       *     aria.begin('group', fruits[i] + ': ' + counts[i]);
-       *
-       *     fill('blue');
-       *     rect(x, 160 - h, 40, h);
-       *
-       *     fill('black');
-       *     text(counts[i], x + 20, 155 - h);
-       *     text(fruits[i], x + 20, 180);
-       *
-       *     aria.end('group');
-       *   }
-       *
-       *   describe('A bar chart with one bar each for apples, bananas and cherries.');
-       * }
-       */
-      begin(role, label) {
-        const kind = role || 'group';
-        const group = _createItem(kind, _isGiven(label) ? String(label) : kind);
-        pInst._navAddItem(group);
-        pInst._navState().groups.push(group);
-      },
-
-      /**
-       * Ends the group started with `aria.begin()`.
-       * The role can be given again, as in `aria.end('group')`.
-       *
-       * @method end
-       * @for p5.Aria
-       * @param {String} [role]  role given to `aria.begin()`.
-       *
-       * @example
-       * function setup() {
-       *   createCanvas(200, 200);
-       *   aria.enable();
-       *
-       *   background('skyblue');
-       *   noStroke();
-       *
-       *   // 'group' is the ARIA role. It is the first parameter of begin().
-       *   aria.begin('group');
-       *   // The name is given inside the group. It names the group.
-       *   aria.label('house');
-       *
-       *   fill('red');
-       *   triangle(40, 90, 100, 30, 160, 90);
-       *
-       *   fill('orange');
-       *   square(60, 90, 80);
-       *
-       *   fill('blue');
-       *   rect(90, 120, 20, 50);
-       *
-       *   // The role is given again, so begin() and end() read as a pair.
-       *   aria.end('group');
-       *
-       *   fill('black');
-       *   textSize(16);
-       *   text('Home', 80, 190);
-       *
-       *   describe('An orange house with a red roof and a blue door, above the text "Home".');
-       * }
-       */
-      end(role) {
-        pInst._navState().groups.pop();
+    /**
+     * Names the next shape or text drawn, or the group it is called in.
+     * The options can make it a button (`activate`) or a Tab stop (`tabIndex`).
+     *
+     * @method label
+     * @for p5.Aria
+     * @param {String|Number} text  name of the item or group.
+     * @param {Object} [options]  object with `key`, `activate`
+     *                            and `tabIndex` properties.
+     *
+     * @example
+     * function setup() {
+     *   createCanvas(200, 120);
+     *   aria.enable({autoLabel: true});
+     *
+     *   background('skyblue');
+     *   noStroke();
+     *
+     *   // Name the circle, so it is read as "sun".
+     *   aria.label('sun');
+     *   fill('yellow');
+     *   circle(50, 60, 60);
+     *
+     *   fill('black');
+     *   textSize(16);
+     *   text('Sunny, 31°C', 100, 65);
+     *
+     *   circle(20, 20, 60);
+     *   describe('A yellow sun next to the text "Sunny, 31°C" on a blue sky.');
+     * }
+     *
+     * @example
+     * let on = false;
+     *
+     * function setup() {
+     *   createCanvas(200, 200);
+     *   aria.enable();
+     * }
+     *
+     * function draw() {
+     *   background(on ? 'gold' : 220);
+     *
+     *   // Make the rectangle a button named "Light switch".
+     *   aria.label('Light switch', { activate: toggleLight });
+     *   fill('blue');
+     *   rect(50, 70, 100, 60, 10);
+     *
+     *   describe('A blue button. Pressing it turns the gray background gold.');
+     * }
+     *
+     * function toggleLight() {
+     *   on = !on;
+     * }
+     *
+     * @example
+     * // Keys to try:
+     * //   Tab and Shift+Tab: stop on Play and on sun. A ring shows where you are.
+     * //   Arrow keys:        move between Play, sun and cloud.
+     * //   Enter or Space:    press Play.
+     * //   Escape:            leave the items. The ring goes around the canvas.
+     *
+     * let playing = false;
+     *
+     * function setup() {
+     *   createCanvas(200, 200);
+     *   aria.enable();
+     * }
+     *
+     * function draw() {
+     *   background(playing ? 'lightgreen' : 'skyblue');
+     *   noStroke();
+     *
+     *   // A button is always a Tab stop.
+     *   aria.label('Play', { activate: togglePlay });
+     *   fill('blue');
+     *   rect(20, 140, 70, 40, 5);
+     *
+     *   // tabIndex 0: Tab stops on the sun.
+     *   aria.label('sun', { tabIndex: 0 });
+     *   fill('yellow');
+     *   circle(150, 50, 50);
+     *
+     *   // tabIndex -1: Tab skips the cloud, but the arrow keys reach it.
+     *   aria.label('cloud', { tabIndex: -1 });
+     *   fill('white');
+     *   ellipse(60, 50, 70, 30);
+     *
+     *   describe('A sun, a cloud and a blue Play button on a blue sky.');
+     * }
+     *
+     * function togglePlay() {
+     *   playing = !playing;
+     * }
+     */
+    label(text, options = {}) {
+      const nav = this._pInst._navState();
+      const label = { label: text, ...options };
+      const group = nav.groups.at(-1);
+      if (group) {
+        _applyLabel(group, label);
+      } else {
+        nav.pendingLabel = label;
       }
-    };
+    }
+
+    /**
+     * Makes a screen reader read a message aloud.
+     * It is `'polite'` by default; `'assertive'` is read right away.
+     *
+     * @method announce
+     * @for p5.Aria
+     * @param {String} text  message to read aloud.
+     * @param {String} [politeness]  either `'polite'` or `'assertive'`.
+     *                               Defaults to `'polite'`.
+     *
+     * @example
+     * let on = false;
+     *
+     * function setup() {
+     *   createCanvas(200, 200);
+     *   aria.enable();
+     * }
+     *
+     * function draw() {
+     *   background(on ? 'gold' : 220);
+     *
+     *   // Make the rectangle a button named "Light switch".
+     *   aria.label('Light switch', { activate: toggleLight });
+     *   fill('blue');
+     *   rect(50, 70, 100, 60, 10);
+     *
+     *   describe('A blue button. Pressing it turns the gray background gold.');
+     * }
+     *
+     * function toggleLight() {
+     *   on = !on;
+     *
+     *   // Tell the screen reader what changed.
+     *   aria.announce(on ? 'Light on' : 'Light off');
+     * }
+     *
+     * @example
+     * let score = 0;
+     * let over = false;
+     *
+     * function setup() {
+     *   createCanvas(200, 120);
+     *   aria.enable();
+     * }
+     *
+     * function draw() {
+     *   background(over ? 'salmon' : 220);
+     *   noStroke();
+     *   textSize(14);
+     *   textAlign(CENTER, CENTER);
+     *
+     *   aria.label('Add a point', { activate: addPoint });
+     *   fill('blue');
+     *   rect(20, 40, 70, 40, 5);
+     *
+     *   aria.label('End game', { activate: endGame });
+     *   fill('red');
+     *   rect(110, 40, 70, 40, 5);
+     *
+     *   describe('A blue button that adds a point and a red button that ends the game.');
+     * }
+     *
+     * function addPoint() {
+     *   score += 1;
+     *   // 'polite' waits until the screen reader finishes talking. It is the default.
+     *   aria.announce('Score ' + score, 'polite');
+     * }
+     *
+     * function endGame() {
+     *   over = true;
+     *   // 'assertive' is read right away. Use it only when it cannot wait.
+     *   aria.announce('Game over', 'assertive');
+     * }
+     */
+    announce(text, politeness) {
+      this._pInst._navSay(text, politeness);
+    }
+
+    /**
+     * Starts a group, so the drawing calls after it are read as one item.
+     * The first parameter is the role, `'group'`; the second is the name.
+     *
+     * @method begin
+     * @for p5.Aria
+     * @param {String} role  kind of thing being started. Use `'group'`.
+     * @param {String} [label]  name of the group. Defaults to the role.
+     *
+     * @example
+     * function setup() {
+     *   createCanvas(200, 200);
+     *   aria.enable();
+     *
+     *   background('skyblue');
+     *   noStroke();
+     *
+     *   // Read the roof, wall and door as one item.
+     *   aria.begin('group', 'house');
+     *
+     *   fill('red');
+     *   triangle(40, 90, 100, 30, 160, 90);
+     *
+     *   fill('orange');
+     *   square(60, 90, 80);
+     *
+     *   fill('blue');
+     *   rect(90, 120, 20, 50);
+     *
+     *   aria.end('group');
+     *
+     *   fill('black');
+     *   textSize(16);
+     *   text('Home', 80, 190);
+     *
+     *   describe('An orange house with a red roof and a blue door, above the text "Home".');
+     * }
+     *
+     * @example
+     * function setup() {
+     *   createCanvas(200, 200);
+     *   aria.enable();
+     *
+     *   background(240);
+     *   noStroke();
+     *   textSize(12);
+     *   textAlign(CENTER);
+     *
+     *   let fruits = ['Apples', 'Bananas', 'Cherries'];
+     *   let counts = [5, 8, 3];
+     *
+     *   for (let i = 0; i < 3; i += 1) {
+     *     let x = 20 + i * 60;
+     *     let h = counts[i] * 15;
+     *
+     *     // Read each bar, its count and its name as one item.
+     *     aria.begin('group', fruits[i] + ': ' + counts[i]);
+     *
+     *     fill('blue');
+     *     rect(x, 160 - h, 40, h);
+     *
+     *     fill('black');
+     *     text(counts[i], x + 20, 155 - h);
+     *     text(fruits[i], x + 20, 180);
+     *
+     *     aria.end('group');
+     *   }
+     *
+     *   describe('A bar chart with one bar each for apples, bananas and cherries.');
+     * }
+     */
+    begin(role, label) {
+      const kind = role || 'group';
+      const group = _createItem(kind, _isGiven(label) ? String(label) : kind);
+      this._pInst._navAddItem(group);
+      this._pInst._navState().groups.push(group);
+    }
+
+    /**
+     * Ends the group started with `aria.begin()`.
+     * The role can be given again, as in `aria.end('group')`.
+     *
+     * @method end
+     * @for p5.Aria
+     * @param {String} [role]  role given to `aria.begin()`.
+     *
+     * @example
+     * function setup() {
+     *   createCanvas(200, 200);
+     *   aria.enable();
+     *
+     *   background('skyblue');
+     *   noStroke();
+     *
+     *   // 'group' is the ARIA role. It is the first parameter of begin().
+     *   aria.begin('group');
+     *   // The name is given inside the group. It names the group.
+     *   aria.label('house');
+     *
+     *   fill('red');
+     *   triangle(40, 90, 100, 30, 160, 90);
+     *
+     *   fill('orange');
+     *   square(60, 90, 80);
+     *
+     *   fill('blue');
+     *   rect(90, 120, 20, 50);
+     *
+     *   // The role is given again, so begin() and end() read as a pair.
+     *   aria.end('group');
+     *
+     *   fill('black');
+     *   textSize(16);
+     *   text('Home', 80, 190);
+     *
+     *   describe('An orange house with a red roof and a blue door, above the text "Home".');
+     * }
+     */
+    end(role) {
+      this._pInst._navState().groups.pop();
+    }
   }
+
+  /**
+   * Tools that make a sketch work with screen readers and keyboards.
+   * Its methods are `enable()`, `label()`, `begin()`, `end()` and `announce()`.
+   *
+   * @class p5.Aria
+   * @param {p5} pInst  pointer to p5 instance.
+   *
+   * @example
+   * function setup() {
+   *   createCanvas(200, 120);
+   *   aria.enable({autoLabel: true});
+   *
+   *   background('skyblue');
+   *   noStroke();
+   *
+   *   // Name the circle, so it is read as "sun".
+   *   aria.label('sun');
+   *   fill('yellow');
+   *   circle(50, 60, 60);
+   *
+   *   fill('black');
+   *   textSize(16);
+   *   text('Sunny, 31°C', 100, 65);
+   *
+   *   circle(20, 20, 60);
+   *   describe('A yellow sun next to the text "Sunny, 31°C" on a blue sky.');
+   * }
+   */
+  p5.Aria = Aria;
 
   Object.defineProperty(fn, 'aria', {
     configurable: true,
     enumerable: true,
     get() {
-      let toolkit = toolkits.get(this);
-      if (!toolkit) {
-        toolkit = _createToolkit(this);
-        toolkits.set(this, toolkit);
+      if (!Object.hasOwn(this, '_aria')) {
+        this._aria = new Aria(this);
       }
-      return toolkit;
+      return this._aria;
     }
   });
 
@@ -439,7 +461,6 @@ function canvasNavigation(p5, fn, lifecycles) {
       canvasStyle: null,
       observer: null,
       liveRegions: {},
-      waiting: [],
       elements: new Map()
     };
   }
@@ -459,7 +480,6 @@ function canvasNavigation(p5, fn, lifecycles) {
         top: 0,
         position: { sx: 1, sy: 1, padLeft: 0, padTop: 0 },
         onCanvasClick: null,
-        regionsAt: 0,
         onClick: null,
         keepingFocus: false,
         keyDown: false,
@@ -551,21 +571,15 @@ function canvasNavigation(p5, fn, lifecycles) {
       return;
     }
     nav.items.push(item);
-    if (nav.items.length > STORE_LIMIT) {
-      nav.items.shift();
-    }
   };
 
   function _isGiven(value) {
     return value !== undefined && value !== null && value !== '';
   }
 
-  function _applyLabel(item, { label, role, key, activate, tabIndex }) {
+  function _applyLabel(item, { label, key, activate, tabIndex }) {
     if (_isGiven(label)) {
       item.label = String(label);
-    }
-    if (role) {
-      item.role = role;
     }
     if (_isGiven(key)) {
       item.authorKey = String(key);
@@ -575,11 +589,8 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
     if (typeof activate === 'function') {
       item.activate = activate;
-      if (!role) {
-        item.role = 'button';
-      }
+      item.role = 'button';
     }
-    return item;
   }
 
   function _remember(cache, key, value) {
@@ -590,14 +601,7 @@ function canvasNavigation(p5, fn, lifecycles) {
   }
 
   fn._navColorName = function (color) {
-    const rgba = color._getRGBA([255, 255, 255, 255]);
-    const key = rgba.join();
-    let name = colorNames.get(key);
-    if (name === undefined) {
-      name = this._rgbColorName(rgba);
-      _remember(colorNames, key, name);
-    }
-    return name;
+    return this._rgbColorName(color._getRGBA([255, 255, 255, 255]));
   };
 
   fn._navAddShape = function (name, args) {
@@ -858,7 +862,7 @@ function canvasNavigation(p5, fn, lifecycles) {
     if (placed.some(p => !isFinite(p[0]) || !isFinite(p[1]))) {
       return null;
     }
-    return placed.map(p => p.map(v => Math.max(-FAR, Math.min(FAR, v))));
+    return placed;
   };
 
   fn._navTransform = function () {
@@ -1096,6 +1100,20 @@ function canvasNavigation(p5, fn, lifecycles) {
     };
   }
 
+  function _trimBox(box, width, height) {
+    if (!box) {
+      return null;
+    }
+    const x = Math.max(box.x, 0);
+    const y = Math.max(box.y, 0);
+    return {
+      x,
+      y,
+      w: Math.max(Math.min(box.x + box.w, width) - x, 0),
+      h: Math.max(Math.min(box.y + box.h, height) - y, 0)
+    };
+  }
+
   function _outlineBounds({ points, reach }) {
     if (points.length === 0) {
       return null;
@@ -1221,7 +1239,6 @@ function canvasNavigation(p5, fn, lifecycles) {
       document.body.appendChild(region);
       nav.liveRegions[politeness] = region;
     }
-    nav.regionsAt = performance.now();
 
     nav.onClick = e => this._navOnClick(e);
     nav.onCanvasClick = e => this._navOnCanvasClick(e);
@@ -1339,7 +1356,9 @@ function canvasNavigation(p5, fn, lifecycles) {
         nav.elements.set(item.key, element);
       }
       const content = _fillElement(element, item, nav.onClick);
-      const box = _placeElement(element, item.bounds, sx, sy);
+      const box = _placeElement(
+        element, _trimBox(item.bounds, this.width, this.height), sx, sy
+      );
       if (content.tagName === 'SPAN') {
         texts.push({ span: content, box, text: content.textContent });
       }
@@ -1561,46 +1580,19 @@ function canvasNavigation(p5, fn, lifecycles) {
     const height = parseFloat(list.style.height) || 0;
     const box = focused === list
       ? { x: 0, y: 0, w: width, h: height }
-      : list.contains(focused) && elementBoxes.get(focused.closest('[data-key]'));
+      : list.contains(focused) && focused.closest('[data-key]')?._box;
     if (!box) {
       ring.remove();
       return;
     }
-    const left = Math.max(box.x - RING_REACH, 0);
-    const top = Math.max(box.y - RING_REACH, 0);
-    const right = Math.min(box.x + box.w + RING_REACH, width);
-    const bottom = Math.min(box.y + box.h + RING_REACH, height);
-    _setBox(ring, {
-      x: left,
-      y: top,
-      w: Math.max(right - left, 0),
-      h: Math.max(bottom - top, 0)
-    });
+    _setBox(ring, _trimBox(_growBox(box, RING_REACH), width, height));
   };
 
   fn._navSay = function (text, politeness) {
-    const nav = this._navState();
+    const { liveRegions } = this._navState();
     const kind = politeness === 'assertive' ? 'assertive' : 'polite';
-    if (!nav.liveRegions[kind]) {
-      return;
-    }
-    const wait = nav.regionsAt + REGION_SETTLE - performance.now();
-    if (wait <= 0 && nav.waiting.length === 0) {
-      _writeRegion(nav.liveRegions[kind], text);
-      return;
-    }
-    nav.waiting.push({ kind, text });
-    if (nav.waiting.length === 1) {
-      setTimeout(() => {
-        const waiting = nav.waiting;
-        nav.waiting = [];
-        for (const [each, region] of Object.entries(nav.liveRegions)) {
-          const texts = waiting.filter(m => m.kind === each).map(m => m.text);
-          if (texts.length) {
-            _writeRegion(region, texts.join(' '));
-          }
-        }
-      }, wait);
+    if (liveRegions[kind]) {
+      _writeRegion(liveRegions[kind], text);
     }
   };
 
@@ -1659,13 +1651,13 @@ function canvasNavigation(p5, fn, lifecycles) {
       w: Math.max(b.w * sx, MIN_BOX),
       h: Math.max(b.h * sy, MIN_BOX)
     };
-    const previous = elementBoxes.get(element);
+    const previous = element._box;
     if (
       !previous || previous.x !== box.x || previous.y !== box.y ||
       previous.w !== box.w || previous.h !== box.h
     ) {
       _setBox(element, box);
-      elementBoxes.set(element, box);
+      element._box = box;
     }
     return box;
   }
@@ -1676,7 +1668,7 @@ function canvasNavigation(p5, fn, lifecycles) {
     );
     for (const { span } of unmeasured) {
       span.style.transform = '';
-      stretches.delete(span);
+      span._stretch = '';
     }
     let kx = 1;
     let ky = 1;
@@ -1701,9 +1693,9 @@ function canvasNavigation(p5, fn, lifecycles) {
           `translate(${-textBox.x * sx}px,${-textBox.y * sy}px) ` +
           `scale(${sx},${sy})`;
       }
-      if (stretches.get(span) !== stretch) {
+      if (span._stretch !== stretch) {
         span.style.transform = stretch;
-        stretches.set(span, stretch);
+        span._stretch = stretch;
       }
     }
   }
@@ -1871,34 +1863,6 @@ function canvasNavigation(p5, fn, lifecycles) {
    *   aria.label('grass');
    *   fill('green');
    *   rect(0, 150, 200, 50);
-   * }
-   */
-
-  /**
-   * Tools that make a sketch work with screen readers and keyboards.
-   * Its methods are `enable()`, `label()`, `begin()`, `end()` and `announce()`.
-   *
-   * @class p5.Aria
-   *
-   * @example
-   * function setup() {
-   *   createCanvas(200, 120);
-   *   aria.enable({autoLabel: true});
-   *
-   *   background('skyblue');
-   *   noStroke();
-   *
-   *   // Name the circle, so it is read as "sun".
-   *   aria.label('sun');
-   *   fill('yellow');
-   *   circle(50, 60, 60);
-   *
-   *   fill('black');
-   *   textSize(16);
-   *   text('Sunny, 31°C', 100, 65);
-   *
-   *   circle(20, 20, 60);
-   *   describe('A yellow sun next to the text "Sunny, 31°C" on a blue sky.');
    * }
    */
 }
