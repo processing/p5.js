@@ -63,6 +63,8 @@ import strands from './strands/p5.strands';
 p5.registerAddon(strands);
 import svg from './shape/svg/p5.svg';
 p5.registerAddon(svg);
+import shapeButton from './shape/svg/shape_button';
+p5.registerAddon(shapeButton);
 
 import { waitForDocumentReady, _globalInit } from './core/init';
 waitForDocumentReady().then(_globalInit);

@@ -343,4 +343,47 @@ suite('SVGOverlayManager & ShapeButton', function () {
       }
     });
   });
+
+  suite('ShapeButtonAddon and toButton()', function () {
+    test('attaches toButton() to ShapeCollection and p5.Shape via decorator', function () {
+      const s = myp5.buildShape(() => {
+        myp5.rect(0, 0, 60, 30);
+      });
+
+      assert.isFunction(p5.Shape.prototype.toButton);
+      const btn = s.toButton('Play');
+      assert.instanceOf(btn, p5.ShapeButton);
+      assert.instanceOf(btn, p5.Element);
+      assert.equal(btn.elt.getAttribute('aria-label'), 'Play');
+    });
+
+    test('toButton() warns once when creating over 100 buttons after setup', function () {
+      const s = myp5.buildShape(() => {
+        myp5.rect(0, 0, 10, 10);
+      });
+      myp5._setupDone = true;
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      for (let i = 0; i < 102; i++) {
+        s.toButton(`Btn ${i}`);
+      }
+      assert.isAtLeast(warnSpy.mock.calls.length, 1);
+      warnSpy.mockRestore();
+    });
+
+    test('toButton() on offscreen p5.Graphics warns once and returns null', function () {
+      const pg = myp5.createGraphics(100, 100);
+      const s = myp5.buildShape(() => {
+        myp5.rect(0, 0, 20, 20);
+      });
+      s.p5 = pg;
+
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const result = s.toButton('Offscreen');
+      assert.isNull(result);
+      assert.equal(warnSpy.mock.calls.length, 1);
+      warnSpy.mockRestore();
+      pg.remove();
+    });
+  });
 });

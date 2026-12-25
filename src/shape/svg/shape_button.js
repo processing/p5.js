@@ -1,6 +1,7 @@
-import { Element as P5Element } from '../../dom/p5.Element.js';
+import { Element } from '../../dom/p5.Element.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const MAX_LIVE_BUTTONS_WARNING = 100;
 let fallbackButtonCounter = 0;
 
 const warnedMessages = new Set();
@@ -68,6 +69,8 @@ export class SVGOverlayManager {
     this.buttons = new Set();
     this._buttonCounter = 0;
     this._resizeObserver = null;
+    this._lastWidth = pInst.width || 0;
+    this._lastHeight = pInst.height || 0;
     this._boundSync = () => this.sync();
     this._boundDestroy = () => this.destroy();
     this._removeSignal = pInst._removeSignal || null;
@@ -200,11 +203,23 @@ export class SVGOverlayManager {
     const scaleX = logicalWidth > 0 ? contentWidth / logicalWidth : 1;
     const scaleY = logicalHeight > 0 ? contentHeight / logicalHeight : 1;
 
+    this._lastWidth = logicalWidth;
+    this._lastHeight = logicalHeight;
     this.container.style.left = `${left + borderLeft + paddingLeft}px`;
     this.container.style.top = `${top + borderTop + paddingTop}px`;
     this.container.style.transformOrigin = '0 0';
     this.container.style.transform =
       scaleX === 1 && scaleY === 1 ? '' : `scale(${scaleX}, ${scaleY})`;
+  }
+
+  postdraw() {
+    if (!this.container) return;
+    if (
+      (this.p5.width || 0) !== this._lastWidth ||
+      (this.p5.height || 0) !== this._lastHeight
+    ) {
+      this.sync();
+    }
   }
 
   destroy() {
@@ -243,7 +258,7 @@ export class SVGOverlayManager {
  * Wraps a per-button invisible `<svg>` hit-target node as a `p5.Element`
  * with SVG-safe method overrides and keyboard/ARIA button semantics.
  */
-export class ShapeButton extends P5Element {
+export class ShapeButton extends Element {
   constructor(shape, pInst, label = '', options = {}, overlayManager = null) {
     const svgEl = document.createElementNS(SVG_NS, 'svg');
     super(svgEl, pInst);
@@ -383,7 +398,10 @@ export class ShapeButton extends P5Element {
     }
     if (childNode && childNode.elt) {
       this.elt.appendChild(childNode.elt);
-    } else if (childNode instanceof Element) {
+    } else if (
+      typeof globalThis.Element !== 'undefined' &&
+      childNode instanceof globalThis.Element
+    ) {
       this.elt.appendChild(childNode);
     }
     return this;
@@ -516,3 +534,55 @@ export function getSVGOverlayManager(pInst) {
   }
   return pInst._svgOverlayManager;
 }
+
+export function ShapeButtonAddon(p5, fn, lifecycles) {
+  p5.ShapeButton = ShapeButton;
+
+  if (lifecycles) {
+    lifecycles.postdraw = function () {
+      if (this._svgOverlayManager) {
+        this._svgOverlayManager.postdraw();
+      }
+    };
+  }
+
+  function attachToButton(proto) {
+    if (!proto) return;
+
+    proto.toButton = function (label = '', options = {}) {
+      const opts =
+        typeof label === 'object' && label !== null ? label : options;
+      const ariaLabel = typeof label === 'string' ? label : opts.label || '';
+      const pInst = this.p5 || opts.p5;
+
+      if (isOffscreenGraphics(pInst)) {
+        warnOnce(
+          'toButton(): Interactive shape buttons are not supported on offscreen p5.Graphics.'
+        );
+        return null;
+      }
+
+      const overlayManager = getSVGOverlayManager(pInst);
+      if (
+        pInst?._setupDone &&
+        overlayManager &&
+        overlayManager.buttons.size >= MAX_LIVE_BUTTONS_WARNING
+      ) {
+        warnOnce(
+          'toButton(): Over 100 interactive buttons created. Avoid calling toButton() inside draw(); create buttons in setup() and call positionHere() in draw().'
+        );
+      }
+
+      return new ShapeButton(this, pInst, ariaLabel, opts, overlayManager);
+    };
+  }
+
+  if (p5.ShapeCollection && p5.ShapeCollection.prototype) {
+    attachToButton(p5.ShapeCollection.prototype);
+  }
+  p5.registerDecorator?.('p5.Shape', ShapeClass => {
+    attachToButton(ShapeClass.prototype);
+  });
+}
+
+export default ShapeButtonAddon;
