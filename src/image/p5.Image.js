@@ -460,6 +460,10 @@ class Image {
    * array, a <a href="#/p5.Color">p5.Color</a> object, or another
    * <a href="#/p5.Image">p5.Image</a> object.
    *
+   * When setting a pixel value, x- and y-coordinates must be within the image's
+   * bounds. An error is thrown otherwise. When setting another image, parts
+   * outside the image's bounds are clipped.
+   *
    * <a href="#/p5.Image/updatePixels">img.updatePixels()</a> must be called
    * after using `img.set()` for changes to appear.
    *
@@ -581,6 +585,9 @@ class Image {
       this.drawingContext.drawImage(imgOrCol.canvas, x, y);
       this.drawingContext.restore();
     } else {
+      if (x < 0 || y < 0 || x >= this.width || y >= this.height) {
+        throw new Error('Cannot set a pixel outside the image bounds.');
+      }
       let r = 0,
         g = 0,
         b = 0,
