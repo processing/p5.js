@@ -129,6 +129,10 @@ export class Renderer3D extends Renderer {
     this.states.curEmissiveColor = [0, 0, 0, 0];
     this.states.curStrokeColor = [0, 0, 0, 1];
 
+    // RGBA arrays for p5.Color objects passed to fill() and stroke(). See
+    // _colorToRGBA().
+    this._colorRGBACache = new WeakMap();
+
     this.states.curBlendMode = constants.BLEND;
 
     this.states._hasSetAmbient = false;
@@ -946,7 +950,7 @@ export class Renderer3D extends Renderer {
     //see material.js for more info on color blending in webgl
     // const color = fn.color.apply(this._pInst, arguments);
     const color = this.states.fillColor;
-    this.states.setValue('curFillColor', color._array);
+    this.states.setValue('curFillColor', this._colorToRGBA(color, args));
     this.states.setValue('drawMode', constants.FILL);
     this.states.setValue('_useNormalMaterial', false);
     this.states.setValue('_tex', null);
@@ -980,7 +984,39 @@ export class Renderer3D extends Renderer {
   stroke(...args) {
     super.stroke(...args);
     // const color = fn.color.apply(this._pInst, arguments);
-    this.states.setValue('curStrokeColor', this.states.strokeColor._array);
+    const color = this.states.strokeColor;
+    this.states.setValue('curStrokeColor', this._colorToRGBA(color, args));
+  }
+
+  // Returns the color as an RGBA array with values from 0 to 1. Converting a
+  // color that isn't in RGB mode is slow, so when fill() or stroke() is given
+  // a p5.Color object, the result is saved and reused the next time the same
+  // object is passed in. Before reusing it, the color's current values are
+  // compared to the ones it had when the result was saved, so a color changed
+  // with setRed(), setAlpha() etc. is converted again. A copy is returned
+  // each time so no two states share the same array.
+  _colorToRGBA(color, args) {
+    if (args.length !== 1 || args[0] !== color) {
+      // The color was made from numbers, a string or an array, so it is new
+      // and won't be passed in again.
+      return color._array;
+    }
+    const { space, coords, alpha } = color._color;
+    let entry = this._colorRGBACache.get(color);
+    // Object.is() is used instead of === because a coordinate can be NaN,
+    // and NaN === NaN is false, so such a color would never be reused.
+    if (
+      entry === undefined ||
+      entry.space !== space ||
+      !Object.is(entry.coords[0], coords[0]) ||
+      !Object.is(entry.coords[1], coords[1]) ||
+      !Object.is(entry.coords[2], coords[2]) ||
+      !Object.is(entry.alpha, alpha)
+    ) {
+      entry = { space, coords: coords.slice(), alpha, rgba: color._array };
+      this._colorRGBACache.set(color, entry);
+    }
+    return entry.rgba.slice();
   }
 
   getCommonVertexProperties() {
