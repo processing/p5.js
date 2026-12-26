@@ -7024,6 +7024,39 @@ suite('p5.Shader', function () {
         assert.include(vertexOnly.vertSrc(), 'float offset');
       });
 
+      test('a property named color does not replace the fill color', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            let color = myp5.vertexPropertyVec4();
+            myp5.getFinalColor(c => [c.r, c.g, color.b, 1]);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0);
+        myp5.noStroke();
+        myp5.fill(255, 128, 0);
+        myp5.shader(testShader);
+        myp5.beginShape(myp5.TRIANGLES);
+        for (const [x, y] of [
+          [-25, -25], [25, -25], [25, 25],
+          [-25, -25], [25, 25], [-25, 25]
+        ]) {
+          myp5.vertexProperty('color', [0, 0, 1, 1]);
+          myp5.vertex(x, y, 0);
+        }
+        myp5.endShape();
+
+        // Red and green from fill(), blue from the property
+        const midColor = myp5.get(25, 25);
+        assert.approximately(midColor[0], 255, 5);
+        assert.approximately(midColor[1], 128, 5);
+        assert.approximately(midColor[2], 255, 5);
+      });
+
       test('keeps working through a chained modify()', () => {
         myp5.createCanvas(50, 50, myp5.WEBGL);
         myp5.pixelDensity(1);

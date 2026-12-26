@@ -1374,7 +1374,7 @@ function rendererWebGPU(p5, fn) {
       return 4; // Cap at 4 for broader compatibility
     }
 
-    _shaderOptions({ mode, compute, workgroupSize }) {
+    _shaderOptions({ mode, compute, workgroupSize, shader, geometry }) {
       if (compute) return { compute: true, workgroupSize };
       const activeFramebuffer = this.activeFramebuffer();
       const format = activeFramebuffer
@@ -1408,8 +1408,21 @@ function rendererWebGPU(p5, fn) {
         format,
         depthFormat,
         clipping,
-        clipApplied
+        clipApplied,
+        vertexPropertySizes: this._getVertexPropertySizes(shader, geometry)
       };
+    }
+
+    // Each shape can set a different number of values for the same vertex
+    // property (e.g. 3 numbers for a vec4), which needs a different pipeline.
+    _getVertexPropertySizes(shader, geometry) {
+      return this._getVertexBuffers(shader)
+        .filter(def => def.isVertexProperty)
+        .map(
+          ({ attr, size }) =>
+            geometry.userVertexProperties?.[attr]?.getDataSize() ?? size
+        )
+        .join(',');
     }
 
     _shaderOptionsDifferent(newOptions) {
@@ -1461,16 +1474,17 @@ function rendererWebGPU(p5, fn) {
         format,
         depthFormat,
         clipping,
-        clipApplied
+        clipApplied,
+        vertexPropertySizes
       }) => {
-        const key = `${topology}_${blendMode}_${sampleCount}_${format}_${depthFormat}_${clipping}_${clipApplied}`;
+        const key = `${topology}_${blendMode}_${sampleCount}_${format}_${depthFormat}_${clipping}_${clipApplied}_${vertexPropertySizes}`;
         if (!shader._pipelineCache.has(key)) {
           const pipeline = device.createRenderPipeline({
             layout: shader._pipelineLayout,
             vertex: {
               module: shader.vertModule,
               entryPoint: 'main',
-              buffers: this._getVertexLayout(shader)
+              buffers: this._getVertexLayout(shader, vertexPropertySizes)
             },
             fragment: {
               module: shader.fragModule,
@@ -1820,12 +1834,15 @@ function rendererWebGPU(p5, fn) {
 
     _applyColorBlend() {}
 
-    _getVertexLayout(shader) {
+    _getVertexLayout(shader, vertexPropertySizes) {
       const layouts = [];
+      const propertySizes = vertexPropertySizes.split(',').map(Number);
 
       // Batched draws build their pipeline after buffers.user is cleared, so
       // use the buffer list that was saved when the draw was recorded.
-      for (const { attr, size } of this._getVertexBuffers(shader)) {
+      for (const def of this._getVertexBuffers(shader)) {
+        const { attr } = def;
+        const size = def.isVertexProperty ? propertySizes.shift() : def.size;
         // Convert from the number of floats (e.g. 3) to a recognized WebGPU
         // format (e.g. "float32x3")
         const format = this._getFormatFromSize(size);
@@ -1852,23 +1869,23 @@ function rendererWebGPU(p5, fn) {
           const attr = shader.attributes[attrName];
           if (!attr || attr.location === -1) continue;
 
+          if (shader.hooks.vertexProperties?.some(p => p.name === attrName)) {
+            // This list is saved for the whole shader, but each shape can set
+            // the property differently or not at all, so only save the size the
+            // shader declares.
+            buffers.push({
+              attr: attrName,
+              size: attr.size / 4,
+              isVertexProperty: true
+            });
+            continue;
+          }
+
           // Get the vertex buffer info associated with this attribute
           const renderBuffer =
             this.buffers[shader.shaderType].find(
               buf => buf.attr === attrName
             ) || this.buffers.user.find(buf => buf.attr === attrName);
-
-          if (shader.hooks.vertexProperties?.some(p => p.name === attrName)) {
-            // This list is saved for the whole shader, but not every shape has
-            // to set the property, so don't rely on this shape having it.
-            buffers.push({
-              attr: attrName,
-              size: renderBuffer?.size ?? attr.size / 4,
-              dst: `${attrName}Buffer`,
-              isVertexProperty: true
-            });
-            continue;
-          }
           if (!renderBuffer) continue;
 
           buffers.push(renderBuffer);
@@ -1882,9 +1899,11 @@ function rendererWebGPU(p5, fn) {
     // Returns the GPU buffer to bind for an attribute. Shapes that don't set a
     // vertex property read zeros for it.
     _getAttributeBuffer(def, geometry, buffers) {
-      if (!def.isVertexProperty || geometry.userVertexProperties?.[def.attr]) {
-        return buffers[def.dst];
-      }
+      if (!def.isVertexProperty) return buffers[def.dst];
+
+      const property = geometry.userVertexProperties?.[def.attr];
+      if (property) return buffers[property.getDstName()];
+
       const vertexCount = Math.max(
         geometry.vertices.length,
         (geometry.lineVertices?.length || 0) / 3
@@ -2557,7 +2576,7 @@ function rendererWebGPU(p5, fn) {
       this.setupShaderBindGroups(
         currentShader,
         passEncoder,
-        { mode, buffers },
+        { mode, shader: currentShader, geometry },
         batch
       );
       this._encodeDraw(
@@ -2910,7 +2929,7 @@ function rendererWebGPU(p5, fn) {
     }
 
     _batchDraw(geometry, buffers, shader, mode, jointRange) {
-      const shaderOptions = this._shaderOptions({ mode, buffers });
+      const shaderOptions = this._shaderOptions({ mode, shader, geometry });
       const { chunk, slot } = this._allocModelSlot(shader, false);
 
       const prev = this._pendingBatch;
@@ -3052,7 +3071,7 @@ function rendererWebGPU(p5, fn) {
       this.setupShaderBindGroups(
         currentShader,
         passEncoder,
-        { mode, buffers },
+        { mode, shader: currentShader, geometry },
         this._singleModelBatch(currentShader)
       );
       for (const buffer of currentShader._vertexBuffers ||

@@ -3266,6 +3266,69 @@ suite('WebGPU p5.Shader', function () {
         assert.approximately(midColor[0], 255, 5);
         assert.approximately(midColor[2], 0, 5);
       });
+
+      test('shapes can set a different number of values for the same property', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            let tintColor = myp5.vertexPropertyVec4();
+            myp5.getFinalColor(() => tintColor);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0, 0, 255);
+        myp5.noStroke();
+        myp5.shader(testShader);
+        for (const [offsetX, value] of [
+          [-12.5, [0, 1, 0, 1]],
+          [12.5, [1, 0, 0]]
+        ]) {
+          myp5.beginShape(myp5.TRIANGLES);
+          for (const [x, y] of square) {
+            myp5.vertexProperty('tintColor', value);
+            myp5.vertex(offsetX + x / 2, y, 0);
+          }
+          myp5.endShape();
+        }
+
+        await myp5.loadPixels();
+        assert.deepEqual([...pixelAt(12, 25)], [0, 255, 0, 255]);
+        assert.deepEqual([...pixelAt(37, 25)], [255, 0, 0, 255]);
+      });
+
+      test('a property named color does not replace the fill color', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            let color = myp5.vertexPropertyVec4();
+            myp5.getFinalColor(c => [c.r, c.g, color.b, 1]);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0);
+        myp5.noStroke();
+        myp5.fill(255, 128, 0);
+        myp5.shader(testShader);
+        myp5.beginShape(myp5.TRIANGLES);
+        for (const [x, y] of square) {
+          myp5.vertexProperty('color', [0, 0, 1, 1]);
+          myp5.vertex(x, y, 0);
+        }
+        myp5.endShape();
+
+        await myp5.loadPixels();
+        // Red and green from fill(), blue from the property
+        const midColor = pixelAt(25, 25);
+        assert.approximately(midColor[0], 255, 5);
+        assert.approximately(midColor[1], 128, 5);
+        assert.approximately(midColor[2], 255, 5);
+      });
     });
 
     suite('stroke shader tangent transforms', () => {
