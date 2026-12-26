@@ -1374,7 +1374,7 @@ function rendererWebGPU(p5, fn) {
       return 4; // Cap at 4 for broader compatibility
     }
 
-    _shaderOptions({ mode, compute, workgroupSize }) {
+    _shaderOptions({ mode, compute, workgroupSize, shader, geometry }) {
       if (compute) return { compute: true, workgroupSize };
       const activeFramebuffer = this.activeFramebuffer();
       const format = activeFramebuffer
@@ -1408,8 +1408,21 @@ function rendererWebGPU(p5, fn) {
         format,
         depthFormat,
         clipping,
-        clipApplied
+        clipApplied,
+        vertexPropertySizes: this._getVertexPropertySizes(shader, geometry)
       };
+    }
+
+    // Each shape can set a different number of values for the same vertex
+    // property (e.g. 3 numbers for a vec4), which needs a different pipeline.
+    _getVertexPropertySizes(shader, geometry) {
+      return this._getVertexBuffers(shader)
+        .filter(def => def.isVertexProperty)
+        .map(
+          ({ attr, size }) =>
+            geometry.userVertexProperties?.[attr]?.getDataSize() ?? size
+        )
+        .join(',');
     }
 
     _shaderOptionsDifferent(newOptions) {
@@ -1461,16 +1474,17 @@ function rendererWebGPU(p5, fn) {
         format,
         depthFormat,
         clipping,
-        clipApplied
+        clipApplied,
+        vertexPropertySizes
       }) => {
-        const key = `${topology}_${blendMode}_${sampleCount}_${format}_${depthFormat}_${clipping}_${clipApplied}`;
+        const key = `${topology}_${blendMode}_${sampleCount}_${format}_${depthFormat}_${clipping}_${clipApplied}_${vertexPropertySizes}`;
         if (!shader._pipelineCache.has(key)) {
           const pipeline = device.createRenderPipeline({
             layout: shader._pipelineLayout,
             vertex: {
               module: shader.vertModule,
               entryPoint: 'main',
-              buffers: this._getVertexLayout(shader)
+              buffers: this._getVertexLayout(shader, vertexPropertySizes)
             },
             fragment: {
               module: shader.fragModule,
@@ -1820,19 +1834,15 @@ function rendererWebGPU(p5, fn) {
 
     _applyColorBlend() {}
 
-    _getVertexLayout(shader) {
+    _getVertexLayout(shader, vertexPropertySizes) {
       const layouts = [];
+      const propertySizes = vertexPropertySizes.split(',').map(Number);
 
-      for (const attrName in shader.attributes) {
-        const attr = shader.attributes[attrName];
-        if (!attr || attr.location === -1) continue;
-        // Get the vertex buffer info associated with this attribute
-        const renderBuffer =
-          this.buffers[shader.shaderType].find(buf => buf.attr === attrName) ||
-          this.buffers.user.find(buf => buf.attr === attrName);
-        if (!renderBuffer) continue;
-
-        const { size } = renderBuffer;
+      // Batched draws build their pipeline after buffers.user is cleared, so
+      // use the buffer list that was saved when the draw was recorded.
+      for (const def of this._getVertexBuffers(shader)) {
+        const { attr } = def;
+        const size = def.isVertexProperty ? propertySizes.shift() : def.size;
         // Convert from the number of floats (e.g. 3) to a recognized WebGPU
         // format (e.g. "float32x3")
         const format = this._getFormatFromSize(size);
@@ -1842,7 +1852,7 @@ function rendererWebGPU(p5, fn) {
           stepMode: 'vertex',
           attributes: [
             {
-              shaderLocation: attr.location,
+              shaderLocation: shader.attributes[attr].location,
               offset: 0,
               format
             }
@@ -1851,7 +1861,6 @@ function rendererWebGPU(p5, fn) {
       }
       return layouts;
     }
-
     _getVertexBuffers(shader) {
       if (!shader._vertexBuffers) {
         const buffers = [];
@@ -1859,6 +1868,18 @@ function rendererWebGPU(p5, fn) {
         for (const attrName in shader.attributes) {
           const attr = shader.attributes[attrName];
           if (!attr || attr.location === -1) continue;
+
+          if (shader.hooks.vertexProperties?.some(p => p.name === attrName)) {
+            // This list is saved for the whole shader, but each shape can set
+            // the property differently or not at all, so only save the size the
+            // shader declares.
+            buffers.push({
+              attr: attrName,
+              size: attr.size / 4,
+              isVertexProperty: true
+            });
+            continue;
+          }
 
           // Get the vertex buffer info associated with this attribute
           const renderBuffer =
@@ -1873,6 +1894,29 @@ function rendererWebGPU(p5, fn) {
       }
 
       return shader._vertexBuffers;
+    }
+
+    // Returns the GPU buffer to bind for an attribute. Shapes that don't set a
+    // vertex property read zeros for it.
+    _getAttributeBuffer(def, geometry, buffers) {
+      if (!def.isVertexProperty) return buffers[def.dst];
+
+      const property = geometry.userVertexProperties?.[def.attr];
+      if (property) return buffers[property.getDstName()];
+
+      const vertexCount = Math.max(
+        geometry.vertices.length,
+        (geometry.lineVertices?.length || 0) / 3
+      );
+      const size = Math.max(vertexCount * def.size * 4, 4);
+      if (!this._zeroVertexBuffer || this._zeroVertexBuffer.size < size) {
+        // WebGPU fills new buffers with zeros
+        this._zeroVertexBuffer = this.device.createBuffer({
+          size,
+          usage: GPUBufferUsage.VERTEX
+        });
+      }
+      return this._zeroVertexBuffer;
     }
 
     _getFormatFromSize(size) {
@@ -2532,7 +2576,7 @@ function rendererWebGPU(p5, fn) {
       this.setupShaderBindGroups(
         currentShader,
         passEncoder,
-        { mode, buffers },
+        { mode, shader: currentShader, geometry },
         batch
       );
       this._encodeDraw(
@@ -2758,7 +2802,7 @@ function rendererWebGPU(p5, fn) {
         jointRange,
         vertexBuffers: (
           shader._vertexBuffers || this._getVertexBuffers(shader)
-        ).map(buffer => buffers[buffer.dst]),
+        ).map(def => this._getAttributeBuffer(def, geometry, buffers)),
         indexBuffer: buffers.indexBuffer,
         faceCount: geometry.faces.length,
         vertexCount: geometry.vertices.length,
@@ -2885,7 +2929,7 @@ function rendererWebGPU(p5, fn) {
     }
 
     _batchDraw(geometry, buffers, shader, mode, jointRange) {
-      const shaderOptions = this._shaderOptions({ mode, buffers });
+      const shaderOptions = this._shaderOptions({ mode, shader, geometry });
       const { chunk, slot } = this._allocModelSlot(shader, false);
 
       const prev = this._pendingBatch;
@@ -2900,7 +2944,7 @@ function rendererWebGPU(p5, fn) {
         prev.captured.jointRange?.first === jointRange?.first &&
         prev.captured.jointRange?.count === jointRange?.count &&
         this._batchOptionsMatch(prev.shaderOptions, shaderOptions) &&
-        this._batchVertexBuffersMatch(prev, shader, buffers)
+        this._batchVertexBuffersMatch(prev, shader, geometry, buffers)
       ) {
         prev.count++;
         return;
@@ -2938,10 +2982,11 @@ function rendererWebGPU(p5, fn) {
       return true;
     }
 
-    _batchVertexBuffersMatch(batch, shader, buffers) {
+    _batchVertexBuffersMatch(batch, shader, geometry, buffers) {
       const defs = shader._vertexBuffers || this._getVertexBuffers(shader);
       for (let i = 0; i < defs.length; i++) {
-        if (batch.vertexBuffers[i] !== buffers[defs[i].dst]) return false;
+        const buffer = this._getAttributeBuffer(defs[i], geometry, buffers);
+        if (batch.vertexBuffers[i] !== buffer) return false;
       }
       return true;
     }
@@ -3026,13 +3071,13 @@ function rendererWebGPU(p5, fn) {
       this.setupShaderBindGroups(
         currentShader,
         passEncoder,
-        { mode, buffers },
+        { mode, shader: currentShader, geometry },
         this._singleModelBatch(currentShader)
       );
       for (const buffer of currentShader._vertexBuffers ||
         this._getVertexBuffers(currentShader)) {
         const location = currentShader.attributes[buffer.attr].location;
-        const gpuBuffer = buffers[buffer.dst];
+        const gpuBuffer = this._getAttributeBuffer(buffer, geometry, buffers);
         passEncoder.setVertexBuffer(location, gpuBuffer, 0);
       }
 
@@ -4470,6 +4515,68 @@ ${hookUniformFields}}
         }
       }
 
+      // vertexProperty() attributes are members of the vertex input struct.
+      // Hooks read them through private globals, and fragment hooks through
+      // varyings. Chained modify() calls can list a property more than once.
+      const vertexProperties = new Map();
+      for (const prop of shader.hooks.vertexProperties || []) {
+        const existing = vertexProperties.get(prop.name);
+        vertexProperties.set(prop.name, {
+          attribute: prop.attribute,
+          varying: existing?.varying || prop.varying
+        });
+      }
+      const propStructParam = getMainStructParameter(main);
+      for (const [name, { attribute, varying }] of vertexProperties) {
+        if (shaderType === 'vertex' && propStructParam) {
+          const { structName, inputName } = propStructParam;
+          const structRegex = new RegExp(
+            `struct\\s+${structName}\\s*\\{([^}]*)\\}`
+          );
+          let nextInputLoc = 0;
+          for (const match of (structRegex.exec(preMain)?.[1] || '').matchAll(
+            /@location\((\d+)\)/g
+          )) {
+            nextInputLoc = Math.max(nextInputLoc, parseInt(match[1]) + 1);
+          }
+          preMain = preMain.replace(
+            structRegex,
+            (match, body) =>
+              `struct ${structName} {${body}\n@location(${nextInputLoc}) ${attribute},\n}`
+          );
+          preMain += `var<private> ${attribute};\n`;
+          postMain = `\n  ${name} = ${inputName}.${name};\n` + postMain;
+
+          if (varying) {
+            const [varyingName] = varying.split(':').map(s => s.trim());
+            const outLoc = this._getNextAvailableLocation(preMain, 'vertex');
+            preMain = preMain.replace(
+              /struct\s+VertexOutput\s+\{([^}]*)\}/,
+              (match, body) =>
+                `struct VertexOutput {${body}\n@location(${outLoc}) ${varying},\n}`
+            );
+            const returnMatch = postMain.match(/return\s+(\w+)\s*;/);
+            if (returnMatch) {
+              postMain = postMain.replace(
+                /(return\s+\w+\s*;)/g,
+                `${returnMatch[1]}.${varyingName} = ${name};\n  $1`
+              );
+            }
+          }
+        } else if (shaderType === 'fragment' && varying && propStructParam) {
+          const [varyingName] = varying.split(':').map(s => s.trim());
+          const inLoc = this._getNextAvailableLocation(preMain, 'fragment');
+          preMain = preMain.replace(
+            /struct\s+FragmentInput\s+\{([^}]*)\}/,
+            (match, body) =>
+              `struct FragmentInput {${body}\n@location(${inLoc}) ${varying},\n}`
+          );
+          preMain += `var<private> ${varying};\n`;
+          postMain =
+            `\n  ${varyingName} = ${propStructParam.inputName}.${varyingName};\n` +
+            postMain;
+        }
+      }
       let hooks = '';
       let defines = '';
       if (shader.hooks.declarations) {

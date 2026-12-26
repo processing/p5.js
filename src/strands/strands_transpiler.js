@@ -77,6 +77,18 @@ function nodeIsUniform(ancestor) {
   );
 }
 
+function nodeIsVertexProperty(node) {
+  const isVertexPropertyName = name => /^vertexProperty[A-Z]/.test(name ?? '');
+  return (
+    node &&
+    node.type === 'CallExpression' &&
+    ((node.callee?.type === 'Identifier' &&
+      isVertexPropertyName(node.callee.name)) ||
+      (node.callee?.type === 'MemberExpression' &&
+        isVertexPropertyName(node.callee.property?.name)))
+  );
+}
+
 function nodeIsUniformCallbackFn(node, names) {
   if (!names?.size) return false;
   if (node.type === 'FunctionDeclaration' && names.has(node.id?.name))
@@ -750,6 +762,12 @@ const ASTCallbacks = {
         node.init.arguments.unshift(uniformNameLiteral);
       }
     }
+
+    if (nodeIsVertexProperty(node.init) && node.init.arguments.length === 0) {
+      // Use the variable name as-is so it matches the vertexProperty() buffer
+      node.init.arguments.unshift({ type: 'Literal', value: node.id.name });
+    }
+
     if (nodeIsVarying(node.init)) {
       // Only inject the variable name if the first argument isn't already a string
       if (

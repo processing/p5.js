@@ -3,7 +3,7 @@ import randomWGSL from './shaders/functions/randomWGSL';
 import randomVertWGSL from './shaders/functions/randomVertWGSL';
 import randomComputeWGSL from './shaders/functions/randomComputeWGSL';
 import inverseWGSL from './shaders/functions/inverseWGSL';
-import { NodeType, OpCodeToSymbol, BlockType, OpCode, NodeTypeToName, isStructType, BaseType, StatementType, DataType, INSTANCE_ID_VARYING_NAME, HOOK_PARAM_PREFIX, formatFloatLiteral } from "../strands/ir_types";
+import { NodeType, OpCodeToSymbol, BlockType, OpCode, NodeTypeToName, isStructType, BaseType, StatementType, DataType, INSTANCE_ID_VARYING_NAME, VERTEX_PROPERTY_VARYING_PREFIX, HOOK_PARAM_PREFIX, formatFloatLiteral } from "../strands/ir_types";
 import { getNodeDataFromID, extractNodeTypeInfo } from "../strands/ir_dag";
 import * as FES from '../strands/strands_FES';
 import * as build from '../strands/ir_builders';
@@ -553,6 +553,25 @@ export const wgslBackend = {
           }
         }
 
+        // Fragment hooks can't read attributes, so they read a varying that
+        // the vertex shader fills in from the attribute
+        if (
+          generationContext.shaderContext &&
+          generationContext.strandsContext?.vertexProperties?.has(
+            node.identifier
+          )
+        ) {
+          const vertexProperty =
+            generationContext.strandsContext.vertexProperties.get(
+              node.identifier
+            );
+          if (generationContext.shaderContext === 'fragment') {
+            vertexProperty.usedInFragment = true;
+            return `${VERTEX_PROPERTY_VARYING_PREFIX}${node.identifier}`;
+          }
+          vertexProperty.usedInVertex = true;
+        }
+
         // Detect instanceID usage in fragment context and rewrite to varying name
         if (
           node.identifier === this.instanceIdReference() &&
@@ -862,6 +881,17 @@ export const wgslBackend = {
       declaration: `${INSTANCE_ID_VARYING_NAME}: i32`,
       source: 'i32(instanceID)',
       interpolation: 'flat'
+    };
+  },
+
+  generateVertexProperty(name, typeInfo, readInFragment) {
+    const typeName = this.getTypeName(typeInfo.baseType, typeInfo.dimension);
+    return {
+      name,
+      attribute: `${name}: ${typeName}`,
+      varying: readInFragment
+        ? `${VERTEX_PROPERTY_VARYING_PREFIX}${name}: ${typeName}`
+        : null
     };
   }
 };

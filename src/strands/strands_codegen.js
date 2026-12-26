@@ -161,6 +161,18 @@ export function generateShaderCode(strandsContext) {
     hooksObj.instanceIDVarying = backend.generateInstanceIDVarying();
   }
 
+  // Declare each vertex property a hook reads. Fragment reads also need a
+  // varying, which the vertex shader fills in from the attribute.
+  // vertexProperty() attributes go in their own hook key rather than
+  // vertexDeclarations, so they survive chained modify() calls
+  hooksObj.vertexProperties = [];
+  for (const [name, info] of strandsContext.vertexProperties || []) {
+    if (!info.usedInVertex && !info.usedInFragment) continue;
+    hooksObj.vertexProperties.push(
+      backend.generateVertexProperty(name, info.typeInfo, info.usedInFragment)
+    );
+  }
+
   hooksObj.vertexDeclarations = [...vertexDeclarations].join('\n');
   hooksObj.fragmentDeclarations = [...fragmentDeclarations].join('\n');
   hooksObj.computeDeclarations = [...computeDeclarations].join('\n');
