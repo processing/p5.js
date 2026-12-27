@@ -224,7 +224,7 @@ suite('Calculation', function () {
       result = mockP5Prototype.mag(2, 3);
       assert.typeOf(result, 'number');
     });
-    test('should return correct magitude', function () {
+    test('should return correct magnitude', function () {
       result = mockP5Prototype.mag(2, 3);
       assert.approximately(result, 3.605551, 0.000001); // Math.hypot(2, 3)
     });
@@ -253,7 +253,7 @@ suite('Calculation', function () {
       assert.approximately(mockP5Prototype.map(-1, 0, 1, 10, 11), 9, 0.01);
       assert.approximately(mockP5Prototype.map(2, 0, 1, 20, 10), 0, 0.01);
     });
-    test('shaould clamp correctly', function () {
+    test('should clamp correctly', function () {
       assert.approximately(mockP5Prototype.map(1, 0, 10, 0, 20, true), 2, 0.01);
 
       assert.approximately(
@@ -374,12 +374,12 @@ suite('Calculation', function () {
       assert.typeOf(mockP5Prototype.constrain, 'function');
     });
 
-    test('should return same number', function () {
+    test('should return lower bound', function () {
       result = mockP5Prototype.constrain(1, 3, 5);
       assert.equal(result, 3);
     });
 
-    test('should return lower bound', function () {
+    test('should return same number', function () {
       result = mockP5Prototype.constrain(1, -1, 5);
       assert.equal(result, 1);
     });
@@ -397,7 +397,7 @@ suite('Calculation', function () {
       assert.typeOf(mockP5Prototype.sq, 'function');
     });
 
-    test('should return sauare value', function () {
+    test('should return square value', function () {
       result = mockP5Prototype.sq(10);
       assert.equal(result, 100);
     });
