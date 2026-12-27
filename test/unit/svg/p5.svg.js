@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import p5 from '../../../src/app.js';
 import { SVGExportAddon } from '../../../src/shape/svg/svg_export.js';
 import svg from '../../../src/shape/svg/p5.svg.js';
 import { FES } from '../../../src/friendly_errors/fes.js';
@@ -916,3 +917,55 @@ suite('Lifecycle & Automatic SVG Export (saveSVG overload)', function() {
 
 });
 
+
+suite('shape() replay with colorMode', function () {
+  let myp5;
+
+  beforeAll(function () {
+    return new Promise(resolve => {
+      new p5(function (p) {
+        p.setup = function () {
+          myp5 = p;
+          resolve();
+        };
+      });
+    });
+  });
+
+  afterAll(function () {
+    myp5.remove();
+  });
+
+  beforeEach(function () {
+    myp5.createCanvas(20, 20);
+    myp5.pixelDensity(1);
+    myp5.colorMode(myp5.RGB);
+  });
+
+  test('imported SVG keeps its fill colour in HSB and HSL', function () {
+    const s = myp5.createSVG(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20">' +
+      '<rect width="20" height="20" fill="red"/></svg>'
+    );
+    for (const mode of [myp5.HSB, myp5.HSL]) {
+      myp5.colorMode(myp5.RGB);
+      myp5.background(255);
+      myp5.colorMode(mode);
+      myp5.shape(s);
+      assert.deepEqual(myp5.get(10, 10), [255, 0, 0, 255]);
+    }
+  });
+
+  test('shape recorded in HSB replays with the same colours', function () {
+    myp5.colorMode(myp5.HSB);
+    const rec = myp5.buildShape(() => {
+      myp5.background(120, 100, 100);
+      myp5.stroke(240, 100, 100);
+      myp5.strokeWeight(10);
+      myp5.line(0, 5, 20, 5);
+    });
+    myp5.shape(rec);
+    assert.deepEqual(myp5.get(10, 15), [0, 255, 0, 255]);
+    assert.deepEqual(myp5.get(10, 5), [0, 0, 255, 255]);
+  });
+});
