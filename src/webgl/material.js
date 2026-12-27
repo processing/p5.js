@@ -2659,6 +2659,20 @@ function material(p5, fn) {
 
     return this;
   };
+   /**
+   * Frees the GPU memory used by a texture (such as a `p5.Image`,
+   * `p5.Graphics`, or media element) in WebGL mode.
+   * The source object can still be drawn again later; it will simply
+   * re-upload its texture to the GPU on the next draw.
+   * Note: `freeTexture()` can only be used in WebGL mode.
+   * @method freeTexture 
+   * @param {p5.Image|p5.Graphics|p5.MediaElement|ImageData} tex Texture source
+   * whose GPU resources should be freed.
+   */
+  fn.freeTexture = function (tex) {
+    this._assert3d('freeTexture');
+    this._renderer.freeTexture(tex);
+  };
 
   /**
    * Sets a normal map to add surface detail to shapes under lighting.

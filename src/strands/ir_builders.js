@@ -671,6 +671,8 @@ export function primitiveConstructorNode(strandsContext, typeInfo, dependsOn) {
     .flat(Infinity)
     .map(a => {
       if (
+        // WGSL rejects mixed types like vec3<i32>(f32, ...).
+        typeInfo.baseType !== BaseType.INT &&
         a.isStrandsNode &&
         a.typeInfo().baseType === BaseType.INT &&
         // TODO: handle ivec inputs instead of just int scalars
@@ -934,104 +936,96 @@ export function swizzleTrap(id, dimension, strandsContext, onRebind) {
       }
     },
     set(target, property, value, receiver) {
-      for (const swizzleSet of swizzleSets) {
-        const chars = [...property];
-        const valid =
-          chars.every(c => swizzleSet.includes(c)) &&
-          new Set(chars).size === chars.length &&
-          target.dimension >= chars.length;
-        if (!valid) continue;
-
-        const dim = target.dimension;
-
-        // lanes are the underlying values of the target vector
-        //  e.g. lane 0 holds the value aliased by 'x', 'r', and 's'
-        // the lanes array is in the 'correct' order
-        const lanes = new Array(dim);
-        for (let i = 0; i < dim; i++) {
-          const { id, dimension } = swizzleNode(
-            strandsContext,
-            target,
-            'xyzw'[i]
-          );
-          lanes[i] = createStrandsNode(id, dimension, strandsContext);
-        }
-
-        // The scalars array contains the individual components of the users values.
-        // This may not be the most efficient way, as we swizzle each component individually,
-        // so that .xyz becomes .x, .y, .z
-        let scalars = [];
-        if (value?.isStrandsNode) {
-          if (value.dimension === 1) {
-            scalars = Array(chars.length).fill(value);
-          } else if (value.dimension === chars.length) {
-            for (let k = 0; k < chars.length; k++) {
-              const { id, dimension } = swizzleNode(
-                strandsContext,
-                value,
-                'xyzw'[k]
-              );
-              scalars.push(createStrandsNode(id, dimension, strandsContext));
-            }
-          } else {
-            FES.dimensionMismatchError(
-              chars.length,
-              value.dimension,
-              `${target._originalIdentifier || 'value'}.${property}`
-            );
-          }
-        } else if (Array.isArray(value)) {
-          const flat = value.flat(Infinity);
-          if (flat.length === 1) {
-            scalars = Array(chars.length).fill(flat[0]);
-          } else if (flat.length === chars.length) {
-            scalars = flat;
-          } else {
-            FES.userError(
-              'type error',
-              `Swizzle assignment: RHS length ${flat.length} does not match ${chars.length}.`
-            );
-          }
-        } else if (typeof value === 'number') {
-          scalars = Array(chars.length).fill(value);
-        } else {
-          FES.userError(
-            'type error',
-            `Unsupported RHS for swizzle assignment: ${value}`
-          );
-        }
-
-        // The canonical index refers to the actual value's position in the vector lanes
-        // i.e. we are finding (3,2,1) from .zyx
-        // We set the correct value in the lanes array
-        for (let j = 0; j < chars.length; j++) {
-          const canonicalIndex = swizzleSet.indexOf(chars[j]);
-          lanes[canonicalIndex] = scalars[j];
-        }
-
-        const orig = DAG.getNodeDataFromID(strandsContext.dag, target.id);
-        const baseType = orig?.baseType ?? BaseType.FLOAT;
-        const { id: newID } = primitiveConstructorNode(
-          strandsContext,
-          { baseType, dimension: dim },
-          lanes
-        );
-
-        target.id = newID;
-
-        // If we swizzle assign on a struct component i.e.
-        //   inputs.position.rg = [1, 2]
-        // The onRebind callback will update the structs components so that it refers to the new values,
-        // and make a new ID for the struct with these new values
-        if (typeof onRebind === 'function') {
-          onRebind(newID);
-        }
-        return true;
+      const lanes = swizzleWriteLanes(property, target.dimension);
+      if (!lanes) {
+        return Reflect.set(...arguments);
       }
-      return Reflect.set(...arguments);
+      const { id: newID } = swizzleWriteNode(
+        strandsContext,
+        target,
+        lanes,
+        value,
+        `${target._originalIdentifier || 'value'}.${property}`
+      );
+
+      target.id = newID;
+
+      if (typeof onRebind === 'function') {
+        onRebind(newID);
+      }
+      return true;
     }
   };
   return trap;
+}
+
+export function swizzleWriteLanes(property, dimension) {
+  if (typeof property !== 'string' || property.length === 0) return null;
+  const chars = [...property];
+  const swizzleSet = ['xyzw', 'rgba', 'stpq'].find(set =>
+    chars.every(c => set.includes(c))
+  );
+  if (!swizzleSet) return null;
+  const lanes = chars.map(c => swizzleSet.indexOf(c));
+  if (new Set(lanes).size !== lanes.length) return null;
+  if (lanes.some(lane => lane >= dimension)) return null;
+  return lanes;
+}
+
+// The whole vector after `value` is written to `lanes`.
+export function swizzleWriteNode(strandsContext, target, lanes, value, name) {
+  const dim = target.dimension;
+  const laneValues = new Array(dim);
+  for (let i = 0; i < dim; i++) {
+    const { id, dimension } = swizzleNode(strandsContext, target, 'xyzw'[i]);
+    laneValues[i] = createStrandsNode(id, dimension, strandsContext);
+  }
+
+  // Not the most efficient, as each component is swizzled out separately.
+  let scalars = [];
+  if (value?.isStrandsNode) {
+    if (value.dimension === 1) {
+      scalars = Array(lanes.length).fill(value);
+    } else if (value.dimension === lanes.length) {
+      for (let k = 0; k < lanes.length; k++) {
+        const { id, dimension } = swizzleNode(strandsContext, value, 'xyzw'[k]);
+        scalars.push(createStrandsNode(id, dimension, strandsContext));
+      }
+    } else {
+      FES.dimensionMismatchError(lanes.length, value.dimension, name);
+    }
+  } else if (Array.isArray(value)) {
+    const flat = value.flat(Infinity);
+    if (flat.length === 1) {
+      scalars = Array(lanes.length).fill(flat[0]);
+    } else if (flat.length === lanes.length) {
+      scalars = flat;
+    } else {
+      FES.userError(
+        'type error',
+        `Swizzle assignment: RHS length ${flat.length} does not match ${lanes.length}.`
+      );
+    }
+  } else if (typeof value === 'number') {
+    scalars = Array(lanes.length).fill(value);
+  } else {
+    FES.userError(
+      'type error',
+      `Unsupported RHS for swizzle assignment: ${value}`
+    );
+  }
+
+  for (let j = 0; j < lanes.length; j++) {
+    laneValues[lanes[j]] = scalars[j];
+  }
+
+  const orig = DAG.getNodeDataFromID(strandsContext.dag, target.id);
+  const baseType = orig?.baseType ?? BaseType.FLOAT;
+  return primitiveConstructorNode(
+    strandsContext,
+    { baseType, dimension: dim },
+    laneValues
+  );
 }
 
 export function arrayAccessNode(

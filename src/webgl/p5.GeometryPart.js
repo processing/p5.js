@@ -345,6 +345,9 @@ class GeometryPart {
     ]) {
       this.dirtyFlags[name] = true;
     }
+    // The webgpu combined fill/stroke buffer needs its own flag, since the ones
+    // above get cleared when the stroke is uploaded by itself
+    this.dirtyFlags.jointLineVertices = true;
     this._hasStrokeTransparency = undefined;
 
     const potentialCaps = new Map();
