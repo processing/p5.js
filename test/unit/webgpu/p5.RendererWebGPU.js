@@ -724,6 +724,30 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
     }
   });
 
+  suite('blendMode()', function () {
+    // White background, cyan square. Expected colours match WEBGL.
+    const cases = [
+      ['MULTIPLY', [0, 255, 255]],
+      ['SCREEN', [255, 255, 255]],
+      ['EXCLUSION', [255, 0, 0]]
+    ];
+    for (const [mode, expected] of cases) {
+      test(`${mode} blends with the background`, async function () {
+        myp5.pixelDensity(1);
+        myp5.background(255);
+        myp5.blendMode(myp5[mode]);
+        myp5.noStroke();
+        myp5.fill(0, 255, 255);
+        myp5.plane(40, 40);
+        myp5.blendMode(myp5.BLEND);
+        const [r, g, b] = await myp5.get(25, 25);
+        expect(r).to.be.closeTo(expected[0], 2);
+        expect(g).to.be.closeTo(expected[1], 2);
+        expect(b).to.be.closeTo(expected[2], 2);
+      });
+    }
+  });
+
   suite('noSmooth()', function () {
     test('disables antialiasing on the main canvas framebuffer', async function () {
       await myp5.noSmooth();
