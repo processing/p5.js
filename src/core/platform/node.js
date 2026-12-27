@@ -77,7 +77,7 @@ export function mountFontFace(face) {
 }
 
 // ngpu
-import { Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } from "ngpu";
+import { Canvas, OffscreenCanvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } from "ngpu";
 export const ngpu = {
-  Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode
+  Canvas, OffscreenCanvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode
 };

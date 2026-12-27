@@ -56,6 +56,7 @@ export const isCanvasElement = (data) => data instanceof HTMLCanvasElement;
 
 // TODO is this the right API?
 export const markP5Canvas = (elt, id) => {
+  if (elt instanceof OffscreenCanvas) return;
   elt.id = id;
   elt.classList.add("p5Canvas");
 };
@@ -66,6 +67,7 @@ export const disableTouchActions = (elt) => {
 
 // TODO is this the right API?
 export const setCanvasSize = (elt, w, h, density) => {
+  if (elt instanceof OffscreenCanvas) return;
   elt.width = w * density;
   elt.height = h * density;
   elt.style.width = `${w}px`;
@@ -74,6 +76,7 @@ export const setCanvasSize = (elt, w, h, density) => {
 
 // TODO is this the right API?
 export const attachCanvas = (elt, userNode) => {
+  if (elt instanceof OffscreenCanvas) return;
   if (userNode) {
     // user input node case
     userNode.appendChild(elt);
@@ -147,6 +150,7 @@ export async function mountFontFace(face) {
 
 export const ngpu = {
   Canvas: null,
+  OffscreenCanvas,
   gpu: navigator.gpu,
   // These are individually defined to accommodate Linux not supporting WebGPU yet
   GPUTextureUsage: globalThis.GPUTextureUsage,

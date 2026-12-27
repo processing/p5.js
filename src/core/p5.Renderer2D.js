@@ -16,16 +16,12 @@ import { MainCanvasTextMeasurer } from '../type/canvasTextMeasurer';
 class Renderer2D extends Renderer {
   constructor(pInst, w, h, isMainCanvas, elt, attributes = {}) {
     super(pInst, w, h, isMainCanvas);
-
-    this.canvas = this.elt = elt || document.createElement('canvas');
+    this.canvas = this.elt = (isMainCanvas ? (elt || document.createElement('canvas')) : new OffscreenCanvas(w, h));
 
     if (isMainCanvas) {
       // for pixel method sharing with pimage
       this._pInst._curElement = this;
       this._pInst.canvas = this.canvas;
-    } else {
-      // hide if offscreen buffer by default
-      this.canvas.style.display = 'none';
     }
 
     markP5Canvas(

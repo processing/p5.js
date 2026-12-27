@@ -39,7 +39,7 @@ const FRAME_STATE = {
 };
 
 function rendererWebGPU(p5, fn, lifecycles) {
-  const { Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } = ngpu;
+  const { Canvas, OffscreenCanvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } = ngpu;
   const { lineDefs } = getStrokeDefs((n, v, t) => `const ${n}: ${t} = ${v};\n`);
 
   // RendererWebGPU depends on these other classes being set up prior,
@@ -779,7 +779,11 @@ function rendererWebGPU(p5, fn, lifecycles) {
     constructor(pInst, w, h, isMainCanvas, elt) {
       let canvasEl = elt;
       if (!canvasEl && Canvas) {
-        canvasEl = new Canvas({ width: w, height: h });
+        if (isMainCanvas) {
+          canvasEl = new Canvas({ width: w, height: h });
+        } else {
+          canvasEl = new OffscreenCanvas(w, h);
+        }
       }
       super(pInst, w, h, isMainCanvas, canvasEl);
 

@@ -341,7 +341,7 @@ function rendering(p5, fn) {
    * @param  {Number} width width of the graphics buffer.
    * @param  {Number} height height of the graphics buffer.
    * @param  {(P2D|WEBGL)} [renderer] either P2D or WEBGL. Defaults to P2D.
-   * @param  {HTMLCanvasElement} [canvas] existing canvas element that should be
+   * @param  {HTMLCanvasElement|OffscreenCanvas} [canvas] existing canvas element that should be
    *                                      used for the graphics buffer..
    * @return {p5.Graphics} new graphics buffer.
    *
@@ -407,7 +407,7 @@ function rendering(p5, fn) {
    * @method createGraphics
    * @param  {Number} width
    * @param  {Number} height
-   * @param  {HTMLCanvasElement} [canvas]
+   * @param  {HTMLCanvasElement|OffscreenCanvas} [canvas]
    * @return {p5.Graphics}
    */
   fn.createGraphics = function (w, h, ...args) {
@@ -415,11 +415,13 @@ function rendering(p5, fn) {
      * args[0] is expected to be renderer
      * args[1] is expected to be canvas
      */
-    if (args[0] instanceof HTMLCanvasElement) {
-      args[1] = args[0];
-      args[0] = constants.P2D;
-    }
-    // p5._validateParameters('createGraphics', arguments);
+    // if (
+    //   args[0] instanceof HTMLCanvasElement ||
+    //   args[0] instanceof OffscreenCanvas
+    // ) {
+    //   args[1] = args[0];
+    //   args[0] = constants.P2D;
+    // }
     return new p5.Graphics(w, h, args[0], this, args[1]);
   };
 
