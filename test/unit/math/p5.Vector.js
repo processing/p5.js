@@ -2235,6 +2235,28 @@ suite('p5.Vector', function () {
         expect(Vector.equals(a1, a2)).to.be.true;
       });
 
+      test('should not trigger friendly error when valid array is first argument', function () {
+        FESCalled = false;
+        expect(Vector.equals([1, 2], [1, 2])).to.be.true;
+        expect(FESCalled).to.be.false;
+
+        FESCalled = false;
+        expect(Vector.equals([1, 2], [1, 3])).to.be.false;
+        expect(FESCalled).to.be.false;
+
+        FESCalled = false;
+        expect(Vector.equals([0, -1, 1], new Vector(0, -1, 1))).to.be.true;
+        expect(FESCalled).to.be.false;
+
+        FESCalled = false;
+        expect(Vector.equals(new Vector(0, -1, 1), [0, -1, 1])).to.be.true;
+        expect(FESCalled).to.be.false;
+
+        FESCalled = false;
+        expect(Vector.equals([], [])).to.be.true;
+        expect(FESCalled).to.be.false;
+      });
+
       test('should be symmetric when dimensions differ', function () {
         const v3d = new Vector(1, 2, 3);
         const v4d = new Vector(1, 2, 3, 4);

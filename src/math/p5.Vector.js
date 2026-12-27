@@ -3657,8 +3657,8 @@ class Vector {
     let v;
     if (v1 instanceof Vector) {
       v = v1;
-    } else if (v1 instanceof Array) {
-      v = new Vector().set(v1);
+    } else if (Array.isArray(v1)) {
+      v = new Vector(0).set(v1);
     } else {
       this._friendlyError(
         'The v1 parameter should be of type Array or p5.Vector',
