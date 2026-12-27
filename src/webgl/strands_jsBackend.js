@@ -525,6 +525,14 @@ export function createCpuHelpers(pInst) {
     return item[field.name].values.slice();
   };
 
+  // Borrow the stored components for a direct use by an operation that reads
+  // them immediately without mutating or retaining them.
+  const readVectorFieldRef = (buffer, index, field) => {
+    const item = buffer.data[index];
+    checkIndex(item, index);
+    return item[field.name].values;
+  };
+
   const readColorField = (buffer, index, field) => {
     const item = buffer.data[index];
     checkIndex(item, index);
@@ -925,6 +933,7 @@ export function createCpuHelpers(pInst) {
     writeArray,
     readNumberField,
     readVectorField,
+    readVectorFieldRef,
     readColorField,
     readArrayField,
     writeNumberField,
@@ -987,7 +996,7 @@ function fieldReference(g, bufferName, fieldName) {
   return `__fields[${JSON.stringify(bufferName)}][${JSON.stringify(fieldName)}]`;
 }
 
-function emitExpression(g, dag, nodeID) {
+function emitExpression(g, dag, nodeID, borrowVector = false) {
   if (g.tempNames[nodeID] !== undefined) return g.tempNames[nodeID];
   const node = getNodeDataFromID(dag, nodeID);
   switch (node.nodeType) {
@@ -1031,7 +1040,7 @@ function emitExpression(g, dag, nodeID) {
           );
         }
         const deps = (node.dependsOn || []).map(dep =>
-          emitExpression(g, dag, dep)
+          emitExpression(g, dag, dep, true)
         );
         return `H.vec(${JSON.stringify(node.baseType)}, ${node.dimension}, [${deps.join(', ')}])`;
       }
@@ -1053,7 +1062,7 @@ function emitExpression(g, dag, nodeID) {
         );
       }
       if (node.opCode === OpCode.Unary.SWIZZLE) {
-        const parent = emitExpression(g, dag, node.dependsOn[0]);
+        const parent = emitExpression(g, dag, node.dependsOn[0], true);
         if (node.swizzle.length === 1) {
           const channel = channelIndex(node.swizzle);
           return `H.swiz${'XYZW'[channel]}(${parent})`;
@@ -1061,20 +1070,20 @@ function emitExpression(g, dag, nodeID) {
         return `H.swiz(${parent}, ${JSON.stringify(node.swizzle)})`;
       }
       if (node.opCode === OpCode.Binary.ARRAY_ACCESS) {
-        return emitArrayRead(g, dag, node);
+        return emitArrayRead(g, dag, node, borrowVector);
       }
       if (
         node.opCode === OpCode.Unary.LOGICAL_NOT ||
         node.opCode === OpCode.Unary.NEGATE ||
         node.opCode === OpCode.Unary.PLUS
       ) {
-        return `H.unop(${node.opCode}, ${emitExpression(g, dag, node.dependsOn[0])})`;
+        return `H.unop(${node.opCode}, ${emitExpression(g, dag, node.dependsOn[0], node.opCode !== OpCode.Unary.PLUS)})`;
       }
       const binaryHelper = BINARY_OP_HELPERS[node.opCode];
       if (binaryHelper) {
         const [leftID, rightID] = node.dependsOn;
-        const left = emitExpression(g, dag, leftID);
-        const right = emitExpression(g, dag, rightID);
+        const left = emitExpression(g, dag, leftID, true);
+        const right = emitExpression(g, dag, rightID, true);
         const base =
           node.baseType === 'storage' ? BaseType.FLOAT : node.baseType;
         const fixedHelper = fixedBinaryHelperName(
@@ -1134,7 +1143,7 @@ function bufferNameOf(dag, bufferID, g) {
   return buffer.identifier;
 }
 
-function emitArrayRead(g, dag, node) {
+function emitArrayRead(g, dag, node, borrowVector = false) {
   const [bufferID, indexID] = node.dependsOn;
   const name = bufferNameOf(dag, bufferID, g);
   const index = emitExpression(g, dag, indexID);
@@ -1146,14 +1155,23 @@ function emitArrayRead(g, dag, node) {
         `Unsupported storage field kind "${field.kind}" in the CPU compute fallback.`
       );
     }
-    return `H.${readField}(__s[${JSON.stringify(name)}], ${index}, ${fieldReference(g, name, node.identifier)})`;
+    const helper =
+      borrowVector && field.kind === 'vector'
+        ? 'readVectorFieldRef'
+        : readField;
+    return `H.${helper}(__s[${JSON.stringify(name)}], ${index}, ${fieldReference(g, name, node.identifier)})`;
   }
   return `H.readArray(__s[${JSON.stringify(name)}], ${index})`;
 }
 
 function emitFunctionCall(g, dag, node) {
-  const args = (node.dependsOn || []).map(dep => emitExpression(g, dag, dep));
   const name = node.identifier;
+  // `mix` with a scalar bool selector returns one of its inputs directly, so
+  // keep borrowed vector reads from escaping through it.
+  const borrowVector = name !== 'mix';
+  const args = (node.dependsOn || []).map(dep =>
+    emitExpression(g, dag, dep, borrowVector)
+  );
   if (name === 'mod' && args.length === 2) {
     return `H.call("mod", [${args.join(', ')}])`;
   }

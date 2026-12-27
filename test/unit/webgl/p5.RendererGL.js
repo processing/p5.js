@@ -3867,6 +3867,120 @@ void main() {
         expect(emitted).not.to.include('{"name":');
       });
 
+      test('borrows direct vector field reads into operations', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage([
+          {
+            position: myp5.createVector(1, 2),
+            velocity: myp5.createVector(3, 4)
+          }
+        ]);
+        const out = myp5.createStorage(new Float32Array(2));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const dst = myp5.uniformStorage(out);
+            const i = myp5.index.x;
+            d[i].position = d[i].position + d[i].velocity;
+            dst[0] = d[i].position.y;
+            dst[1] = myp5.abs(d[i].position).x;
+          },
+          { myp5, data, out }
+        );
+        myp5.compute(shader, 1);
+        const result = await data.read();
+        expect(result[0].position.values).to.deep.equal([4, 6]);
+        expect(Array.from(await out.read())).to.deep.equal([6, 4]);
+        const emitted = shader._cpuComputeFn.toString();
+        expect(emitted).to.include('H.readVectorFieldRef(');
+        expect(emitted).not.to.include('H.readVectorField(');
+      });
+
+      test('copies vector field reads that outlive an operation', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage([
+          { position: myp5.createVector(1, 2) }
+        ]);
+        const out = myp5.createStorage(new Float32Array(4));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const dst = myp5.uniformStorage(out);
+            const i = myp5.index.x;
+            const p = d[i].position;
+            const q = +d[i].position;
+            d[i].position.x = 9;
+            dst[0] = p.x;
+            dst[1] = p.y;
+            dst[2] = q.x;
+            dst[3] = q.y;
+          },
+          { myp5, data, out }
+        );
+        myp5.compute(shader, 1);
+        const result = await data.read();
+        expect(result[0].position.values).to.deep.equal([9, 2]);
+        expect(Array.from(await out.read())).to.deep.equal([1, 2, 1, 2]);
+        expect(shader._cpuComputeFn.toString()).to.include(
+          'H.readVectorField('
+        );
+        expect(shader._cpuComputeFn.toString()).not.to.include(
+          'H.readVectorFieldRef('
+        );
+      });
+
+      test('keeps a copy for vector field reads passed to mix', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage([
+          { position: myp5.createVector(1, 2) }
+        ]);
+        const out = myp5.createStorage(new Float32Array(1));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const dst = myp5.uniformStorage(out);
+            const i = myp5.index.x;
+            dst[0] = myp5.mix(d[i].position, myp5.vec2(3, 4), true).x;
+          },
+          { myp5, data, out }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([3]);
+        const emitted = shader._cpuComputeFn.toString();
+        expect(emitted).to.include('H.call("mix", [H.readVectorField(');
+        expect(emitted).not.to.include('H.readVectorFieldRef(');
+      });
+
+      test('borrows vector field reads for pushes without aliasing list items', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage([
+          { position: myp5.createVector(1, 2) }
+        ]);
+        const list = myp5.createStorageList(4, {
+          position: myp5.createVector(0, 0)
+        });
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const dst = myp5.uniformStorage(list);
+            const i = myp5.index.x;
+            dst.push({ position: d[i].position });
+            dst.push({ position: d[i].position + myp5.vec2(1, 1) });
+            d[i].position.x = 9;
+          },
+          { myp5, data, list }
+        );
+        myp5.compute(shader, 1);
+        const result = await list.read();
+        expect(result.map(item => item.position.values)).to.deep.equal([
+          [1, 2],
+          [2, 3]
+        ]);
+        expect(shader._cpuComputeFn.toString()).to.include(
+          'H.makeStruct(["position"], [H.readVectorFieldRef('
+        );
+      });
+
       test('reports an out-of-bounds struct index', function () {
         myp5.createCanvas(10, 10, myp5.WEBGL);
         const particles = myp5.createStorage([
