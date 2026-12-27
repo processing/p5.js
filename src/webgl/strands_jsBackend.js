@@ -55,6 +55,185 @@ const BINARY_OP_HELPERS = {
   [OpCode.Binary.LOGICAL_OR]: 'logicalOr'
 };
 
+const FIXED_BINARY_DIM_SUFFIX = {
+  1: 'Scalar',
+  2: '2',
+  3: '3',
+  4: '4'
+};
+
+const FIXED_VECTOR_BINARY_OPS = new Set([
+  OpCode.Binary.ADD,
+  OpCode.Binary.SUBTRACT,
+  OpCode.Binary.MULTIPLY,
+  OpCode.Binary.DIVIDE,
+  OpCode.Binary.MODULO,
+  OpCode.Binary.EQUAL,
+  OpCode.Binary.NOT_EQUAL
+]);
+
+let fixedBinaryHelpersCache = null;
+
+function fixedBinaryHelperName(
+  opCode,
+  leftDim,
+  rightDim,
+  leftBase,
+  rightBase,
+  base
+) {
+  if (leftDim !== rightDim || !Number.isInteger(leftDim)) return null;
+  const suffix = FIXED_BINARY_DIM_SUFFIX[leftDim];
+  if (!suffix) return null;
+  if (leftDim > 1 && !FIXED_VECTOR_BINARY_OPS.has(opCode)) return null;
+  if (
+    leftBase !== BaseType.FLOAT &&
+    leftBase !== BaseType.INT &&
+    leftBase !== BaseType.BOOL
+  ) {
+    return null;
+  }
+  if (leftBase !== rightBase) return null;
+  if (
+    base !== BaseType.FLOAT &&
+    base !== BaseType.INT &&
+    base !== BaseType.BOOL
+  ) {
+    return null;
+  }
+  const baseName = BINARY_OP_HELPERS[opCode];
+  if (!baseName) return null;
+  if (
+    opCode === OpCode.Binary.DIVIDE ||
+    opCode === OpCode.Binary.MODULO
+  ) {
+    if (base !== BaseType.INT && base !== BaseType.FLOAT) return null;
+    return `${baseName}${base === BaseType.INT ? 'Int' : 'Float'}${suffix}`;
+  }
+  return `${baseName}${suffix}`;
+}
+
+function createFixedBinaryHelpers() {
+  const helpers = {};
+
+  const dispatchSource = (both, rightScalar, leftScalar, bothScalar) =>
+    `return function (a, b) {
+      if (Array.isArray(a)) {
+        if (Array.isArray(b)) return ${both};
+        return ${rightScalar};
+      }
+      if (Array.isArray(b)) return ${leftScalar};
+      return ${bothScalar};
+    };`;
+
+  const scalarSource = expression =>
+    `return function (a, b) {
+      const x = Array.isArray(a) ? a[0] : a;
+      const y = Array.isArray(b) ? b[0] : b;
+      return ${expression('x', 'y')};
+    };`;
+
+  const componentList = parts => `[${parts.join(', ')}]`;
+
+  const addScalarHelper = (name, expression) => {
+    helpers[name] = new Function(scalarSource(expression))();
+  };
+
+  const addVectorHelper = (name, dim, expression) => {
+    const indices = Array.from({ length: dim }, (_, i) => i);
+    helpers[name] = new Function(
+      dispatchSource(
+        componentList(
+          indices.map(i => expression(`a[${i}]`, `b[${i}]`))
+        ),
+        componentList(indices.map(i => expression(`a[${i}]`, 'b'))),
+        componentList(indices.map(i => expression('a', `b[${i}]`))),
+        componentList(indices.map(() => expression('a', 'b')))
+      )
+    )();
+  };
+
+  const addArithmeticHelpers = (name, symbol) => {
+    const expression = (a, b) => `${a} ${symbol} ${b}`;
+    addScalarHelper(`${name}Scalar`, expression);
+    for (let dim = 2; dim <= 4; dim++) {
+      addVectorHelper(`${name}${dim}`, dim, expression);
+    }
+  };
+
+  addArithmeticHelpers('add', '+');
+  addArithmeticHelpers('subtract', '-');
+  addArithmeticHelpers('multiply', '*');
+
+  const addDivModHelpers = (name, expression) => {
+    for (const baseName of ['Int', 'Float']) {
+      const componentExpression = expression(baseName === 'Int');
+      addScalarHelper(`${name}${baseName}Scalar`, componentExpression);
+      for (let dim = 2; dim <= 4; dim++) {
+        addVectorHelper(
+          `${name}${baseName}${dim}`,
+          dim,
+          componentExpression
+        );
+      }
+    }
+  };
+
+  addDivModHelpers('divide', isInt =>
+    isInt
+      ? (a, b) => `Math.trunc(${a} / ${b})`
+      : (a, b) => `${a} / ${b}`
+  );
+  addDivModHelpers('modulo', isInt =>
+    isInt
+      ? (a, b) => `${a} % ${b}`
+      : (a, b) => `${a} - ${b} * Math.floor(${a} / ${b})`
+  );
+
+  const addEqualityHelpers = (name, negate) => {
+    addScalarHelper(`${name}Scalar`, (a, b) =>
+      negate ? `${a} !== ${b}` : `${a} === ${b}`
+    );
+    const wrap = expression => (negate ? `!(${expression})` : expression);
+    for (let dim = 2; dim <= 4; dim++) {
+      const indices = Array.from({ length: dim }, (_, i) => i);
+      const matches = (left, right) =>
+        indices.map(i => `${left(i)} === ${right(i)}`).join(' && ');
+      helpers[`${name}${dim}`] = new Function(
+        dispatchSource(
+          wrap(matches(i => `a[${i}]`, i => `b[${i}]`)),
+          wrap(matches(i => `a[${i}]`, () => 'b')),
+          wrap(matches(() => 'a', i => `b[${i}]`)),
+          wrap('a === b')
+        )
+      )();
+    }
+  };
+
+  addEqualityHelpers('equal', false);
+  addEqualityHelpers('notEqual', true);
+
+  for (const [name, symbol] of [
+    ['greaterThan', '>'],
+    ['greaterEqual', '>='],
+    ['lessThan', '<'],
+    ['lessEqual', '<='],
+    ['logicalAnd', '&&'],
+    ['logicalOr', '||']
+  ]) {
+    addScalarHelper(`${name}Scalar`, (a, b) => `${a} ${symbol} ${b}`);
+  }
+
+  return helpers;
+}
+
+function getFixedBinaryHelpers() {
+  if (fixedBinaryHelpersCache === null) {
+    fixedBinaryHelpersCache = createFixedBinaryHelpers();
+  }
+  return fixedBinaryHelpersCache;
+}
+
 const FIELD_READ_HELPERS = {
   number: 'readNumberField',
   array: 'readArrayField',
@@ -719,7 +898,7 @@ export function createCpuHelpers(pInst) {
     }
   };
 
-  return {
+  const helpers = {
     state,
     vec,
     add,
@@ -755,6 +934,10 @@ export function createCpuHelpers(pInst) {
     writeSwiz,
     call: callBuiltin
   };
+  // Share generated fixed-dimension helpers via the prototype so building the
+  // per-call helper object stays cheap.
+  Object.setPrototypeOf(helpers, getFixedBinaryHelpers());
+  return helpers;
 }
 
 function storageNamesOf(cpuIR) {
@@ -892,12 +1075,23 @@ function emitExpression(g, dag, nodeID) {
         const [leftID, rightID] = node.dependsOn;
         const left = emitExpression(g, dag, leftID);
         const right = emitExpression(g, dag, rightID);
+        const base =
+          node.baseType === 'storage' ? BaseType.FLOAT : node.baseType;
+        const fixedHelper = fixedBinaryHelperName(
+          node.opCode,
+          dag.dimensions[leftID],
+          dag.dimensions[rightID],
+          dag.baseTypes[leftID],
+          dag.baseTypes[rightID],
+          base
+        );
+        if (fixedHelper) {
+          return `H.${fixedHelper}(${left}, ${right})`;
+        }
         if (
           node.opCode === OpCode.Binary.DIVIDE ||
           node.opCode === OpCode.Binary.MODULO
         ) {
-          const base =
-            node.baseType === 'storage' ? BaseType.FLOAT : node.baseType;
           return `H.${binaryHelper}(${left}, ${right}, ${JSON.stringify(base)}, ${node.dimension})`;
         }
         return `H.${binaryHelper}(${left}, ${right}, ${node.dimension})`;

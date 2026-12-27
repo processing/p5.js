@@ -4059,19 +4059,19 @@ void main() {
         ]);
         const emitted = shader._cpuComputeFn.toString();
         for (const helper of [
-          'add',
-          'subtract',
-          'multiply',
-          'divide',
-          'modulo',
-          'equal',
-          'notEqual',
-          'greaterThan',
-          'greaterEqual',
-          'lessThan',
-          'lessEqual',
-          'logicalAnd',
-          'logicalOr'
+          'addScalar',
+          'subtractScalar',
+          'multiplyScalar',
+          'divideFloatScalar',
+          'moduloFloatScalar',
+          'equalScalar',
+          'notEqualScalar',
+          'greaterThanScalar',
+          'greaterEqualScalar',
+          'lessThanScalar',
+          'lessEqualScalar',
+          'logicalAndScalar',
+          'logicalOrScalar'
         ]) {
           expect(emitted).to.include(`H.${helper}(`);
         }
@@ -4125,6 +4125,250 @@ void main() {
         expect(result.slice(10, 12)).to.deep.equal([0, 1]);
         expect(result.slice(12, 14)).to.deep.equal([-1, 1]);
         expect(result.slice(14, 18)).to.deep.equal([0, 1, 1, 0]);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of [
+          'add2',
+          'subtract2',
+          'multiply2',
+          'divideFloat2',
+          'moduloFloat2',
+          'equal2',
+          'notEqual2'
+        ]) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        for (const helper of [
+          'add',
+          'subtract',
+          'multiply',
+          'divide',
+          'modulo',
+          'equal',
+          'notEqual'
+        ]) {
+          expect(emitted).not.to.include(`H.${helper}(`);
+        }
+      });
+
+      test('emits fixed-dimension helpers for 3D and 4D vectors', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(16));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const a3 = myp5.vec3(2.5, 4.5, 6.5);
+            const b3 = myp5.vec3(1, 2, 4);
+            const sum3 = a3 + b3;
+            const diff3 = a3 - b3;
+            const prod3 = a3 * b3;
+            const quot3 = a3 / b3;
+            const rem3 = a3 % b3;
+            const a4 = myp5.vec4(2, 4, 6, 8);
+            const b4 = myp5.vec4(1, 2, 3, 4);
+            const sum4 = a4 + b4;
+            const diff4 = a4 - b4;
+            const same4 = a4 === b4 ? 1 : 0;
+            const same3 = a3 === myp5.vec3(2.5, 4.5, 6.5) ? 1 : 0;
+            dst[0] = sum3.x;
+            dst[1] = sum3.y;
+            dst[2] = sum3.z;
+            dst[3] = diff3.x;
+            dst[4] = prod3.y;
+            dst[5] = quot3.z;
+            dst[6] = rem3.x;
+            dst[7] = rem3.z;
+            dst[8] = sum4.x;
+            dst[9] = sum4.w;
+            dst[10] = diff4.z;
+            dst[11] = diff4.w;
+            dst[12] = same4;
+            dst[13] = same3;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        const result = Array.from(await out.read());
+        expect(result.slice(0, 3)).to.deep.equal([3.5, 6.5, 10.5]);
+        expect(result[3]).to.equal(1.5);
+        expect(result[4]).to.equal(9);
+        expect(result[5]).to.be.closeTo(1.625, 0.0001);
+        expect(result[6]).to.equal(0.5);
+        expect(result[7]).to.equal(2.5);
+        expect(result[8]).to.equal(3);
+        expect(result[9]).to.equal(12);
+        expect(result[10]).to.equal(3);
+        expect(result[11]).to.equal(4);
+        expect(result[12]).to.equal(0);
+        expect(result[13]).to.equal(1);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of [
+          'add3',
+          'subtract3',
+          'multiply3',
+          'divideFloat3',
+          'moduloFloat3',
+          'equal3',
+          'add4',
+          'subtract4',
+          'equal4'
+        ]) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        expect(emitted).not.to.include('H.add(');
+      });
+
+      test('fixed-dimension helpers match the generic helpers', function () {
+        const helpers = createCpuHelpers(myp5);
+        const dims = [1, 2, 3, 4];
+        const valuesFor = (dim, offset) =>
+          dim === 1
+            ? 7 + offset
+            : Array.from({ length: dim }, (_, i) => 2 + i + offset);
+        const operandCases = dim => {
+          const left = valuesFor(dim, 0);
+          const right = valuesFor(dim, 3);
+          if (dim === 1) {
+            return [
+              [left, right],
+              [[left], [right]],
+              [left, [right]],
+              [[left], right]
+            ];
+          }
+          return [
+            [left, right],
+            [left, 2],
+            [2, left],
+            [2, 3]
+          ];
+        };
+        const checkSame = (name, expected, actual) => {
+          expect(actual, name).to.deep.equal(expected);
+        };
+
+        for (const dim of dims) {
+          const suffix = dim === 1 ? 'Scalar' : String(dim);
+          for (const [left, right] of operandCases(dim)) {
+            const label = `dim ${dim} (${JSON.stringify(left)}, ${JSON.stringify(right)})`;
+            for (const [genericName, fixedRoot] of [
+              ['add', 'add'],
+              ['subtract', 'subtract'],
+              ['multiply', 'multiply']
+            ]) {
+              checkSame(
+                `${fixedRoot}${suffix} ${label}`,
+                helpers[genericName](left, right, dim),
+                helpers[`${fixedRoot}${suffix}`](left, right)
+              );
+            }
+            const negativeLeft = Array.isArray(left)
+              ? left.map(v => -v)
+              : -left;
+            for (const [genericName, fixedRoot, base] of [
+              ['divide', 'divideInt', 'int'],
+              ['divide', 'divideFloat', 'float'],
+              ['modulo', 'moduloInt', 'int'],
+              ['modulo', 'moduloFloat', 'float']
+            ]) {
+              checkSame(
+                `${fixedRoot}${suffix} ${label}`,
+                helpers[genericName](negativeLeft, right, base, dim),
+                helpers[`${fixedRoot}${suffix}`](negativeLeft, right)
+              );
+            }
+            checkSame(
+              `equal${suffix} ${label}`,
+              helpers.equal(left, right, dim),
+              helpers[`equal${suffix}`](left, right)
+            );
+            checkSame(
+              `notEqual${suffix} ${label}`,
+              helpers.notEqual(left, right, dim),
+              helpers[`notEqual${suffix}`](left, right)
+            );
+
+            if (dim > 1) {
+              const values = valuesFor(dim, 0);
+              const matchCases = [
+                [values, values.slice()],
+                [values[0], values],
+                [values, values[0]]
+              ];
+              for (const [a, b] of matchCases) {
+                checkSame(
+                  `equal${suffix} match`,
+                  helpers.equal(a, b, dim),
+                  helpers[`equal${suffix}`](a, b)
+                );
+                checkSame(
+                  `notEqual${suffix} match`,
+                  helpers.notEqual(a, b, dim),
+                  helpers[`notEqual${suffix}`](a, b)
+                );
+              }
+            }
+          }
+        }
+
+        for (const name of [
+          'greaterThan',
+          'greaterEqual',
+          'lessThan',
+          'lessEqual'
+        ]) {
+          for (const [left, right] of [
+            [7, 2],
+            [2, 7],
+            [7, 7],
+            [[7], 2],
+            [7, [2]],
+            [[7], [2]]
+          ]) {
+            checkSame(
+              `${name}Scalar`,
+              helpers[name](left, right, 1),
+              helpers[`${name}Scalar`](left, right)
+            );
+          }
+        }
+        for (const name of ['logicalAnd', 'logicalOr']) {
+          for (const [left, right] of [
+            [true, false],
+            [false, false],
+            [[true], false],
+            [true, [false]]
+          ]) {
+            checkSame(
+              `${name}Scalar`,
+              helpers[name](left, right, 1),
+              helpers[`${name}Scalar`](left, right)
+            );
+          }
+        }
+      });
+
+      test('keeps generic equality for matrix operands', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(2));
+        const a = [1, 2, 3, 4];
+        const b = [1, 2, 9, 9];
+        const c = [1, 2, 3, 4];
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const ma = myp5.uniformMat2('ma', () => a);
+            const mb = myp5.uniformMat2('mb', () => b);
+            const mc = myp5.uniformMat2('mc', () => c);
+            dst[0] = ma === mb ? 1 : 0;
+            dst[1] = ma === mc ? 1 : 0;
+          },
+          { myp5, out, a, b, c }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([0, 1]);
+        const emitted = shader._cpuComputeFn.toString();
+        expect(emitted).to.include('H.equal(');
+        expect(emitted).not.to.include('H.equal2(');
       });
 
       test('emits specialized helpers for single-channel swizzles', async function () {
@@ -4212,6 +4456,17 @@ void main() {
         expect(Array.from(await out.read())).to.deep.equal([
           -3, -1, 3.5, 1, 0.5, -0.5
         ]);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of [
+          'divideIntScalar',
+          'moduloIntScalar',
+          'divideFloatScalar',
+          'moduloFloatScalar'
+        ]) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        expect(emitted).not.to.include('H.divide(');
+        expect(emitted).not.to.include('H.modulo(');
       });
     });
 
