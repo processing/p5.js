@@ -683,7 +683,7 @@ export class Renderer3D extends Renderer {
       buff._prepareBuffer(geometry, shader);
     }
     this._prepareUserAttributes(geometry, shader);
-    this._disableRemainingAttributes(shader);
+    this._disableRemainingAttributes(shader, geometry);
 
     this._applyColorBlend(
       this.states.curFillColor,
@@ -754,7 +754,7 @@ export class Renderer3D extends Renderer {
       buff._prepareBuffer(geometry, shader);
     }
     this._prepareUserAttributes(geometry, shader);
-    this._disableRemainingAttributes(shader);
+    this._disableRemainingAttributes(shader, geometry);
 
     this._applyColorBlend(
       this.states.curStrokeColor,

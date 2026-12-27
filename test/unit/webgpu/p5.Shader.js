@@ -3204,6 +3204,46 @@ suite('WebGPU p5.Shader', function () {
 
         const testShader = myp5.baseMaterialShader().modify(
           () => {
+            let glow = myp5.vertexPropertyVec4();
+            // Four numbers default to 0, 0, 0, 1, so show the last one as green
+            myp5.getFinalColor(() => [glow.r, glow.a, glow.b, 1]);
+          },
+          { myp5 }
+        );
+
+        myp5.background(0, 0, 255);
+        // A stroke uses its own vertex data, which must not end up in glow
+        myp5.stroke(255, 0, 255);
+        myp5.shader(testShader);
+        const drawPlane = x => {
+          myp5.push();
+          myp5.translate(x, 0);
+          myp5.plane(16, 50);
+          myp5.pop();
+        };
+        // Without the property, both before and after a shape that has it
+        drawPlane(-17);
+        myp5.beginShape(myp5.TRIANGLES);
+        for (const [x, y] of square) {
+          myp5.vertexProperty('glow', [1, 1, 0, 0]);
+          myp5.vertex(x * 0.32, y, 0);
+        }
+        myp5.endShape();
+        drawPlane(17);
+
+        await myp5.loadPixels();
+        // Check to the left of each shape's center to avoid its stroke lines
+        assert.deepEqual([...pixelAt(4, 25)], [0, 255, 0, 255]);
+        assert.deepEqual([...pixelAt(21, 25)], [255, 0, 0, 255]);
+        assert.deepEqual([...pixelAt(38, 25)], [0, 255, 0, 255]);
+      });
+
+      test('vertices keep the last value set in the same shape', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        myp5.pixelDensity(1);
+
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
             let glow = myp5.vertexPropertyFloat();
             myp5.getFinalColor(() => [glow, 0, 0, 1]);
           },
@@ -3213,24 +3253,54 @@ suite('WebGPU p5.Shader', function () {
         myp5.background(0, 0, 255);
         myp5.noStroke();
         myp5.shader(testShader);
-        // Right half: no glow. Drawn first, so the shader can't rely on the
-        // first shape having the property.
-        myp5.push();
-        myp5.translate(12.5, 0);
-        myp5.plane(25, 50);
-        myp5.pop();
-        // Left half: glow
         myp5.beginShape(myp5.TRIANGLES);
+        // Only set once, before the first vertex
+        myp5.vertexProperty('glow', 1);
         for (const [x, y] of square) {
-          myp5.vertexProperty('glow', 1);
-          myp5.vertex(-12.5 + x / 2, y, 0);
+          myp5.vertex(x, y, 0);
         }
         myp5.endShape();
 
         await myp5.loadPixels();
-        assert.approximately(pixelAt(12, 25)[0], 255, 5);
-        assert.approximately(pixelAt(37, 25)[0], 0, 5);
-        assert.approximately(pixelAt(37, 25)[2], 0, 5);
+        assert.deepEqual([...pixelAt(25, 25)], [255, 0, 0, 255]);
+      });
+
+      test('shaders without vertex properties skip the size lookup', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        const renderer = myp5._renderer;
+        const lookup = vi.spyOn(renderer, '_getVertexPropertySize');
+
+        myp5.plane(10, 10);
+        myp5.sphere(10);
+
+        expect(lookup).not.toHaveBeenCalled();
+      });
+
+      test('reuses the same sizes array for the same sizes', async () => {
+        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            let tintColor = myp5.vertexPropertyVec4();
+            myp5.getFinalColor(() => tintColor);
+          },
+          { myp5 }
+        );
+        myp5.shader(testShader);
+        myp5.plane(10, 10);
+
+        const renderer = myp5._renderer;
+        const withSize = size => ({
+          userVertexProperties: { tintColor: { getDataSize: () => size } }
+        });
+        const three = renderer._getVertexPropertySizes(testShader, withSize(3));
+        const four = renderer._getVertexPropertySizes(testShader, withSize(4));
+
+        assert.deepEqual(three, [3]);
+        assert.deepEqual(four, [4]);
+        assert.strictEqual(
+          renderer._getVertexPropertySizes(testShader, withSize(3)),
+          three
+        );
       });
 
       test('keeps working through a chained modify()', async () => {

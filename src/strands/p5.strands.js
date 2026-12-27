@@ -637,6 +637,216 @@ if (typeof p5 !== 'undefined') {
  */
 
 /**
+ * @method vertexPropertyFloat
+ * @beta
+ * @description
+ * Reads a custom vertex property with one number in a p5.strands shader.
+ *
+ * Set the property on each vertex with
+ * <a href="#/p5/vertexProperty">vertexProperty()</a>. By default, the property
+ * has the same name as the variable it is assigned to, so
+ * `let glow = vertexPropertyFloat()` reads the property named `'glow'`.
+ *
+ * `vertexPropertyFloat()` can only be used inside a p5.strands shader callback.
+ *
+ * @param {String} [name] name of the property, if it's different from the
+ *                       variable's name.
+ * @returns {*} The value of the property.
+ *
+ * @example
+ * let glowShader;
+ *
+ * function setup() {
+ *   createCanvas(100, 100, WEBGL);
+ *   glowShader = buildColorShader(useGlow);
+ *   describe('A square that fades from black on the left to orange on the right.');
+ * }
+ *
+ * function useGlow() {
+ *   let glow = vertexPropertyFloat();
+ *
+ *   finalColor.begin();
+ *   finalColor.set([finalColor.color.rgb * glow, 1]);
+ *   finalColor.end();
+ * }
+ *
+ * function draw() {
+ *   background(220);
+ *   noStroke();
+ *   fill('orange');
+ *   shader(glowShader);
+ *
+ *   beginShape(QUADS);
+ *   vertexProperty('glow', 0);
+ *   vertex(-30, 30);
+ *   vertex(-30, -30);
+ *   vertexProperty('glow', 1);
+ *   vertex(30, -30);
+ *   vertex(30, 30);
+ *   endShape();
+ * }
+ */
+
+/**
+ * @method vertexPropertyVec2
+ * @beta
+ * @description
+ * Reads a custom vertex property with two numbers in a p5.strands shader.
+ *
+ * Set the property on each vertex with
+ * <a href="#/p5/vertexProperty">vertexProperty()</a>. By default, the property
+ * has the same name as the variable it is assigned to, so
+ * `let offset = vertexPropertyVec2()` reads the property named `'offset'`.
+ *
+ * `vertexPropertyVec2()` can only be used inside a p5.strands shader callback.
+ *
+ * @param {String} [name] name of the property, if it's different from the
+ *                       variable's name.
+ * @returns {*} The value of the property.
+ *
+ * @example
+ * let slantShader;
+ *
+ * function setup() {
+ *   createCanvas(100, 100, WEBGL);
+ *   slantShader = buildColorShader(slant);
+ *   describe('A purple square whose top edge slides left and right.');
+ * }
+ *
+ * function slant() {
+ *   let offset = vertexPropertyVec2();
+ *
+ *   worldInputs.begin();
+ *   worldInputs.position.xy += offset;
+ *   worldInputs.end();
+ * }
+ *
+ * function draw() {
+ *   background(220);
+ *   noStroke();
+ *   fill('purple');
+ *   shader(slantShader);
+ *
+ *   beginShape(QUADS);
+ *   vertexProperty('offset', [15 * sin(frameCount * 0.05), 0]);
+ *   vertex(-25, -25);
+ *   vertex(25, -25);
+ *   vertexProperty('offset', [0, 0]);
+ *   vertex(25, 25);
+ *   vertex(-25, 25);
+ *   endShape();
+ * }
+ */
+
+/**
+ * @method vertexPropertyVec3
+ * @beta
+ * @description
+ * Reads a custom vertex property with three numbers in a p5.strands shader.
+ *
+ * Set the property on each vertex with
+ * <a href="#/p5/vertexProperty">vertexProperty()</a>. By default, the property
+ * has the same name as the variable it is assigned to, so
+ * `let direction = vertexPropertyVec3()` reads the property named `'direction'`.
+ *
+ * `vertexPropertyVec3()` can only be used inside a p5.strands shader callback.
+ *
+ * @param {String} [name] name of the property, if it's different from the
+ *                       variable's name.
+ * @returns {*} The value of the property.
+ *
+ * @example
+ * let explodeShader;
+ *
+ * function setup() {
+ *   createCanvas(100, 100, WEBGL);
+ *   explodeShader = buildColorShader(explode);
+ *   describe('Two green triangles that move apart and back together.');
+ * }
+ *
+ * function explode() {
+ *   let direction = vertexPropertyVec3();
+ *
+ *   worldInputs.begin();
+ *   worldInputs.position += direction * (sin(millis() * 0.002) + 1) * 8;
+ *   worldInputs.end();
+ * }
+ *
+ * function draw() {
+ *   background(220);
+ *   noStroke();
+ *   fill('green');
+ *   shader(explodeShader);
+ *
+ *   beginShape(TRIANGLES);
+ *   vertexProperty('direction', [-1, 0, 0]);
+ *   vertex(-25, -25);
+ *   vertex(0, 0);
+ *   vertex(-25, 25);
+ *   vertexProperty('direction', [1, 0, 0]);
+ *   vertex(25, -25);
+ *   vertex(25, 25);
+ *   vertex(0, 0);
+ *   endShape();
+ * }
+ */
+
+/**
+ * @method vertexPropertyVec4
+ * @beta
+ * @description
+ * Reads a custom vertex property with four numbers in a p5.strands shader.
+ *
+ * Set the property on each vertex with
+ * <a href="#/p5/vertexProperty">vertexProperty()</a>. By default, the property
+ * has the same name as the variable it is assigned to, so
+ * `let highlight = vertexPropertyVec4()` reads the property named `'highlight'`.
+ *
+ * `vertexPropertyVec4()` can only be used inside a p5.strands shader callback.
+ *
+ * @param {String} [name] name of the property, if it's different from the
+ *                       variable's name.
+ * @returns {*} The value of the property.
+ *
+ * @example
+ * let highlightShader;
+ *
+ * function setup() {
+ *   createCanvas(100, 100, WEBGL);
+ *   highlightShader = buildColorShader(addHighlight);
+ *   describe('A blue square with a yellow highlight that is strongest in the top-left corner.');
+ * }
+ *
+ * function addHighlight() {
+ *   // The first three numbers are a color, and the last is its strength.
+ *   let highlight = vertexPropertyVec4();
+ *
+ *   finalColor.begin();
+ *   finalColor.set([
+ *     mix(finalColor.color.rgb, highlight.rgb, highlight.a),
+ *     1
+ *   ]);
+ *   finalColor.end();
+ * }
+ *
+ * function draw() {
+ *   background(220);
+ *   noStroke();
+ *   fill('blue');
+ *   shader(highlightShader);
+ *
+ *   beginShape(TRIANGLE_FAN);
+ *   vertexProperty('highlight', [1, 1, 0, 1]);
+ *   vertex(-30, -30);
+ *   vertexProperty('highlight', [1, 1, 0, 0]);
+ *   vertex(30, -30);
+ *   vertex(30, 30);
+ *   vertex(-30, 30);
+ *   endShape();
+ * }
+ */
+
+/**
  * @method smoothstep
  * @beta
  * @description

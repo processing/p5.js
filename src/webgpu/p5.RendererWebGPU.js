@@ -47,6 +47,10 @@ import { warnExperimental } from '../core/experimental';
 const MODEL_CHUNK_INITIAL_SLOTS = 1024;
 const MODEL_CHUNK_MAX_SLOTS = 16384;
 
+// Shared by every shader without vertex properties, so that their options
+// always compare as equal.
+const NO_VERTEX_PROPERTY_SIZES = [];
+
 const FRAME_STATE = {
   PENDING: 0,
   UNPROMOTED: 1,
@@ -1415,14 +1419,31 @@ function rendererWebGPU(p5, fn) {
 
     // Each shape can set a different number of values for the same vertex
     // property (e.g. 3 numbers for a vec4), which needs a different pipeline.
+    // This runs for every draw, so shaders without vertex properties return
+    // early, and the same sizes always return the same array. That way, options
+    // can be compared with ===.
     _getVertexPropertySizes(shader, geometry) {
-      return this._getVertexBuffers(shader)
-        .filter(def => def.isVertexProperty)
-        .map(
-          ({ attr, size }) =>
-            geometry.userVertexProperties?.[attr]?.getDataSize() ?? size
+      if (!shader._vertexPropertyDefs) this._getVertexBuffers(shader);
+      const defs = shader._vertexPropertyDefs;
+      if (defs.length === 0) return NO_VERTEX_PROPERTY_SIZES;
+
+      let sizes = shader._vertexPropertySizes.find(prevSizes =>
+        defs.every(
+          (def, i) => prevSizes[i] === this._getVertexPropertySize(def, geometry)
         )
-        .join(',');
+      );
+      if (!sizes) {
+        sizes = defs.map(def => this._getVertexPropertySize(def, geometry));
+        shader._vertexPropertySizes.push(sizes);
+      }
+      return sizes;
+    }
+
+    _getVertexPropertySize(def, geometry) {
+      const property = geometry.userVertexProperties?.[def.attr];
+      // Without a property, use at most 3 zeros. WebGPU then fills in 1 for the
+      // last component of a vec4, which matches what WebGL does.
+      return property ? property.getDataSize() : Math.min(def.size, 3);
     }
 
     _shaderOptionsDifferent(newOptions) {
@@ -1836,13 +1857,15 @@ function rendererWebGPU(p5, fn) {
 
     _getVertexLayout(shader, vertexPropertySizes) {
       const layouts = [];
-      const propertySizes = vertexPropertySizes.split(',').map(Number);
+      let propertyIndex = 0;
 
       // Batched draws build their pipeline after buffers.user is cleared, so
       // use the buffer list that was saved when the draw was recorded.
       for (const def of this._getVertexBuffers(shader)) {
         const { attr } = def;
-        const size = def.isVertexProperty ? propertySizes.shift() : def.size;
+        const size = def.isVertexProperty
+          ? vertexPropertySizes[propertyIndex++]
+          : def.size;
         // Convert from the number of floats (e.g. 3) to a recognized WebGPU
         // format (e.g. "float32x3")
         const format = this._getFormatFromSize(size);
@@ -1869,28 +1892,26 @@ function rendererWebGPU(p5, fn) {
           const attr = shader.attributes[attrName];
           if (!attr || attr.location === -1) continue;
 
-          if (shader.hooks.vertexProperties?.some(p => p.name === attrName)) {
-            // This list is saved for the whole shader, but each shape can set
-            // the property differently or not at all, so only save the size the
-            // shader declares.
-            buffers.push({
+          // Get the vertex buffer info associated with this attribute
+          const renderBuffer = this.buffers[shader.shaderType].find(
+            buf => buf.attr === attrName
+          );
+
+          // Attributes that p5 doesn't fill in itself are vertex properties.
+          // This list is saved for the whole shader, but each shape can set the
+          // property differently or not at all, so only save the size the
+          // shader declares.
+          buffers.push(
+            renderBuffer || {
               attr: attrName,
               size: attr.size / 4,
               isVertexProperty: true
-            });
-            continue;
-          }
-
-          // Get the vertex buffer info associated with this attribute
-          const renderBuffer =
-            this.buffers[shader.shaderType].find(
-              buf => buf.attr === attrName
-            ) || this.buffers.user.find(buf => buf.attr === attrName);
-          if (!renderBuffer) continue;
-
-          buffers.push(renderBuffer);
+            }
+          );
         }
         shader._vertexBuffers = buffers;
+        shader._vertexPropertyDefs = buffers.filter(def => def.isVertexProperty);
+        shader._vertexPropertySizes = [];
       }
 
       return shader._vertexBuffers;

@@ -251,9 +251,26 @@ class RendererGL extends Renderer3D {
    * Once all buffers have been bound, this checks to see if there are any
    * remaining active attributes, likely left over from previous renders,
    * and disables them so that they don't affect rendering.
+   *
+   * This includes vertex properties that the shader uses but this geometry
+   * doesn't have. Once disabled, they read 0 instead of leftover data.
    * @private
    */
-  _disableRemainingAttributes(shader) {
+  _disableRemainingAttributes(shader, geometry) {
+    if (geometry) {
+      for (const { name, location } of this._getVertexPropertyAttributes(
+        shader
+      )) {
+        if (
+          !geometry.userVertexProperties?.[name] &&
+          this.registerEnabled.has(location)
+        ) {
+          this.GL.disableVertexAttribArray(location);
+          this.registerEnabled.delete(location);
+        }
+      }
+    }
+
     for (const location of this.registerEnabled.values()) {
       if (
         !Object.keys(shader.attributes).some(
@@ -264,6 +281,21 @@ class RendererGL extends Renderer3D {
         this.registerEnabled.delete(location);
       }
     }
+  }
+
+  // Returns the attributes that p5 doesn't fill in itself. This is saved on the
+  // shader because it's needed for every draw.
+  _getVertexPropertyAttributes(shader) {
+    const type = shader.shaderType;
+    shader._vertexPropertyAttributes ??= {};
+    shader._vertexPropertyAttributes[type] ??= Object.values(
+      shader.attributes
+    ).filter(
+      attr =>
+        attr.location !== -1 &&
+        !this.buffers[type].some(buffer => buffer.attr === attr.name)
+    );
+    return shader._vertexPropertyAttributes[type];
   }
 
   _drawBuffers(geometry, { mode = constants.TRIANGLES, count }) {

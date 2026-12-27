@@ -1048,20 +1048,25 @@ function vertex(p5, fn) {
    * <a href="#/p5/endShape">endShape()</a>.
    *
    * The first parameter, `propertyName`, is a string with the property's name.
-   * This is the same variable name which should be declared in the shader, such as
-   * `in vec3 aProperty`, similar to .`setUniform()`.
+   * This is the name used to read the property in the shader.
    *
    * The second parameter, `data`, is the value assigned to the shader variable. This
    * value will be applied to subsequent vertices created with
-   * <a href="#/p5/vertex">vertex()</a>. It can be a Number or an array of numbers,
-   * and in the shader program the type can be declared according to the WebGL
-   * specification. Common types include `float`, `vec2`, `vec3`, `vec4` or matrices.
+   * <a href="#/p5/vertex">vertex()</a>, until `vertexProperty()` is called again. It
+   * can be a Number or an array of numbers. If a shape doesn't set a property that the
+   * shader reads, its value is 0, or `[0, 0, 0, 1]` if the shader reads four numbers.
    *
-   * In a p5.strands shader, the property can be read with `vertexPropertyFloat()`,
-   * `vertexPropertyVec2()`, `vertexPropertyVec3()`, or `vertexPropertyVec4()`. For
-   * example, `let glow = vertexPropertyFloat()` reads the property named `'glow'`.
-   * To use a different variable name, pass in the property's name, as in
+   * In a p5.strands shader, read the property with
+   * <a href="#/p5/vertexPropertyFloat">vertexPropertyFloat()</a>,
+   * <a href="#/p5/vertexPropertyVec2">vertexPropertyVec2()</a>,
+   * <a href="#/p5/vertexPropertyVec3">vertexPropertyVec3()</a>, or
+   * <a href="#/p5/vertexPropertyVec4">vertexPropertyVec4()</a>, depending on how many
+   * numbers it has. For example, `let glow = vertexPropertyFloat()` reads the property
+   * named `'glow'`. To use a different variable name, pass in the property's name, as in
    * `vertexPropertyFloat('glow')`.
+   *
+   * In a GLSL shader, declare the property as an input of the vertex shader with the same
+   * name, such as `in vec3 aProperty`.
    *
    * See also the <a href="#/p5/vertexProperty">vertexProperty()</a> method on
    * <a href="#/p5/Geometry">Geometry</a> objects.
@@ -1072,6 +1077,96 @@ function vertex(p5, fn) {
    * @param {Number|Number[]} data the data tied to the vertex attribute.
    *
    * @example
+   * let wobbleShader;
+   *
+   * function setup() {
+   *   createCanvas(100, 100, WEBGL);
+   *   wobbleShader = buildColorShader(wobble);
+   *   describe('A wobbly, cyan circle on a gray background.');
+   * }
+   *
+   * function wobble() {
+   *   // Read the 'offset' property of each vertex.
+   *   let offset = vertexPropertyVec2();
+   *
+   *   worldInputs.begin();
+   *   worldInputs.position.xy += offset;
+   *   worldInputs.end();
+   * }
+   *
+   * function draw() {
+   *   background(125);
+   *   noStroke();
+   *   fill('cyan');
+   *   shader(wobbleShader);
+   *
+   *   // Draw the circle.
+   *   beginShape();
+   *   for (let i = 0; i < 30; i++) {
+   *     let x = 40 * cos((i / 30) * TWO_PI);
+   *     let y = 40 * sin((i / 30) * TWO_PI);
+   *
+   *     // Use noise to pick an offset for the next vertex.
+   *     let xOff = 10 * noise(x + millis() / 1000) - 5;
+   *     let yOff = 10 * noise(y + millis() / 1000) - 5;
+   *     vertexProperty('offset', [xOff, yOff]);
+   *
+   *     vertex(x, y);
+   *   }
+   *   endShape(CLOSE);
+   * }
+   *
+   * @example
+   * let gridShader;
+   * let cols = 10;
+   * let rows = 10;
+   * let cellSize = 6;
+   *
+   * function setup() {
+   *   createCanvas(100, 100, WEBGL);
+   *   gridShader = buildColorShader(moveCells);
+   *   describe('A blue grid, which moves away from the mouse position, on a gray background.');
+   * }
+   *
+   * function moveCells() {
+   *   // Read the 'mouseDistance' property of each vertex.
+   *   let mouseDistance = vertexPropertyFloat();
+   *
+   *   worldInputs.begin();
+   *   worldInputs.position.z += mouseDistance * 2;
+   *   worldInputs.end();
+   * }
+   *
+   * function draw() {
+   *   background(200);
+   *   noStroke();
+   *   shader(gridShader);
+   *
+   *   // Draw the grid in the middle of the canvas.
+   *   translate((-cols * cellSize) / 2, (-rows * cellSize) / 2);
+   *   beginShape(QUADS);
+   *   for (let i = 0; i < cols; i++) {
+   *     for (let j = 0; j < rows; j++) {
+   *       let x = i * cellSize;
+   *       let y = j * cellSize;
+   *
+   *       fill((j / rows) * 255, (j / cols) * 255, 255);
+   *
+   *       // All four vertices of this cell use the same distance.
+   *       vertexProperty('mouseDistance', min(dist(x, y, mouseX, mouseY), 100));
+   *
+   *       vertex(x, y);
+   *       vertex(x + cellSize, y);
+   *       vertex(x + cellSize, y + cellSize);
+   *       vertex(x, y + cellSize);
+   *     }
+   *   }
+   *   endShape();
+   * }
+   *
+   * @example
+   * // Advanced: read the property in a GLSL shader.
+   *
    * const vertSrc = `#version 300 es
    *  precision mediump float;
    *  uniform mat4 uModelViewMatrix;
@@ -1125,83 +1220,6 @@ function vertex(p5, fn) {
    *     vertex(x, y);
    *   }
    *   endShape(CLOSE);
-   * }
-   *
-   * @example
-   * let myShader;
-   * const cols = 10;
-   * const rows = 10;
-   * const cellSize = 6;
-   *
-   * const vertSrc = `#version 300 es
-   *   precision mediump float;
-   *   uniform mat4 uProjectionMatrix;
-   *   uniform mat4 uModelViewMatrix;
-   *
-   *   in vec3 aPosition;
-   *   in vec3 aNormal;
-   *   in vec3 aVertexColor;
-   *   in float aDistance;
-   *
-   *   out vec3 vVertexColor;
-   *
-   *   void main(){
-   *     vec4 positionVec4 = vec4(aPosition, 1.0);
-   *     positionVec4.xyz += aDistance * aNormal * 2.0;;
-   *     vVertexColor = aVertexColor;
-   *     gl_Position = uProjectionMatrix * uModelViewMatrix * positionVec4;
-   *   }
-   * `;
-   *
-   * const fragSrc = `#version 300 es
-   *   precision mediump float;
-   *
-   *   in vec3 vVertexColor;
-   *   out vec4 outColor;
-   *
-   *   void main(){
-   *     outColor = vec4(vVertexColor, 1.0);
-   *   }
-   * `;
-   *
-   * function setup(){
-   *   createCanvas(100, 100, WEBGL);
-   *
-   *   // Create and apply the custom shader.
-   *   myShader = createShader(vertSrc, fragSrc);
-   *   shader(myShader);
-   *   noStroke();
-   *   describe('A blue grid, which moves away from the mouse position, on a gray background.');
-   * }
-   *
-   * function draw(){
-   *   background(200);
-   *
-   *   // Draw the grid in the middle of the screen.
-   *   translate(-cols*cellSize/2, -rows*cellSize/2);
-   *   beginShape(QUADS);
-   *   for (let i = 0; i < cols; i++) {
-   *     for (let j = 0; j < rows; j++) {
-   *
-   *       // Calculate the cell position.
-   *       let x = i * cellSize;
-   *       let y = j * cellSize;
-   *
-   *       fill(j/rows*255, j/cols*255, 255);
-   *
-   *       // Calculate the distance from the corner of each cell to the mouse.
-   *       let distance = dist(x, y, mouseX, mouseY);
-   *
-   *       // Send the distance to the shader.
-   *       vertexProperty('aDistance', min(distance, 100));
-   *
-   *       vertex(x, y);
-   *       vertex(x + cellSize, y);
-   *       vertex(x + cellSize, y + cellSize);
-   *       vertex(x, y + cellSize);
-   *     }
-   *   }
-   *   endShape();
    * }
    */
   fn.vertexProperty = function (attributeName, data) {
