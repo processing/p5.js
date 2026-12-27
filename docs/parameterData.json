@@ -525,6 +525,13 @@
         ]
       ]
     },
+    "acos": {
+      "overloads": [
+        [
+          "Number"
+        ]
+      ]
+    },
     "bezier": {
       "overloads": [
         [
@@ -549,13 +556,6 @@
           "Number",
           "Number",
           "Number",
-          "Number"
-        ]
-      ]
-    },
-    "acos": {
-      "overloads": [
-        [
           "Number"
         ]
       ]
@@ -699,7 +699,7 @@
     "saveCanvas": {
       "overloads": [
         [
-          "p5.Framebuffer|p5.Element|HTMLCanvasElement",
+          "p5.Framebuffer|p5.Renderer|p5.Graphics|p5.Element|HTMLCanvasElement",
           "String?",
           "String?"
         ],
@@ -712,15 +712,6 @@
     "resetMatrix": {
       "overloads": [
         []
-      ]
-    },
-    "resizeCanvas": {
-      "overloads": [
-        [
-          "Number",
-          "Number",
-          "Boolean?"
-        ]
       ]
     },
     "getItem": {
@@ -739,6 +730,15 @@
         ]
       ]
     },
+    "resizeCanvas": {
+      "overloads": [
+        [
+          "Number",
+          "Number",
+          "Boolean?"
+        ]
+      ]
+    },
     "arc": {
       "overloads": [
         [
@@ -751,11 +751,6 @@
           "CHORD|PIE|OPEN?",
           "Integer?"
         ]
-      ]
-    },
-    "month": {
-      "overloads": [
-        []
       ]
     },
     "rectMode": {
@@ -775,6 +770,11 @@
         [
           "Array"
         ]
+      ]
+    },
+    "month": {
+      "overloads": [
+        []
       ]
     },
     "saveGif": {
@@ -838,16 +838,16 @@
         ]
       ]
     },
-    "noCanvas": {
-      "overloads": [
-        []
-      ]
-    },
     "str": {
       "overloads": [
         [
           "String|Boolean|Number"
         ]
+      ]
+    },
+    "noCanvas": {
+      "overloads": [
+        []
       ]
     },
     "second": {
@@ -888,11 +888,6 @@
         [
           "Integer?"
         ]
-      ]
-    },
-    "year": {
-      "overloads": [
-        []
       ]
     },
     "transform2D": {
@@ -951,27 +946,9 @@
         ]
       ]
     },
-    "color": {
+    "year": {
       "overloads": [
-        [
-          "Number",
-          "Number?"
-        ],
-        [
-          "Number",
-          "Number",
-          "Number",
-          "Number?"
-        ],
-        [
-          "String"
-        ],
-        [
-          "Number[]"
-        ],
-        [
-          "p5.Color"
-        ]
+        []
       ]
     },
     "removeElements": {
@@ -1001,6 +978,29 @@
     "clearStorage": {
       "overloads": [
         []
+      ]
+    },
+    "color": {
+      "overloads": [
+        [
+          "Number",
+          "Number?"
+        ],
+        [
+          "Number",
+          "Number",
+          "Number",
+          "Number?"
+        ],
+        [
+          "String"
+        ],
+        [
+          "Number[]"
+        ],
+        [
+          "p5.Color"
+        ]
       ]
     },
     "beginShape": {
@@ -1196,25 +1196,25 @@
         ]
       ]
     },
+    "createDiv": {
+      "overloads": [
+        [
+          "String?"
+        ]
+      ]
+    },
     "createGraphics": {
       "overloads": [
         [
           "Number",
           "Number",
           "P2D|WEBGL?",
-          "HTMLCanvasElement?"
+          "HTMLCanvasElement|OffscreenCanvas?"
         ],
         [
           "Number",
           "Number",
-          "HTMLCanvasElement?"
-        ]
-      ]
-    },
-    "createDiv": {
-      "overloads": [
-        [
-          "String?"
+          "HTMLCanvasElement|OffscreenCanvas?"
         ]
       ]
     },
@@ -1237,13 +1237,6 @@
         ]
       ]
     },
-    "removeItem": {
-      "overloads": [
-        [
-          "String"
-        ]
-      ]
-    },
     "bezierTangent": {
       "overloads": [
         [
@@ -1252,6 +1245,13 @@
           "Number",
           "Number",
           "Number"
+        ]
+      ]
+    },
+    "removeItem": {
+      "overloads": [
+        [
+          "String"
         ]
       ]
     },
@@ -1322,14 +1322,14 @@
         []
       ]
     },
-    "setShakeThreshold": {
+    "noiseSeed": {
       "overloads": [
         [
           "Number"
         ]
       ]
     },
-    "noiseSeed": {
+    "setShakeThreshold": {
       "overloads": [
         [
           "Number"
@@ -1345,17 +1345,6 @@
         ]
       ]
     },
-    "clear": {
-      "overloads": [
-        [
-          "Number?",
-          "Number?",
-          "Number?",
-          "Number?"
-        ],
-        []
-      ]
-    },
     "rotate": {
       "overloads": [
         [
@@ -1366,6 +1355,17 @@
           null,
           "Number"
         ]
+      ]
+    },
+    "clear": {
+      "overloads": [
+        [
+          "Number?",
+          "Number?",
+          "Number?",
+          "Number?"
+        ],
+        []
       ]
     },
     "noCursor": {
@@ -1445,13 +1445,6 @@
         ]
       ]
     },
-    "red": {
-      "overloads": [
-        [
-          "p5.Color|Number[]|String"
-        ]
-      ]
-    },
     "loadFilterShader": {
       "overloads": [
         [
@@ -1461,10 +1454,10 @@
         ]
       ]
     },
-    "createFramebuffer": {
+    "red": {
       "overloads": [
         [
-          "Object?"
+          "p5.Color|Number[]|String"
         ]
       ]
     },
@@ -1482,29 +1475,9 @@
         ]
       ]
     },
-    "loadModel": {
+    "createFramebuffer": {
       "overloads": [
         [
-          "String|Request",
-          "String?",
-          "Boolean?",
-          "function(p5.Geometry)?",
-          "function(Event)?"
-        ],
-        [
-          "String|Request",
-          "String?",
-          "function(p5.Geometry)?",
-          "function(Event)?"
-        ],
-        [
-          "String|Request",
-          "Boolean",
-          "function(p5.Geometry)?",
-          "function(Event)?"
-        ],
-        [
-          "String|Request",
           "Object?"
         ]
       ]
@@ -1603,19 +1576,19 @@
         ]
       ]
     },
-    "keyPressed": {
-      "overloads": [
-        [
-          "KeyboardEvent?"
-        ]
-      ]
-    },
     "lerp": {
       "overloads": [
         [
           "Number",
           "Number",
           "Number"
+        ]
+      ]
+    },
+    "keyPressed": {
+      "overloads": [
+        [
+          "KeyboardEvent?"
         ]
       ]
     },
@@ -1664,17 +1637,6 @@
         ]
       ]
     },
-    "saveFrames": {
-      "overloads": [
-        [
-          "String",
-          "String",
-          "Number",
-          "Number",
-          "function(Array)?"
-        ]
-      ]
-    },
     "line": {
       "overloads": [
         [
@@ -1690,6 +1652,17 @@
           "Number",
           "Number",
           "Number"
+        ]
+      ]
+    },
+    "saveFrames": {
+      "overloads": [
+        [
+          "String",
+          "String",
+          "Number",
+          "Number",
+          "function(Array)?"
         ]
       ]
     },
@@ -1718,13 +1691,6 @@
         ],
         [
           "Array"
-        ]
-      ]
-    },
-    "green": {
-      "overloads": [
-        [
-          "p5.Color|Number[]|String"
         ]
       ]
     },
@@ -1790,6 +1756,13 @@
         ]
       ]
     },
+    "green": {
+      "overloads": [
+        [
+          "p5.Color|Number[]|String"
+        ]
+      ]
+    },
     "get": {
       "overloads": [
         [
@@ -1802,6 +1775,33 @@
         [
           "Number",
           "Number"
+        ]
+      ]
+    },
+    "loadModel": {
+      "overloads": [
+        [
+          "String|Request",
+          "String?",
+          "Boolean?",
+          "function(p5.Geometry)?",
+          "function(Event)?"
+        ],
+        [
+          "String|Request",
+          "String?",
+          "function(p5.Geometry)?",
+          "function(Event)?"
+        ],
+        [
+          "String|Request",
+          "Boolean",
+          "function(p5.Geometry)?",
+          "function(Event)?"
+        ],
+        [
+          "String|Request",
+          "Object?"
         ]
       ]
     },
@@ -1836,6 +1836,13 @@
         ]
       ]
     },
+    "log": {
+      "overloads": [
+        [
+          "Number"
+        ]
+      ]
+    },
     "setup": {
       "overloads": [
         []
@@ -1850,13 +1857,6 @@
       "overloads": [
         [
           "Function"
-        ]
-      ]
-    },
-    "log": {
-      "overloads": [
-        [
-          "Number"
         ]
       ]
     },
@@ -2006,13 +2006,6 @@
         ]
       ]
     },
-    "blue": {
-      "overloads": [
-        [
-          "p5.Color|Number[]|String"
-        ]
-      ]
-    },
     "fullscreen": {
       "overloads": [
         [
@@ -2025,6 +2018,13 @@
         [
           "String",
           "String?"
+        ]
+      ]
+    },
+    "blue": {
+      "overloads": [
+        [
+          "p5.Color|Number[]|String"
         ]
       ]
     },
@@ -2140,13 +2140,6 @@
         []
       ]
     },
-    "keyTyped": {
-      "overloads": [
-        [
-          "KeyboardEvent?"
-        ]
-      ]
-    },
     "radians": {
       "overloads": [
         [
@@ -2159,6 +2152,13 @@
         [
           "String?",
           "Boolean?"
+        ]
+      ]
+    },
+    "keyTyped": {
+      "overloads": [
+        [
+          "KeyboardEvent?"
         ]
       ]
     },
@@ -2178,13 +2178,6 @@
           "Integer?",
           "Boolean?",
           "Boolean?"
-        ]
-      ]
-    },
-    "alpha": {
-      "overloads": [
-        [
-          "p5.Color|Number[]|String"
         ]
       ]
     },
@@ -2232,6 +2225,13 @@
           "Number",
           "Integer?",
           "Integer?"
+        ]
+      ]
+    },
+    "alpha": {
+      "overloads": [
+        [
+          "p5.Color|Number[]|String"
         ]
       ]
     },
@@ -2339,16 +2339,16 @@
         []
       ]
     },
+    "getURLParams": {
+      "overloads": [
+        []
+      ]
+    },
     "keyIsDown": {
       "overloads": [
         [
           "Number|String"
         ]
-      ]
-    },
-    "getURLParams": {
-      "overloads": [
-        []
       ]
     },
     "lightFalloff": {
@@ -2357,6 +2357,13 @@
           "Number",
           "Number",
           "Number"
+        ]
+      ]
+    },
+    "shader": {
+      "overloads": [
+        [
+          "p5.Shader"
         ]
       ]
     },
@@ -2374,24 +2381,10 @@
         ]
       ]
     },
-    "shader": {
-      "overloads": [
-        [
-          "p5.Shader"
-        ]
-      ]
-    },
     "setContent": {
       "overloads": [
         [
           "String"
-        ]
-      ]
-    },
-    "hue": {
-      "overloads": [
-        [
-          "p5.Color|Number[]|String"
         ]
       ]
     },
@@ -2426,6 +2419,13 @@
           "RADIANS|DEGREES"
         ],
         []
+      ]
+    },
+    "hue": {
+      "overloads": [
+        [
+          "p5.Color|Number[]|String"
+        ]
       ]
     },
     "rect": {
@@ -2581,13 +2581,6 @@
         ]
       ]
     },
-    "mousePressed": {
-      "overloads": [
-        [
-          "MouseEvent?"
-        ]
-      ]
-    },
     "strokeShader": {
       "overloads": [
         [
@@ -2600,6 +2593,13 @@
         [
           "Number",
           "Number"
+        ]
+      ]
+    },
+    "mousePressed": {
+      "overloads": [
+        [
+          "MouseEvent?"
         ]
       ]
     },
@@ -2692,13 +2692,6 @@
         [
           "String",
           "String?"
-        ]
-      ]
-    },
-    "saturation": {
-      "overloads": [
-        [
-          "p5.Color|Number[]|String"
         ]
       ]
     },
@@ -2879,6 +2872,13 @@
         []
       ]
     },
+    "saturation": {
+      "overloads": [
+        [
+          "p5.Color|Number[]|String"
+        ]
+      ]
+    },
     "triangle": {
       "overloads": [
         [
@@ -2949,14 +2949,6 @@
         []
       ]
     },
-    "model": {
-      "overloads": [
-        [
-          "p5.Geometry",
-          "Number?"
-        ]
-      ]
-    },
     "shearX": {
       "overloads": [
         [
@@ -2975,10 +2967,19 @@
         ]
       ]
     },
-    "mouseReleased": {
+    "loadFont": {
       "overloads": [
         [
-          "MouseEvent?"
+          "String",
+          "String?",
+          "Object?",
+          "Function?",
+          "Function?"
+        ],
+        [
+          "String",
+          "Function?",
+          "Function?"
         ]
       ]
     },
@@ -3005,6 +3006,13 @@
         ]
       ]
     },
+    "mouseReleased": {
+      "overloads": [
+        [
+          "MouseEvent?"
+        ]
+      ]
+    },
     "sq": {
       "overloads": [
         [
@@ -3013,59 +3021,6 @@
       ]
     },
     "createVideo": {
-      "overloads": [
-        [
-          "String|String[]?",
-          "Function?"
-        ]
-      ]
-    },
-    "loadFont": {
-      "overloads": [
-        [
-          "String",
-          "String?",
-          "Object?",
-          "Function?",
-          "Function?"
-        ],
-        [
-          "String",
-          "Function?",
-          "Function?"
-        ]
-      ]
-    },
-    "createModel": {
-      "overloads": [
-        [
-          "String",
-          "String?",
-          "Boolean?",
-          "function(p5.Geometry)?",
-          "function(Event)?"
-        ],
-        [
-          "String",
-          "String?",
-          "function(p5.Geometry)?",
-          "function(Event)?"
-        ],
-        [
-          "String",
-          "String?",
-          "Object?"
-        ]
-      ]
-    },
-    "brightness": {
-      "overloads": [
-        [
-          "p5.Color|Number[]|String"
-        ]
-      ]
-    },
-    "createAudio": {
       "overloads": [
         [
           "String|String[]?",
@@ -3083,12 +3038,27 @@
         ]
       ]
     },
+    "createAudio": {
+      "overloads": [
+        [
+          "String|String[]?",
+          "Function?"
+        ]
+      ]
+    },
     "imageMode": {
       "overloads": [
         [
           "CORNER|CORNERS|CENTER"
         ],
         []
+      ]
+    },
+    "brightness": {
+      "overloads": [
+        [
+          "p5.Color|Number[]|String"
+        ]
       ]
     },
     "shearY": {
@@ -3109,16 +3079,17 @@
         ]
       ]
     },
+    "model": {
+      "overloads": [
+        [
+          "p5.Geometry",
+          "Number?"
+        ]
+      ]
+    },
     "close": {
       "overloads": [
         []
-      ]
-    },
-    "mouseClicked": {
-      "overloads": [
-        [
-          "MouseEvent?"
-        ]
       ]
     },
     "createSVG": {
@@ -3135,6 +3106,13 @@
           "Number?",
           "Number?",
           "Object?"
+        ]
+      ]
+    },
+    "mouseClicked": {
+      "overloads": [
+        [
+          "MouseEvent?"
         ]
       ]
     },
@@ -3163,6 +3141,28 @@
           "AUDIO|VIDEO|Object?",
           "Object?",
           "Function?"
+        ]
+      ]
+    },
+    "createModel": {
+      "overloads": [
+        [
+          "String",
+          "String?",
+          "Boolean?",
+          "function(p5.Geometry)?",
+          "function(Event)?"
+        ],
+        [
+          "String",
+          "String?",
+          "function(p5.Geometry)?",
+          "function(Event)?"
+        ],
+        [
+          "String",
+          "String?",
+          "Object?"
         ]
       ]
     },
@@ -3206,18 +3206,18 @@
         []
       ]
     },
-    "lightness": {
-      "overloads": [
-        [
-          "p5.Color|Number[]|String"
-        ]
-      ]
-    },
     "saveSVG": {
       "overloads": [
         [
           "p5.ShapeCollection|String?",
           "String?"
+        ]
+      ]
+    },
+    "lightness": {
+      "overloads": [
+        [
+          "p5.Color|Number[]|String"
         ]
       ]
     },
@@ -3251,17 +3251,17 @@
         ]
       ]
     },
-    "baseFilterShader": {
-      "overloads": [
-        []
-      ]
-    },
     "erase": {
       "overloads": [
         [
           "Number?",
           "Number?"
         ]
+      ]
+    },
+    "baseFilterShader": {
+      "overloads": [
+        []
       ]
     },
     "createInput": {
@@ -3333,6 +3333,14 @@
         ]
       ]
     },
+    "createFileInput": {
+      "overloads": [
+        [
+          "Function",
+          "Boolean?"
+        ]
+      ]
+    },
     "mouseWheel": {
       "overloads": [
         [
@@ -3345,14 +3353,6 @@
         [
           "[p5.Color|String|Number|Number[], Number][]",
           "Number"
-        ]
-      ]
-    },
-    "createFileInput": {
-      "overloads": [
-        [
-          "Function",
-          "Boolean?"
         ]
       ]
     },
@@ -3493,16 +3493,16 @@
         ]
       ]
     },
-    "baseStrokeShader": {
-      "overloads": [
-        []
-      ]
-    },
     "createStorage": {
       "overloads": [
         [
           "Number|Array|Float32Array|Uint32Array|Int32Array|Object[]"
         ]
+      ]
+    },
+    "baseStrokeShader": {
+      "overloads": [
+        []
       ]
     },
     "perspective": {
@@ -3528,6 +3528,14 @@
         []
       ]
     },
+    "createStorageList": {
+      "overloads": [
+        [
+          "Number",
+          "Object|Object[]?"
+        ]
+      ]
+    },
     "splineVertex": {
       "overloads": [
         [
@@ -3551,14 +3559,6 @@
           "Number",
           "Number?",
           "Number?"
-        ]
-      ]
-    },
-    "createStorageList": {
-      "overloads": [
-        [
-          "Number",
-          "Object|Object[]?"
         ]
       ]
     },
@@ -3613,13 +3613,6 @@
         ]
       ]
     },
-    "instances": {
-      "overloads": [
-        [
-          "Number|p5.StorageBuffer|p5.StorageList"
-        ]
-      ]
-    },
     "buildComputeShader": {
       "overloads": [
         [
@@ -3629,6 +3622,13 @@
         [
           "Object",
           "Object?"
+        ]
+      ]
+    },
+    "instances": {
+      "overloads": [
+        [
+          "Number|p5.StorageBuffer|p5.StorageList"
         ]
       ]
     },
@@ -3670,13 +3670,6 @@
         ]
       ]
     },
-    "splineProperties": {
-      "overloads": [
-        [
-          "Object"
-        ]
-      ]
-    },
     "compute": {
       "overloads": [
         [
@@ -3684,6 +3677,13 @@
           "Number",
           "Number?",
           "Number?"
+        ]
+      ]
+    },
+    "splineProperties": {
+      "overloads": [
+        [
+          "Object"
         ]
       ]
     },

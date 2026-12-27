@@ -36,7 +36,7 @@ export class Renderer3D extends Renderer {
 
     // Create new canvas
     this.canvas = this.elt = elt || document.createElement('canvas');
-    this.contextReady = this.setupContext();
+    // this.contextReady = this.setupContext();
 
     if (this._isMainCanvas) {
       // for pixel method sharing with pimage
@@ -413,9 +413,9 @@ export class Renderer3D extends Renderer {
 
     renderer._applyDefaults();
 
-    if (renderer.contextReady) {
-      await renderer.contextReady;
-    }
+    // if (renderer.contextReady) {
+    //   await renderer.contextReady;
+    // }
 
     if (typeof callback === 'function') {
       //setTimeout with 0 forces the task to the back of the queue, this ensures that

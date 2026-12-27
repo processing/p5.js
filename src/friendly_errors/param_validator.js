@@ -87,7 +87,8 @@ function validateParams(p5, fn, lifecycles) {
     'RegExp',
     'TouchEvent',
     'UIEvent',
-    'WheelEvent'
+    'WheelEvent',
+    'OffscreenCanvas'
   ];
 
   function generateWebAPISchemas(apiObjects) {

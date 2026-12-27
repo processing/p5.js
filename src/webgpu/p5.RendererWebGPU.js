@@ -54,14 +54,27 @@ function premultiplyPixels(data) {
   return out;
 }
 
-function rendererWebGPU(p5, fn) {
-  const { Canvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } = ngpu;
+function rendererWebGPU(p5, fn, lifecycles) {
+  const { Canvas, OffscreenCanvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } = ngpu;
   const { lineDefs } = getStrokeDefs((n, v, t) => `const ${n}: ${t} = ${v};\n`);
 
   // RendererWebGPU depends on these other classes being set up prior,
   // as it is optimized for being in a standalone build, not core
   const { Renderer3D, Shader, Texture, MipmapTexture, Image, Camera, RGBA } =
     p5;
+
+  let adapter, device;
+  lifecycles.presetup = async function () {
+    adapter = await navigator.gpu.requestAdapter({
+      forceFallbackAdapter: false,
+      powerPreference: 'high-performance'
+    });
+    device = await adapter
+      .requestDevice({
+        requiredFeatures: ['depth32float-stencil8']
+      })
+      .catch(() => null);
+  };
 
   // Maps a WGSL storage element type to the typed array that reads it back
   // correctly. Used to check what a buffer was created with against what the
@@ -782,7 +795,11 @@ function rendererWebGPU(p5, fn) {
     constructor(pInst, w, h, isMainCanvas, elt) {
       let canvasEl = elt;
       if (!canvasEl && Canvas) {
-        canvasEl = new Canvas({ width: w, height: h });
+        if (isMainCanvas) {
+          canvasEl = new Canvas({ width: w, height: h });
+        } else {
+          canvasEl = new OffscreenCanvas(w, h);
+        }
       }
       super(pInst, w, h, isMainCanvas, canvasEl);
 
@@ -857,11 +874,13 @@ function rendererWebGPU(p5, fn) {
       this.depthFormat = 'depth24plus-stencil8';
       this.depthTexture = null;
       this.depthTextureView = null;
+
+      this.setupContext();
     }
 
-    async setupContext() {
+    setupContext() {
       this._setAttributeDefaults(this._pInst);
-      await this._initContext();
+      this._initContext();
     }
 
     _setAttributeDefaults(pInst) {
@@ -880,23 +899,19 @@ function rendererWebGPU(p5, fn) {
       return;
     }
 
-    async _initContext() {
+    _initContext() {
       if (!navigator.gpu) {
         throw new Error(
           'WebGPU is not supported by this browser.'
         );
       }
-      this.adapter = await navigator.gpu.requestAdapter(
-        this._pInst._webgpuAttributes
-      );
+      this.adapter = adapter;
       if (!this.adapter) {
         throw new Error(
           'No compatible GPU could be found for WebGPU on this device.'
         );
       }
-      this.device = await this.adapter.requestDevice({
-        requiredFeatures: ['depth32float-stencil8']
-      }).catch(() => null);
+      this.device = device;
       if (!this.device) {
         throw new Error(
           'WebGPU is available, but a WebGPU device could not be created on this system.'
