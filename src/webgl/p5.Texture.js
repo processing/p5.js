@@ -115,6 +115,7 @@ class Texture {
         textureData = this.src.elt;
       }
     } else if (this.isSrcP5Graphics || this.isSrcP5Renderer) {
+      this.src.finishDraw?.();
       textureData = this.src.canvas;
     } else if (this.isImageData) {
       textureData = this.src;

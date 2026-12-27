@@ -2310,7 +2310,7 @@ function rendererWebGPU(p5, fn, lifecycles) {
       this.flushDraw();
     }
 
-    async finishDraw() {
+    finishDraw() {
       this.flushDraw();
 
       const states = [];

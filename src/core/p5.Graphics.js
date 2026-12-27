@@ -17,6 +17,7 @@ import transform from './transform';
 import { Framebuffer } from '../webgl/p5.Framebuffer';
 
 import primitives3D from '../webgl/3d_primitives';
+import camera from '../webgl/p5.Camera';
 import light from '../webgl/light';
 import material from '../webgl/material';
 import creatingReading from '../color/creating_reading';
@@ -571,6 +572,11 @@ class Graphics {
 
     this._downKeys = {}; //Holds the key codes of currently pressed keys
   }
+
+
+  finishDraw() {
+    this._renderer.finishDraw?.();
+  }
 }
 
 function graphics(p5, fn) {
@@ -669,6 +675,7 @@ function graphics(p5, fn) {
   transform(p5, p5.Graphics.prototype);
 
   primitives3D(p5, p5.Graphics.prototype);
+  camera(p5, p5.Graphics.prototype);
   light(p5, p5.Graphics.prototype);
   material(p5, p5.Graphics.prototype);
   creatingReading(p5, p5.Graphics.prototype);
