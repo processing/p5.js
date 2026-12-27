@@ -2902,7 +2902,7 @@ function rendererWebGPU(p5, fn) {
           const pack = data => {
             const result = [];
             for (let i = 0; i < data.length; i += elemItems) {
-              const elemData = elemPack(data.slice(i, elemItems));
+              const elemData = elemPack(data.slice(i, i + elemItems));
               result.push(...elemData);
               for (let j = 0; j < stride / 4 - elemData.length; j++) {
                 result.push(0);
