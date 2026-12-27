@@ -101,6 +101,8 @@ const PRECREATED_INPUTS = [
 // Cases with their own loop instead of a fixed argument list.
 // - Continuously changing input: a new hue on every call, so nothing that
 //   caches by value or by object can hit.
+// - A new p5.Color made on every call from a repeating palette, as in
+//   fill(color(...)) inside draw().
 // - Pre-created colors changed with setAlpha() before each use, so anything
 //   that caches per p5.Color object has to notice the change every time.
 let hueCounter = 0;
@@ -111,6 +113,15 @@ const CUSTOM_INPUTS = [
     run: (myp5, method) => {
       for (let i = 0; i < CALLS; i++) {
         myp5[method]((hueCounter++ * 0.37) % 360, 80, 90);
+      }
+    }
+  },
+  {
+    label: 'new p5.Color each call, repeating values (HSB)',
+    colorMode: HSB,
+    run: (myp5, method) => {
+      for (let i = 0; i < CALLS; i++) {
+        myp5[method](myp5.color(...hsbPalette[i % PALETTE_SIZE]));
       }
     }
   },

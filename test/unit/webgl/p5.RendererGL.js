@@ -2299,9 +2299,10 @@ void main() {
   });
 
   suite('fill() and stroke() with p5.Color objects', function () {
-    // fill() and stroke() reuse the RGBA array for a p5.Color object passed
-    // in more than once. These tests check that the reused values always
-    // match the color's current values, and that arrays are never shared.
+    // fill() and stroke() save the RGBA array for each color's values and
+    // reuse it for any color with the same values. These tests check that the
+    // reused values always match the color's current values, that arrays are
+    // never shared, and that the number of saved results stays limited.
     // _getRGBA() does the conversion, so spying on it shows when a color is
     // converted again and when the saved result is reused.
     //
@@ -2314,6 +2315,10 @@ void main() {
       ['setBlue', 30],
       ['setAlpha', 0.4]
     ];
+
+    afterEach(function () {
+      vi.restoreAllMocks();
+    });
 
     for (const [method, state] of [
       ['fill', 'curFillColor'],
@@ -2421,29 +2426,115 @@ void main() {
           const convert = vi.spyOn(c, '_getRGBA');
           myp5[method](c);
           myp5[method](c);
-          // With === instead of Object.is(), NaN never matches itself and
-          // the color would be converted every time
+          // NaN never equals itself, but the saved result is looked up by the
+          // color's values as text, so it still matches
           expect(convert).toHaveBeenCalledTimes(1);
           assert.deepEqual(current(), c._array);
         });
 
-        test('numbers, strings and arrays do not use the cache', function () {
-          const cache = myp5._renderer._colorRGBACache;
-          const get = vi.spyOn(cache, 'get');
-          const set = vi.spyOn(cache, 'set');
+        test('new colors with the same values reuse the conversion', function () {
+          const convert = vi.spyOn(p5.Color.prototype, '_getRGBA');
           myp5.colorMode(myp5.HSB);
-          for (const args of [
-            [200, 80, 90],
-            [200, 80, 90, 0.5],
-            [50],
-            ['#ff8800'],
-            [[200, 80, 90]]
-          ]) {
+          // All of these make a new p5.Color with the same values
+          myp5[method](200, 80, 90);
+          myp5[method](200, 80, 90);
+          myp5[method]([200, 80, 90]);
+          myp5[method](myp5.color(200, 80, 90));
+          // Different values
+          myp5[method]('hsl(30, 100%, 50%)');
+          myp5[method]('hsl(30, 100%, 50%)');
+          expect(convert).toHaveBeenCalledTimes(2);
+          convert.mockRestore();
+          assert.deepEqual(current(), myp5.color('hsl(30, 100%, 50%)')._array);
+          myp5[method](200, 80, 90);
+          assert.deepEqual(current(), myp5.color(200, 80, 90)._array);
+        });
+
+        test('RGB colors skip the cache', function () {
+          // Their RGBA array is a copy of their values, which is cheaper
+          // than a lookup
+          const cache = myp5._renderer._colorRGBACache;
+          cache.clear();
+          const c = myp5.color(10, 20, 30);
+          for (const args of [[10, 20, 30], ['#ff8800'], [c], [c]]) {
             myp5[method](...args);
             assert.deepEqual(current(), myp5.color(...args)._array);
           }
-          expect(get).not.toHaveBeenCalled();
-          expect(set).not.toHaveBeenCalled();
+          assert.equal(cache.size, 0);
+        });
+
+        test('the same numbers in different color modes do not match', function () {
+          myp5.colorMode(myp5.HSB);
+          myp5[method](200, 80, 90);
+          const hsb = current().slice();
+          myp5.colorMode(myp5.RGB);
+          myp5[method](200, 80, 90);
+          assert.deepEqual(current(), myp5.color(200, 80, 90)._array);
+          assert.notDeepEqual(current(), hsb);
+        });
+
+        test('keeps at most 1000 results and drops the least recently used', function () {
+          const cache = myp5._renderer._colorRGBACache;
+          cache.clear();
+          myp5.colorMode(myp5.HSB);
+          const hue = i => i * 0.25;
+          // Each color is used twice, so half the lookups find a saved result
+          // and the cache is never skipped (see the next test)
+          const use = i => {
+            myp5[method](hue(i), 50, 50);
+            myp5[method](hue(i), 50, 50);
+          };
+          // Fill the cache. Color 0 is the oldest.
+          for (let i = 0; i < 1000; i++) use(i);
+          assert.equal(cache.size, 1000);
+          // Using color 0 again makes color 1 the oldest instead
+          use(0);
+          // A new color then drops the 100 oldest, colors 1 to 100
+          use(1000);
+          assert.equal(cache.size, 901);
+          const convert = vi.spyOn(p5.Color.prototype, '_getRGBA');
+          myp5[method](hue(0), 50, 50);
+          expect(convert).toHaveBeenCalledTimes(0);
+          myp5[method](hue(1), 50, 50);
+          expect(convert).toHaveBeenCalledTimes(1);
+          convert.mockRestore();
+          assert.deepEqual(current(), myp5.color(hue(1), 50, 50)._array);
+          for (let i = 0; i < 2000; i++) {
+            use(2000 + i);
+            assert.isAtMost(cache.size, 1000);
+          }
+        });
+
+        test('skips the cache for a while when colors rarely repeat', function () {
+          const cache = myp5._renderer._colorRGBACache;
+          cache.clear();
+          Object.assign(myp5._renderer._colorRGBACacheStats, {
+            lookups: 0,
+            hits: 0,
+            skip: 0
+          });
+          myp5.colorMode(myp5.HSB);
+          const hue = i => i * 0.25;
+          // 256 colors that all miss
+          for (let i = 0; i < 256; i++) myp5[method](hue(i), 50, 50);
+          assert.equal(cache.size, 256);
+          // Now the cache is skipped: a saved color is converted again,
+          // nothing new is saved, and the values are still right
+          const convert = vi.spyOn(p5.Color.prototype, '_getRGBA');
+          myp5[method](hue(0), 50, 50);
+          myp5[method](hue(0), 50, 50);
+          expect(convert).toHaveBeenCalledTimes(2);
+          assert.equal(cache.size, 256);
+          assert.notStrictEqual(current(), cache.get(cache.keys().next().value));
+          convert.mockRestore();
+          assert.deepEqual(current(), myp5.color(hue(0), 50, 50)._array);
+          // After 2048 skipped colors, the cache is used again
+          for (let i = 0; i < 2046; i++) myp5[method](hue(5000 + i), 50, 50);
+          const convertAgain = vi.spyOn(p5.Color.prototype, '_getRGBA');
+          myp5[method](hue(1), 50, 50);
+          expect(convertAgain).toHaveBeenCalledTimes(0);
+          convertAgain.mockRestore();
+          assert.deepEqual(current(), myp5.color(hue(1), 50, 50)._array);
         });
 
         test('separate sketches using the same color stay correct', async function () {

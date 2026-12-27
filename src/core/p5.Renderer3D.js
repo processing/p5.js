@@ -15,6 +15,7 @@ import { GeometryBufferCache } from '../webgl/GeometryBufferCache';
 import { filterParamDefaults } from '../image/const';
 import { PrimitiveToVerticesConverter } from '../shape/custom_shapes';
 import { Color } from '../color/p5.Color';
+import { RGB } from '../color/color_constants';
 import { Element } from '../dom/p5.Element';
 import { Framebuffer } from '../webgl/p5.Framebuffer';
 import { DataArray } from '../webgl/p5.DataArray';
@@ -27,6 +28,18 @@ import { getStrokeDefs } from '../webgl/enums';
 import { markExperimental } from '../core/experimental';
 
 const { STROKE_CAP_ENUM, STROKE_JOIN_ENUM } = getStrokeDefs(() => '');
+
+// The most RGBA conversions each renderer keeps, and how many of the least
+// recently used ones are removed together once it is full. See _colorToRGBA().
+const COLOR_CACHE_SIZE = 1000;
+const COLOR_CACHE_EVICT = 100;
+// When colors rarely repeat, every lookup misses and only adds work. So after
+// each COLOR_CACHE_CHECK lookups, if fewer than COLOR_CACHE_MIN_HITS of them
+// found a saved result, the cache is skipped for the next COLOR_CACHE_SKIP
+// colors before trying again.
+const COLOR_CACHE_CHECK = 256;
+const COLOR_CACHE_MIN_HITS = 32;
+const COLOR_CACHE_SKIP = 2048;
 
 export class Renderer3D extends Renderer {
   constructor(pInst, w, h, isMainCanvas, elt) {
@@ -129,9 +142,10 @@ export class Renderer3D extends Renderer {
     this.states.curEmissiveColor = [0, 0, 0, 0];
     this.states.curStrokeColor = [0, 0, 0, 1];
 
-    // RGBA arrays for p5.Color objects passed to fill() and stroke(). See
+    // RGBA arrays for colors passed to fill() and stroke(). See
     // _colorToRGBA().
-    this._colorRGBACache = new WeakMap();
+    this._colorRGBACache = new Map();
+    this._colorRGBACacheStats = { lookups: 0, hits: 0, skip: 0 };
 
     this.states.curBlendMode = constants.BLEND;
 
@@ -950,7 +964,7 @@ export class Renderer3D extends Renderer {
     //see material.js for more info on color blending in webgl
     // const color = fn.color.apply(this._pInst, arguments);
     const color = this.states.fillColor;
-    this.states.setValue('curFillColor', this._colorToRGBA(color, args));
+    this.states.setValue('curFillColor', this._colorToRGBA(color));
     this.states.setValue('drawMode', constants.FILL);
     this.states.setValue('_useNormalMaterial', false);
     this.states.setValue('_tex', null);
@@ -985,38 +999,57 @@ export class Renderer3D extends Renderer {
     super.stroke(...args);
     // const color = fn.color.apply(this._pInst, arguments);
     const color = this.states.strokeColor;
-    this.states.setValue('curStrokeColor', this._colorToRGBA(color, args));
+    this.states.setValue('curStrokeColor', this._colorToRGBA(color));
   }
 
   // Returns the color as an RGBA array with values from 0 to 1. Converting a
-  // color that isn't in RGB mode is slow, so when fill() or stroke() is given
-  // a p5.Color object, the result is saved and reused the next time the same
-  // object is passed in. Before reusing it, the color's current values are
-  // compared to the ones it had when the result was saved, so a color changed
-  // with setRed(), setAlpha() etc. is converted again. A copy is returned
-  // each time so no two states share the same array.
-  _colorToRGBA(color, args) {
-    if (args.length !== 1 || args[0] !== color) {
-      // The color was made from numbers, a string or an array, so it is new
-      // and won't be passed in again.
+  // color that isn't in RGB mode is slow, so results are saved by the color's
+  // values, which also lets new p5.Color objects with the same values reuse
+  // them. RGB colors only need a copy of their values, which is cheaper than
+  // looking up a saved result, so they skip this. Changing a color with
+  // setRed(), setAlpha() etc. changes its values, so it never matches an
+  // outdated result. Once there are COLOR_CACHE_SIZE results, the
+  // COLOR_CACHE_EVICT least recently used ones are removed. A copy is
+  // returned each time so no two states share the same array.
+  _colorToRGBA(color) {
+    if (color.mode === RGB) {
+      return color._array;
+    }
+    const stats = this._colorRGBACacheStats;
+    if (stats.skip > 0) {
+      stats.skip--;
       return color._array;
     }
     const { space, coords, alpha } = color._color;
-    let entry = this._colorRGBACache.get(color);
-    // Object.is() is used instead of === because a coordinate can be NaN,
-    // and NaN === NaN is false, so such a color would never be reused.
-    if (
-      entry === undefined ||
-      entry.space !== space ||
-      !Object.is(entry.coords[0], coords[0]) ||
-      !Object.is(entry.coords[1], coords[1]) ||
-      !Object.is(entry.coords[2], coords[2]) ||
-      !Object.is(entry.alpha, alpha)
-    ) {
-      entry = { space, coords: coords.slice(), alpha, rgba: color._array };
-      this._colorRGBACache.set(color, entry);
+    const key = `${space.id},${coords[0]},${coords[1]},${coords[2]},${alpha}`;
+    const cache = this._colorRGBACache;
+    let rgba = cache.get(key);
+    if (rgba === undefined) {
+      rgba = color._array;
+      if (cache.size >= COLOR_CACHE_SIZE) {
+        // A Map keeps keys in the order they were added, so the first ones
+        // are the least recently used. Removing several at once is much
+        // faster than removing one on every call.
+        let count = COLOR_CACHE_EVICT;
+        for (const oldKey of cache.keys()) {
+          cache.delete(oldKey);
+          if (--count === 0) break;
+        }
+      }
+    } else {
+      stats.hits++;
+      // Remove and add it again to mark it as the most recently used
+      cache.delete(key);
     }
-    return entry.rgba.slice();
+    cache.set(key, rgba);
+    if (++stats.lookups === COLOR_CACHE_CHECK) {
+      if (stats.hits < COLOR_CACHE_MIN_HITS) {
+        stats.skip = COLOR_CACHE_SKIP;
+      }
+      stats.lookups = 0;
+      stats.hits = 0;
+    }
+    return rgba.slice();
   }
 
   getCommonVertexProperties() {
