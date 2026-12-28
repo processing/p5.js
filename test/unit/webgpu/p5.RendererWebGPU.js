@@ -1142,5 +1142,154 @@ suite('WebGPU p5.RendererWebGPU', function () {
       let middle = 4 * (50 * 25 + 25)
       expect([ ...img.pixels.slice(middle, middle + 4) ]).toEqual([0, 0, 255, 255]);
     });
+
+    suite('with no main canvas', function() {
+      function inNoCanvasSketch(body) {
+        return new Promise((res, rej) => {
+          new p5((p) => {
+            p.setup = async function() {
+              p.noCanvas();
+              try {
+                res(await body(p));
+              } catch (e) {
+                rej(e);
+              } finally {
+                p.remove();
+              }
+            };
+          });
+        });
+      }
+
+      const pixel = (img, x, y, w = 50) => [
+        ...img.pixels.slice(4 * (w * y + x), 4 * (w * y + x) + 4)
+      ];
+
+      test('graphics share one headless renderer', async function() {
+        const { same, notMain } = await inNoCanvasSketch(async (p) => {
+          const g1 = p.createGraphics(50, 50, p.WEBGPU);
+          const g2 = p.createGraphics(50, 50, p.WEBGPU);
+          return {
+            same: g1.renderer === g2.renderer,
+            notMain: g1.renderer !== p._renderer
+          };
+        });
+        expect(same).toBe(true);
+        expect(notMain).toBe(true);
+      });
+
+      test('graphics keep independent state and contents', async function() {
+        const { img1, img2 } = await inNoCanvasSketch(async (p) => {
+          const g1 = p.createGraphics(50, 50, p.WEBGPU);
+          const g2 = p.createGraphics(50, 50, p.WEBGPU);
+          g1.pixelDensity(1);
+          g2.pixelDensity(1);
+          g1.background('red');
+          g2.background('lime');
+          g1.fill('blue');
+          g2.fill('yellow');
+          g1.noStroke();
+          g1.circle(0, 0, 40);
+          g2.noStroke();
+          g2.circle(0, 0, 40);
+          return { img1: await g1.get(), img2: await g2.get() };
+        });
+        expect(pixel(img1, 0, 0)).toEqual([255, 0, 0, 255]);
+        expect(pixel(img1, 25, 25)).toEqual([0, 0, 255, 255]);
+        expect(pixel(img2, 0, 0)).toEqual([0, 255, 0, 255]);
+        expect(pixel(img2, 25, 25)).toEqual([255, 255, 0, 255]);
+      });
+
+      test('colorMode does not leak between graphics', async function() {
+        const { img1, img2 } = await inNoCanvasSketch(async (p) => {
+          const g1 = p.createGraphics(50, 50, p.WEBGPU);
+          const g2 = p.createGraphics(50, 50, p.WEBGPU);
+          g1.pixelDensity(1);
+          g2.pixelDensity(1);
+          g1.colorMode(p.HSB, 360, 100, 100);
+          g1.background(0, 100, 100);
+          g2.background(255, 0, 0);
+          return { img1: await g1.get(), img2: await g2.get() };
+        });
+        expect(pixel(img1, 25, 25)).toEqual([255, 0, 0, 255]);
+        expect(pixel(img2, 25, 25)).toEqual([255, 0, 0, 255]);
+      });
+
+      test('one graphics can draw another', async function() {
+        const img = await inNoCanvasSketch(async (p) => {
+          const g1 = p.createGraphics(50, 50, p.WEBGPU);
+          const g2 = p.createGraphics(50, 50, p.WEBGPU);
+          g1.pixelDensity(1);
+          g2.pixelDensity(1);
+          g1.background('red');
+          g2.background('blue');
+          g2.image(g1, -25, -25, 25, 25);
+          return await g2.get();
+        });
+        expect(pixel(img, 5, 5)).toEqual([255, 0, 0, 255]);
+        expect(pixel(img, 45, 45)).toEqual([0, 0, 255, 255]);
+      });
+
+      test('removing one graphics leaves the others working', async function() {
+        const img = await inNoCanvasSketch(async (p) => {
+          const g1 = p.createGraphics(50, 50, p.WEBGPU);
+          const g2 = p.createGraphics(50, 50, p.WEBGPU);
+          g2.pixelDensity(1);
+          g1.remove();
+          g2.background('red');
+          return await g2.get();
+        });
+        expect(pixel(img, 25, 25)).toEqual([255, 0, 0, 255]);
+      });
+
+      test('the renderer goes away with its last graphics and comes back', async function() {
+        const { first, second } = await inNoCanvasSketch(async (p) => {
+          const g1 = p.createGraphics(50, 50, p.WEBGPU);
+          const first = g1.renderer;
+          g1.remove();
+          const g2 = p.createGraphics(50, 50, p.WEBGPU);
+          g2.pixelDensity(1);
+          g2.background('red');
+          const img = await g2.get();
+          return { first, second: { renderer: g2.renderer, img } };
+        });
+        expect(second.renderer).not.toBe(first);
+        expect(pixel(second.img, 25, 25)).toEqual([255, 0, 0, 255]);
+      });
+
+      test('removing the sketch removes its graphics', async function() {
+        let g;
+        await inNoCanvasSketch(async (p) => {
+          g = p.createGraphics(50, 50, p.WEBGPU);
+        });
+        // inNoCanvasSketch calls p.remove(); lifecycle hooks run asynchronously
+        await new Promise((res) => setTimeout(res, 50));
+        expect(g._removed).toBe(true);
+      });
+
+      test('finishes the host renderer frame after each draw', async function() {
+        const finishes = await new Promise((res) => {
+          new p5((p) => {
+            let spy;
+            let frames = 0;
+            p.setup = function() {
+              p.noCanvas();
+              const g = p.createGraphics(50, 50, p.WEBGPU);
+              spy = vi.spyOn(g.renderer, 'finishDraw');
+            };
+            p.draw = function() {
+              if (++frames === 3) {
+                p.noLoop();
+                setTimeout(() => {
+                  res(spy.mock.calls.length);
+                  p.remove();
+                }, 100);
+              }
+            };
+          });
+        });
+        expect(finishes).toBeGreaterThanOrEqual(2);
+      });
+    });
   });
 });

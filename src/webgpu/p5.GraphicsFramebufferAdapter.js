@@ -63,6 +63,29 @@ export class GraphicsFramebufferAdapter {
     return this.fbo.pixelDensity(d);
   }
 
+  get pixels() {
+    return this.fbo.pixels;
+  }
+
+  loadPixels() {
+    return this.fbo.loadPixels();
+  }
+
+  updatePixels() {
+    return this.fbo.updatePixels();
+  }
+
+  get(...args) {
+    return this.fbo.get(...args);
+  }
+
+  remove() {
+    if (this._removed) return;
+    this._removed = true;
+    this.fbo.remove();
+    this.onRemove?.();
+  }
+
   activate() {
     if (this._activeDepth++ > 0) return;
     const renderer = this.renderer;

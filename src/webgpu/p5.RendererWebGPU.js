@@ -5304,18 +5304,70 @@ ${hookUniformFields}}
 
   p5.renderers[constants.WEBGPU] = p5.RendererWebGPU;
 
-  // WebGPU graphics share the main canvas's context and draw to a framebuffer
+  // WebGPU graphics are framebuffers on a shared renderer: the main canvas's
+  // if it is WebGPU, otherwise a headless one that exists while graphics use it
   graphicsFramebufferAdapter(p5);
+
+  RendererWebGPU._hostContext = null;
+  RendererWebGPU._hostGraphics = new Set();
+  // Graphics on the host context, by the sketch that created them
+  RendererWebGPU._graphicsBySketch = new WeakMap();
+
+  RendererWebGPU._getHostContext = function (sketch) {
+    if (!this._hostContext) {
+      this._hostContext = new p5.Graphics(1, 1, constants.WEBGPU, sketch);
+    }
+    return this._hostContext;
+  };
+
+  RendererWebGPU._createHostGraphics = function (sketch, w, h) {
+    const hostContext = this._getHostContext(sketch);
+    const graphics = new GraphicsFramebufferAdapter(
+      hostContext._renderer,
+      w,
+      h
+    );
+    this._hostGraphics.add(graphics);
+    if (!this._graphicsBySketch.has(sketch)) {
+      this._graphicsBySketch.set(sketch, new Set());
+    }
+    this._graphicsBySketch.get(sketch).add(graphics);
+    graphics.onRemove = () => {
+      this._hostGraphics.delete(graphics);
+      this._graphicsBySketch.get(sketch)?.delete(graphics);
+      if (this._hostGraphics.size === 0) {
+        hostContext.remove();
+        if (this._hostContext === hostContext) this._hostContext = null;
+      }
+    };
+    return graphics;
+  };
+
   const createGraphics = fn.createGraphics;
   fn.createGraphics = function (w, h, ...args) {
-    if (
-      this._renderer instanceof RendererWebGPU &&
-      args[0] === constants.WEBGPU &&
-      !args[1]
-    ) {
-      return new GraphicsFramebufferAdapter(this._renderer, w, h);
+    if (args[0] === constants.WEBGPU && !args[1]) {
+      if (this.rendererType === constants.WEBGPU) {
+        return new GraphicsFramebufferAdapter(this._renderer, w, h);
+      }
+      // noCanvas() only detaches the canvas, leaving the default renderer
+      if (!this.canvas?.isConnected) {
+        return RendererWebGPU._createHostGraphics(this, w, h);
+      }
     }
     return createGraphics.call(this, w, h, ...args);
+  };
+
+  // This doesn't get automatically called anywhere for graphics, but returns buffers to pools, so we do it manually here
+  lifecycles.postdraw = function () {
+    RendererWebGPU._hostContext?._renderer.finishDraw();
+  };
+
+  lifecycles.remove = function () {
+    for (const graphics of [
+      ...(RendererWebGPU._graphicsBySketch.get(this) ?? [])
+    ]) {
+      graphics.remove();
+    }
   };
 
   // TODO: move this and the duplicate in the WebGL renderer to another file
