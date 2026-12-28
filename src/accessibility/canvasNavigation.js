@@ -17,10 +17,16 @@ function canvasNavigation(p5, fn, lifecycles) {
   const ARC_STEP = Math.PI / 12;
   const NEAR = 1e-3;
   const CACHE_LIMIT = 500;
-  const POLITENESS = ['polite', 'assertive'];
-  const SOLIDS = [
-    'plane', 'box', 'sphere', 'cylinder', 'cone', 'ellipsoid', 'torus'
-  ];
+  const HALF_SIZES = {
+    plane: (w = 50, h = w) => [w / 2, h / 2, 0],
+    box: (w = 50, h = w, d = h) => [w / 2, h / 2, d / 2],
+    sphere: (r = 50) => [r, r, r],
+    cylinder: (r = 50, h = r) => [r, h / 2, r],
+    cone: (r = 50, h = r) => [r, h / 2, r],
+    ellipsoid: (x = 50, y = x, z = x) => [x, y, z],
+    torus: (r = 50, tube = 10) => [r + tube, r + tube, tube]
+  };
+  const SOLIDS = Object.keys(HALF_SIZES);
 
   const LIST_STYLE =
     'position:absolute;margin:0;padding:0;border:0;overflow:hidden;' +
@@ -37,6 +43,9 @@ function canvasNavigation(p5, fn, lifecycles) {
     'display:block;width:max-content;font:10px/1 sans-serif;' +
     'transform-origin:0 0;user-select:none;-webkit-user-select:none;' +
     'outline:none;forced-color-adjust:none';
+  const LIVE_REGION_STYLE =
+    'position:absolute;width:1px;height:1px;overflow:hidden;' +
+    'clip:rect(0 0 0 0);white-space:nowrap';
   const RING_STYLE =
     'position:absolute;box-sizing:border-box;pointer-events:none;' +
     'border:3px solid CanvasText;' +
@@ -53,7 +62,6 @@ function canvasNavigation(p5, fn, lifecycles) {
     constructor(pInst) {
       this._pInst = pInst;
       this._enabled = false;
-      this._autoLabel = false;
       this._items = [];
       this._groups = [];
       this._pendingLabel = null;
@@ -63,8 +71,6 @@ function canvasNavigation(p5, fn, lifecycles) {
       this._left = 0;
       this._top = 0;
       this._position = { sx: 1, sy: 1, padLeft: 0, padTop: 0 };
-      this._canvasClickListener = null;
-      this._clickListener = null;
       this._keepingFocus = false;
       this._keyDown = false;
       this._textBoxes = new Map();
@@ -306,8 +312,11 @@ function canvasNavigation(p5, fn, lifecycles) {
      */
     announce(text, politeness) {
       const kind = politeness === 'assertive' ? 'assertive' : 'polite';
-      if (this._liveRegions[kind]) {
-        _writeRegion(this._liveRegions[kind], String(text));
+      const region = this._liveRegions[kind];
+      if (region) {
+        const message = String(text);
+        region.textContent =
+          region.textContent === message ? `${message}\u00a0` : message;
       }
     }
 
@@ -435,21 +444,19 @@ function canvasNavigation(p5, fn, lifecycles) {
     _frame(wiped = false) {
       if (this._pInst._setupDone && !this._pInst._inUserDraw) {
         this._queueUpdate();
-        if (wiped) {
-          this._items = [];
-          this._groups = [];
-        }
-      } else if (this._sealed) {
+      } else {
+        wiped = this._sealed;
+        this._sealed = false;
+      }
+      if (wiped) {
         this._items = [];
         this._groups = [];
-        this._sealed = false;
       }
     }
 
     _queueUpdate() {
-      if (this._updateQueued) {
-        return;
-      }
+      if (this._updateQueued) return;
+
       this._updateQueued = true;
       queueMicrotask(() => {
         this._updateQueued = false;
@@ -468,12 +475,7 @@ function canvasNavigation(p5, fn, lifecycles) {
         _applyLabel(item, this._pendingLabel);
         this._pendingLabel = null;
       }
-      const group = this._groups.at(-1);
-      if (group) {
-        group.children.push(item);
-        return;
-      }
-      this._items.push(item);
+      (this._groups.at(-1)?.children ?? this._items).push(item);
     }
 
     _addShape(name, args) {
@@ -485,9 +487,7 @@ function canvasNavigation(p5, fn, lifecycles) {
         color && this._keepsUnnamed() ? this._drawnShape(name, args) : null;
       if (drawn) {
         const [shape, outline] = drawn;
-        const item = _createItem('shape', null, {
-          outline: this._place(outline)
-        });
+        const item = _createItem('shape', null, this._place(outline));
         this._addItem(item);
         if (item.label === null) {
           const rgba = color._getRGBA([255, 255, 255, 255]);
@@ -506,11 +506,9 @@ function canvasNavigation(p5, fn, lifecycles) {
         case 'square': {
           const [x, y, w] = args;
           const h = name === 'square' || args.length === 3 ? w : args[3];
-          const box = canvas.modeAdjust(x, y, w, h, rectMode);
-          if (rectMode === constants.CORNER) {
-            box.w = w;
-            box.h = h;
-          }
+          const box = rectMode === constants.CORNER
+            ? { x, y, w, h }
+            : canvas.modeAdjust(x, y, w, h, rectMode);
           return [box.w === box.h ? 'square' : 'rectangle', _boxOutline(box)];
         }
         case 'ellipse':
@@ -549,9 +547,6 @@ function canvasNavigation(p5, fn, lifecycles) {
           }];
         }
         case 'quad':
-          if (is3D && args.length < 8) {
-            return null;
-          }
           return ['quadrilateral', {
             points: is3D && args.length >= 12
               ? [0, 3, 6, 9].map(i => [args[i], args[i + 1], args[i + 2]])
@@ -571,8 +566,6 @@ function canvasNavigation(p5, fn, lifecycles) {
             points: [0, 2, 4].map(i => [args[i], args[i + 1]]),
             closed: true
           }];
-        default:
-          return null;
       }
     }
 
@@ -582,14 +575,14 @@ function canvasNavigation(p5, fn, lifecycles) {
         this._pendingLabel = null;
         return;
       }
-      this._addItem(_createItem('text', label, {
-        outline: this._place(_boxOutline(bounds))
-      }));
+      this._addItem(_createItem(
+        'text', label, bounds ? this._place(_boxOutline(bounds)) : null
+      ));
     }
 
     _addGeometry(geometry) {
       this._frame();
-      const text = geometry && geometry._a11yLabel;
+      const text = geometry?._a11yLabel;
       if (!text && !this._keepsUnnamed()) {
         return;
       }
@@ -602,128 +595,55 @@ function canvasNavigation(p5, fn, lifecycles) {
       } catch {
       }
       this._addItem(
-        _createItem(text ? 'text' : 'model', text || 'model', { outline })
+        _createItem(text ? 'text' : 'model', text || 'model', outline)
       );
     }
 
     _addExtent(name, args) {
       const group = this._groups.at(-1);
-      if (!group) {
-        return;
-      }
-      let outline = null;
-      try {
-        outline = this._placeExtent(name, args);
-      } catch {
-      }
+      const outline = group && this._placeExtent(name, args);
+
       if (outline) {
-        group.children.push(_createItem('extent', name, { outline }));
+        group.children.push(_createItem('extent', name, outline));
       }
     }
 
     _placeExtent(name, args) {
-      const n = i => Number(args[i]);
-      const or = (i, fallback) =>
-        args[i] === undefined ? fallback : Number(args[i]);
-      switch (name) {
-        case 'image': {
-          const img = args[0];
-          if (!img) {
-            return null;
-          }
-          const elt = img.elt || {};
-          const w = args[3] || img.width || elt.videoWidth || elt.width;
-          const h = args[4] || img.height || elt.videoHeight || elt.height;
-          const v = canvas.modeAdjust(
-            args[1], args[2], w, h, this._pInst._renderer.states.imageMode
-          );
-          return this._place(_boxOutline(v));
-        }
-        case 'endShape': {
-          const points = _shapeVertices(this._pInst._renderer._currentShape);
-          return points.length ? this._placeBox(points) : null;
-        }
-        case 'bezier':
-        case 'spline': {
-          const size = args.length >= 12 ? 3 : 2;
-          const points = [0, 1, 2, 3].map(i => [
-            n(i * size), n(i * size + 1), size === 3 ? n(i * size + 2) : 0
-          ]);
-          return this._placeBox(points);
-        }
-        case 'plane': {
-          const w = or(0, 50) / 2;
-          const h = or(1, w * 2) / 2;
-          return this._placeBox(_cubePoints(-w, -h, 0, w, h, 0));
-        }
-        case 'box': {
-          const w = or(0, 50) / 2;
-          const h = or(1, w * 2) / 2;
-          const d = or(2, h * 2) / 2;
-          return this._placeBox(_cubePoints(-w, -h, -d, w, h, d));
-        }
-        case 'sphere': {
-          const r = or(0, 50);
-          return this._placeBox(_cubePoints(-r, -r, -r, r, r, r));
-        }
-        case 'cylinder':
-        case 'cone': {
-          const r = or(0, 50);
-          const h = or(1, r) / 2;
-          return this._placeBox(_cubePoints(-r, -h, -r, r, h, r));
-        }
-        case 'ellipsoid': {
-          const rx = or(0, 50);
-          const ry = or(1, rx);
-          const rz = or(2, rx);
-          return this._placeBox(_cubePoints(-rx, -ry, -rz, rx, ry, rz));
-        }
-        case 'torus': {
-          const r = or(0, 50);
-          const tube = or(1, 10);
-          const reach = r + tube;
-          return this._placeBox(
-            _cubePoints(-reach, -reach, -tube, reach, reach, tube)
-          );
-        }
-        default:
-          return null;
+      const renderer = this._pInst._renderer;
+      const { imageMode, strokeColor, fillColor } = renderer.states;
+      if (name === 'image') {
+        let [img, x, y, w, h] = args;
+        w ||= img.width || img.elt?.videoWidth || img.elt?.width;
+        h ||= img.height || img.elt?.videoHeight || img.elt?.height;
+        const box = canvas.modeAdjust(x, y, w, h, imageMode);
+        return this._place(_boxOutline(box));
       }
+      if (name in HALF_SIZES) {
+        const [x, y, z] = HALF_SIZES[name](...args);
+        return this._placeBox(_cubePoints(-x, -y, -z, x, y, z));
+      }
+      const drawn = strokeColor || fillColor;
+      if (name === 'endShape' || (name === 'bezier' && drawn)) {
+        return this._placeBox(_shapeVertices(renderer.currentShape));
+      }
+      return null;
     }
 
-    _place(outline, boxed = false) {
-      if (!outline) {
-        return null;
-      }
-      const m = this._transform();
-      if (m) {
-        const points = outline.points.map(([x, y]) => [
-          m[0] * x + m[2] * y + m[4],
-          m[1] * x + m[3] * y + m[5]
-        ]);
-        return { ...outline, points };
-      }
+    _place(outline) {
       const points = this._project(outline.points, outline.closed);
-      if (!points) {
-        return null;
-      }
-      return boxed && points.length
-        ? _boxOutline(_boundsOfPoints(points))
-        : { ...outline, points };
+      return { ...outline, points };
     }
 
     _placeBox(points) {
-      return this._place({ points, closed: true }, true);
+      const placed = this._place({ points, closed: true });
+      return placed.points.length
+        ? _boxOutline(_boundsOfPoints(placed.points))
+        : placed;
     }
 
     _project(points, closed) {
-      let clip;
-      try {
-        const m = this._pInst._renderer.getWorldToScreenMatrix();
-        clip = points.map(([x, y, z = 0]) => m.multiplyVec4(x, y, z, 1));
-      } catch {
-        return null;
-      }
+      const m = this._pInst._renderer.getWorldToScreenMatrix();
+      const clip = points.map(([x, y, z = 0]) => m.multiplyVec4(x, y, z, 1));
       const cut = [];
       const count = clip.length;
       for (let i = 0; i < count; i++) {
@@ -740,43 +660,19 @@ function canvasNavigation(p5, fn, lifecycles) {
         }
       }
       const placed = cut.map(p => [p[0] / p[3], p[1] / p[3]]);
-      if (placed.some(p => !isFinite(p[0]) || !isFinite(p[1]))) {
-        return null;
-      }
-      return placed;
-    }
-
-    _transform() {
-      const renderer = this._pInst._renderer;
-      const context = renderer && renderer.drawingContext;
-      if (!context || typeof context.getTransform !== 'function') {
-        return null;
-      }
-      let m;
-      try {
-        m = context.getTransform();
-      } catch {
-        return null;
-      }
-      const density = renderer._pixelDensity || 1;
-      return [m.a, m.b, m.c, m.d, m.e, m.f].map(n => n / density);
+      return placed.flat().every(isFinite) ? placed : [];
     }
 
     _update() {
-      if (!this._enabled) {
-        return;
-      }
-      _measureItems(this._items);
-      const tree = _limitItems(
-        _listedItems(this._items).filter(item =>
-          _isOnCanvas(item, this._pInst.width, this._pInst.height)
-        )
-      );
-      _assignKeys(tree);
+      if (!this._enabled) return;
 
-      this._itemsByKey = new Map(tree.map(item => [item.key, item]));
+      _measureItems(this._items);
+
+      const visible = _listedItems(this._items, this._pInst);
+      this._itemsByKey = _indexItems(_limitItems(visible));
+
       this._sealed = true;
-      this._groups = [];
+      this._groups.length = 0;
       this._pendingLabel = null;
 
       this._createDOM();
@@ -784,9 +680,8 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
 
     _createDOM() {
-      if (!this._pInst.canvas || this._list) {
-        return;
-      }
+      if (this._list || !this._pInst.canvas) return;
+
       const signal = this._pInst._removeSignal;
 
       const list = document.createElement('div');
@@ -794,29 +689,26 @@ function canvasNavigation(p5, fn, lifecycles) {
       list.style.cssText = LIST_STYLE;
       this._pInst.canvas.after(list);
       this._list = list;
-      this._left = 0;
-      this._top = 0;
+      this._ring = document.createElement('div');
+      this._ring.setAttribute('aria-hidden', 'true');
+      this._ring.style.cssText = RING_STYLE;
 
-      for (const politeness of POLITENESS) {
+      for (const politeness of ['polite', 'assertive']) {
         const region = document.createElement('div');
         region.setAttribute('aria-live', politeness);
         region.setAttribute('aria-atomic', 'true');
-        region.style.cssText =
-          'position:absolute;width:1px;height:1px;overflow:hidden;' +
-          'clip:rect(0 0 0 0);white-space:nowrap';
+        region.style.cssText = LIVE_REGION_STYLE;
         document.body.appendChild(region);
         this._liveRegions[politeness] = region;
       }
 
-      this._clickListener = e => this._onClick(e);
-      this._canvasClickListener = e => this._onCanvasClick(e);
       list.addEventListener('focusin', e => {
         if (!this._keepingFocus && e.target.matches(':focus-visible')) {
           this._showRing();
         }
       }, { signal });
       list.addEventListener('focusout', e => {
-        this._ring?.remove();
+        this._ring.remove();
         this._keyDown = false;
         if (e.target === list) {
           list.removeAttribute('tabindex');
@@ -832,9 +724,7 @@ function canvasNavigation(p5, fn, lifecycles) {
         this._textBoxes.clear();
         this._render();
       }, { signal });
-      if (typeof ResizeObserver === 'function') {
-        this._observer = new ResizeObserver(() => this._render());
-      }
+      this._observer = new ResizeObserver(() => this._render());
       this._watchCanvas();
     }
 
@@ -843,48 +733,34 @@ function canvasNavigation(p5, fn, lifecycles) {
       if (this._canvas === element) {
         return;
       }
-      if (this._canvas) {
-        this._canvas.removeEventListener('click', this._canvasClickListener);
-      }
       this._canvas = element;
-      element.addEventListener('click', this._canvasClickListener);
-      if (this._observer) {
-        this._observer.disconnect();
-        for (const target of new Set([
-          element, element.parentElement, document.body
-        ])) {
-          if (target) {
-            this._observer.observe(target);
-          }
-        }
+      element.addEventListener('click', this._onCanvasClick, {
+        signal: this._pInst._removeSignal
+      });
+      this._observer.disconnect();
+      for (const target of [element, element.parentElement, document.body]) {
+        if (target) this._observer.observe(target);
       }
     }
 
     _removeDOM() {
       this._enabled = false;
-      if (this._list) {
-        this._list.remove();
-      }
+      this._list?.remove();
       for (const region of Object.values(this._liveRegions)) {
         region.remove();
       }
-      if (this._observer) {
-        this._observer.disconnect();
-      }
-      if (this._canvas) {
-        this._canvas.removeEventListener('click', this._canvasClickListener);
-      }
+      this._observer?.disconnect();
     }
 
     _render() {
       const list = this._list;
-      if (!list || !this._pInst.canvas) {
+      if (!list) {
         return;
       }
       const root = list.getRootNode();
       const active = root.activeElement;
       const focused = list.contains(active) ? active : null;
-      const hadRing = Boolean(this._ring && this._ring.parentNode === list);
+      const hadRing = this._ring.parentNode === list;
 
       if (list.previousElementSibling !== this._pInst.canvas) {
         this._pInst.canvas.after(list);
@@ -903,7 +779,8 @@ function canvasNavigation(p5, fn, lifecycles) {
         }
       }
 
-      const holder = focused && focused.closest('[data-key]');
+      const holder = focused?.closest('[data-key]');
+      const { width, height } = this._pInst;
       const texts = [];
       let previous = null;
       for (const item of this._itemsByKey.values()) {
@@ -915,80 +792,58 @@ function canvasNavigation(p5, fn, lifecycles) {
           element.style.cssText = ITEM_STYLE;
           this._elements.set(item.key, element);
         }
-        const content = _fillElement(element, item, this._clickListener);
+        const content = _fillElement(element, item, this._onClick);
         const box = _placeElement(
           element,
-          _trimBox(item.bounds, this._pInst.width, this._pInst.height),
+          _trimBox(item.bounds || { x: 0, y: 0, w: 0, h: 0 }, width, height),
           sx, sy
         );
         if (content.tagName === 'SPAN') {
           texts.push({ span: content, box, text: content.textContent });
         }
-        let expected = previous ? previous.nextSibling : list.firstChild;
-        if (element !== expected) {
-          if (element === holder && element.parentNode === list) {
-            while (expected && expected !== element) {
-              const next = expected.nextSibling;
-              list.appendChild(expected);
-              expected = next;
-            }
-          } else {
-            list.insertBefore(element, expected);
-          }
+        const expected = previous ? previous.nextSibling : list.firstChild;
+        if (element !== expected && element !== holder) {
+          list.insertBefore(element, expected);
         }
         previous = element;
       }
-      if (hadRing && list.lastChild !== this._ring) {
-        list.appendChild(this._ring);
-      }
       _stretchText(texts, list, this._textBoxes);
       if (focused && root.activeElement !== focused) {
-        this._keepFocus(focused, hadRing);
-      }
-      this._placeRing();
-    }
-
-    _keepFocus(element, hadRing) {
-      const list = this._list;
-      this._keepingFocus = true;
-      try {
-        if (list.contains(element)) {
-          element.focus({ preventScroll: true });
-        }
-        if (list.getRootNode().activeElement !== element) {
-          this._focusList();
-        }
-      } finally {
-        this._keepingFocus = false;
+        this._keepFocus(focused);
       }
       if (hadRing) {
         this._showRing();
       }
     }
 
+    _keepFocus(element) {
+      this._keepingFocus = true;
+      element.focus({ preventScroll: true });
+      if (this._list.getRootNode().activeElement !== element) {
+        this._focusList();
+      }
+      this._keepingFocus = false;
+    }
+
     _placeList() {
       const list = this._list;
       const element = this._pInst.canvas;
-      if (!list || !element) {
-        return this._position;
-      }
       const style = getComputedStyle(element);
-      const shown = element.getClientRects().length > 0;
-      list.style.display = shown ? '' : 'none';
-      if (!shown) {
+      const rect = element.getClientRects()[0];
+      list.style.display = rect ? '' : 'none';
+      if (!rect) {
         return this._position;
       }
       list.style.position = style.position === 'fixed' ? 'fixed' : 'absolute';
       list.style.zIndex = style.zIndex === 'auto' ? '' : style.zIndex;
 
-      const rect = element.getBoundingClientRect();
       const { offsetWidth, offsetHeight } = element;
       const kx = _pageScale(rect.width, offsetWidth);
       const ky = _pageScale(rect.height, offsetHeight);
-      const padLeft = parseFloat(style.paddingLeft) || 0;
-      const padTop = parseFloat(style.paddingTop) || 0;
-      const padRight = parseFloat(style.paddingRight) || 0;
-      const padBottom = parseFloat(style.paddingBottom) || 0;
+      const padLeft = parseFloat(style.paddingLeft);
+      const padTop = parseFloat(style.paddingTop);
+      const padRight = parseFloat(style.paddingRight);
+      const padBottom = parseFloat(style.paddingBottom);
       const borders = offsetWidth - element.clientWidth;
       const bordersY = offsetHeight - element.clientHeight;
       const w = Math.max(rect.width / kx - borders - padLeft - padRight, 0);
@@ -1015,36 +870,27 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
 
     _press(element) {
-      const holder = element.closest('[data-key]');
-      const item = holder && this._itemsByKey.get(holder.dataset.key);
-      if (item && item.activate) {
-        item.activate.call(this._pInst, item);
-      }
+      const key = element.closest('[data-key]')?.dataset.key;
+      const item = this._itemsByKey.get(key);
+      item?.activate?.call(this._pInst, item);
     }
 
-    _onClick(event) {
-      if (!this._keyDown) {
-        this._press(event.target);
-      }
-    }
+    _onClick = event => {
+      if (!this._keyDown) this._press(event.target);
+    };
 
-    _onCanvasClick(event) {
+    _onCanvasClick = event => {
       if (event.target !== this._pInst.canvas) {
         return;
       }
       const { sx, sy, padLeft, padTop } = this._placeList();
-      if (!sx || !sy) {
-        return;
-      }
       const x = (event.offsetX - padLeft) / sx;
       const y = (event.offsetY - padTop) / sy;
-      const item = [...this._itemsByKey.values()].reverse().find(
+      const item = [...this._itemsByKey.values()].findLast(
         each => each.activate && _isOnItem(each, x, y)
       );
-      if (item) {
-        item.activate.call(this._pInst, item);
-      }
-    }
+      item?.activate.call(this._pInst, item);
+    };
 
     _onKeyDown(event) {
       const list = this._list;
@@ -1054,20 +900,16 @@ function canvasNavigation(p5, fn, lifecycles) {
       ) {
         return;
       }
-      this._showRing();
       const step = ARROW_STEPS[event.key];
       if (event.key === 'Escape') {
         this._focusList();
-        this._showRing();
       } else if (step) {
         const stops = [...list.querySelectorAll('button, [tabindex]')];
-        const next = stops[stops.indexOf(event.target) + step];
-        if (next) {
-          next.focus();
-        }
+        stops[stops.indexOf(event.target) + step]?.focus();
         event.preventDefault();
-        this._showRing();
-      } else if (
+      }
+      this._showRing();
+      if (
         event.target.tagName === 'BUTTON' &&
         (event.key === 'Enter' || event.key === ' ')
       ) {
@@ -1080,13 +922,10 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
 
     _onKeyUp(event) {
-      if (!this._keyDown || (event.key !== 'Enter' && event.key !== ' ')) {
-        return;
-      }
-      event.preventDefault();
-      setTimeout(() => {
+      if (this._keyDown && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
         this._keyDown = false;
-      }, 0);
+      }
     }
 
     _focusList() {
@@ -1096,14 +935,6 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
 
     _showRing() {
-      if (!this._list) {
-        return;
-      }
-      if (!this._ring) {
-        this._ring = document.createElement('div');
-        this._ring.setAttribute('aria-hidden', 'true');
-        this._ring.style.cssText = RING_STYLE;
-      }
       if (this._ring.parentNode !== this._list) {
         this._list.appendChild(this._ring);
       }
@@ -1113,12 +944,9 @@ function canvasNavigation(p5, fn, lifecycles) {
     _placeRing() {
       const list = this._list;
       const ring = this._ring;
-      if (!list || !ring || ring.parentNode !== list) {
-        return;
-      }
       const focused = list.getRootNode().activeElement;
-      const width = parseFloat(list.style.width) || 0;
-      const height = parseFloat(list.style.height) || 0;
+      const width = parseFloat(list.style.width);
+      const height = parseFloat(list.style.height);
       const box = focused === list
         ? { x: 0, y: 0, w: width, h: height }
         : list.contains(focused) && focused.closest('[data-key]')?._box;
@@ -1171,18 +999,17 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
   });
 
-  function _createItem(role, label, extra = {}) {
+  function _createItem(role, label, outline = null) {
     return {
       key: null,
       role,
       label,
-      outline: null,
+      outline,
       bounds: null,
       children: [],
       activate: null,
       authorKey: null,
-      tabIndex: null,
-      ...extra
+      tabIndex: null
     };
   }
 
@@ -1214,27 +1041,23 @@ function canvasNavigation(p5, fn, lifecycles) {
   }
 
   function _isInteractive(item) {
-    return Boolean(item.activate) || item.tabIndex !== null;
+    return item.activate || item.tabIndex !== null;
   }
 
-  function _listedItems(items, inner = false, listed = []) {
+  function _listedItems(items, size, inner = false, listed = []) {
     for (const item of items) {
-      if (!inner || _isInteractive(item)) {
+      if ((!inner || _isInteractive(item)) && _isOnCanvas(item, size)) {
         listed.push(item);
       }
-      _listedItems(item.children, true, listed);
+      _listedItems(item.children, size, true, listed);
     }
     return listed;
   }
 
-  function _isOnCanvas(item, width, height) {
-    if (item.outline && item.outline.points.length === 0) {
-      return false;
-    }
+  function _isOnCanvas(item, { width, height }) {
     const box = item.bounds;
-    if (!box) {
-      return true;
-    }
+    if (!box) return !item.outline;
+
     return (
       box.x < width &&
       box.y < height &&
@@ -1243,9 +1066,10 @@ function canvasNavigation(p5, fn, lifecycles) {
     );
   }
 
-  function _assignKeys(items) {
+  function _indexItems(items) {
     const counts = new Map();
-    const used = new Set();
+    const byKey = new Map();
+
     for (const item of items) {
       let key;
       if (item.authorKey !== null) {
@@ -1255,19 +1079,20 @@ function canvasNavigation(p5, fn, lifecycles) {
         counts.set(item.role, count);
         key = `${item.role}|${count}`;
       }
+
       let unique = key;
-      for (let n = 2; used.has(unique); n++) {
+      for (let n = 2; byKey.has(unique); n++) {
         unique = `${key}#${n}`;
       }
-      used.add(unique);
+
       item.key = unique;
+      byKey.set(unique, item);
     }
+
+    return byKey;
   }
 
   function _limitItems(items) {
-    if (items.length <= MAX_ITEMS) {
-      return items;
-    }
     let room = MAX_ITEMS - items.filter(_isInteractive).length;
     const kept = items.filter(item => _isInteractive(item) || room-- > 0);
     const rest = items.length - kept.length;
@@ -1290,11 +1115,7 @@ function canvasNavigation(p5, fn, lifecycles) {
     ]);
   }
 
-  function _boxOutline(box) {
-    if (!box) {
-      return null;
-    }
-    const { x, y, w, h } = box;
+  function _boxOutline({ x, y, w, h }) {
     return {
       points: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
       closed: true
@@ -1309,17 +1130,13 @@ function canvasNavigation(p5, fn, lifecycles) {
   }
 
   function _shapeVertices(shape) {
-    const points = [];
-    for (const contour of shape.contours) {
-      for (const primitive of contour.primitives) {
-        for (const { position } of primitive.vertices) {
-          if (position && isFinite(position.x) && isFinite(position.y)) {
-            points.push([position.x, position.y, position.z || 0]);
-          }
-        }
-      }
-    }
-    return points;
+    return shape.contours.flatMap(contour =>
+      contour.primitives.flatMap(primitive =>
+        primitive.vertices.map(({ position }) =>
+          [position.x, position.y, position.z]
+        )
+      )
+    );
   }
 
   function _boundsOfPoints(points) {
@@ -1347,9 +1164,6 @@ function canvasNavigation(p5, fn, lifecycles) {
   }
 
   function _trimBox(box, width, height) {
-    if (!box) {
-      return null;
-    }
     const x = Math.max(box.x, 0);
     const y = Math.max(box.y, 0);
     return {
@@ -1364,17 +1178,14 @@ function canvasNavigation(p5, fn, lifecycles) {
     if (points.length === 0) {
       return null;
     }
-    const aroundPoint = points.length === 1 ? reach || 0 : 0;
-    return _growBox(_boundsOfPoints(points), aroundPoint);
+    const box = _boundsOfPoints(points);
+    return points.length === 1 ? _growBox(box, reach) : box;
   }
 
   function _measureItems(items) {
     for (const item of items) {
       if (item.outline) {
         item.bounds = _outlineBounds(item.outline);
-        continue;
-      }
-      if (!item.children.length) {
         continue;
       }
       _measureItems(item.children);
@@ -1418,22 +1229,16 @@ function canvasNavigation(p5, fn, lifecycles) {
   function _isOnItem(item, x, y) {
     if (!item.outline) {
       const box = item.bounds;
-      return Boolean(box) &&
+      return box &&
         x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
     }
     const { points, closed } = item.outline;
-    if (closed && points.length > 2 && _isInPolygon(points, x, y)) {
-      return true;
-    }
-    const reach = Math.max(item.outline.reach || 0, EDGE_REACH);
-    const last = closed ? points.length : points.length - 1;
-    for (let i = 0; i < Math.max(last, 1); i++) {
-      const next = points[(i + 1) % points.length];
-      if (_distanceToLine(x, y, points[i], next) <= reach) {
-        return true;
-      }
-    }
-    return false;
+    const reach = item.outline.reach || EDGE_REACH;
+    const count = closed ? points.length : Math.max(points.length - 1, 1);
+    return (closed && _isInPolygon(points, x, y)) ||
+      points.slice(0, count).some((point, i) =>
+        _distanceToLine(x, y, point, points[(i + 1) % points.length]) <= reach
+      );
   }
 
   function _setAttribute(element, name, value) {
@@ -1459,11 +1264,6 @@ function canvasNavigation(p5, fn, lifecycles) {
     return scale > 0 && Math.abs(scale - 1) > 0.02 ? scale : 1;
   }
 
-  function _writeRegion(region, text) {
-    region.textContent =
-      region.textContent === text ? `${text} ` : text;
-  }
-
   function _fillElement(element, item, onClick) {
     let tag = 'SPAN';
     if (item.activate) {
@@ -1472,8 +1272,7 @@ function canvasNavigation(p5, fn, lifecycles) {
       tag = 'DIV';
     }
     let content = element.firstElementChild;
-    if (!content || content.tagName !== tag) {
-      element.textContent = '';
+    if (content?.tagName !== tag) {
       content = document.createElement(tag);
       if (tag === 'BUTTON') {
         content.type = 'button';
@@ -1486,7 +1285,7 @@ function canvasNavigation(p5, fn, lifecycles) {
       } else {
         content.style.cssText = TEXT_STYLE;
       }
-      element.appendChild(content);
+      element.replaceChildren(content);
     }
     _setAttribute(
       content, 'tabindex',
@@ -1495,24 +1294,20 @@ function canvasNavigation(p5, fn, lifecycles) {
     const name = String(item.label);
     if (tag === 'DIV') {
       _setAttribute(content, 'aria-label', name);
-      return content;
-    }
-    const text = content.firstChild;
-    if (!text) {
+    } else if (!content.firstChild) {
       content.textContent = name;
-    } else if (text.data !== name) {
-      text.data = name;
+    } else if (content.firstChild.data !== name) {
+      content.firstChild.data = name;
     }
     return content;
   }
 
   function _placeElement(element, bounds, sx, sy) {
-    const b = bounds || { x: 0, y: 0, w: 0, h: 0 };
     const box = {
-      x: b.x * sx,
-      y: b.y * sy,
-      w: Math.max(b.w * sx, MIN_BOX),
-      h: Math.max(b.h * sy, MIN_BOX)
+      x: bounds.x * sx,
+      y: bounds.y * sy,
+      w: Math.max(bounds.w * sx, MIN_BOX),
+      h: Math.max(bounds.h * sy, MIN_BOX)
     };
     const previous = element._box;
     if (
@@ -1582,17 +1377,14 @@ function canvasNavigation(p5, fn, lifecycles) {
   function _textBox(renderer, str, x, y, width, height) {
     const context = renderer.textDrawingContext();
     const baseline = context.textBaseline;
-    try {
-      const box = renderer._handleRectMode(x, y, width, height);
-      let lines = renderer._processLines(str, box.width, box.height);
-      lines = renderer._positionLines(box.x, box.y, box.width, box.height, lines);
-      const boxes = lines
-        .filter(line => String(line.text).trim())
-        .map(line => renderer._textBoundsSingle(line.text, line.x, line.y));
-      return boxes.length ? renderer._aggregateBounds(boxes) : null;
-    } finally {
-      context.textBaseline = baseline;
-    }
+    const box = renderer._handleRectMode(x, y, width, height);
+    let lines = renderer._processLines(str, box.width, box.height);
+    lines = renderer._positionLines(box.x, box.y, box.width, box.height, lines);
+    const boxes = lines
+      .filter(line => line.text.trim())
+      .map(line => renderer._textBoundsSingle(line.text, line.x, line.y));
+    context.textBaseline = baseline;
+    return boxes.length ? renderer._aggregateBounds(boxes) : null;
   }
 
   p5.registerDecorator('p5.Renderer.prototype.text', function (target) {
@@ -1624,9 +1416,7 @@ function canvasNavigation(p5, fn, lifecycles) {
   p5.registerDecorator('p5.Font.prototype.textToModel', function (target) {
     return function (str, ...rest) {
       const geometry = target.call(this, str, ...rest);
-      if (geometry) {
-        geometry._a11yLabel = String(str);
-      }
+      geometry._a11yLabel = String(str);
       return geometry;
     };
   });
@@ -1670,18 +1460,16 @@ function canvasNavigation(p5, fn, lifecycles) {
     return function (...args) {
       const drawing = target.apply(this, args);
       const aria = this._aria;
-      if (!aria?._enabled || !drawing) {
+      if (!aria?._enabled) {
         return drawing;
       }
       for (const name of [...SOLIDS, 'model']) {
         const draw = drawing[name];
-        if (typeof draw === 'function') {
-          drawing[name] = (...rest) => {
-            aria._frame();
-            aria._pendingLabel = null;
-            return draw(...rest);
-          };
-        }
+        drawing[name] = (...rest) => {
+          aria._frame();
+          aria._pendingLabel = null;
+          return draw(...rest);
+        };
       }
       return drawing;
     };
