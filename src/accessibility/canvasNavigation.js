@@ -12,8 +12,6 @@ function canvasNavigation(p5, fn, lifecycles) {
   const GROUP_PADDING = 6;
   const POINT_RADIUS = 5;
   const MIN_BOX = 4;
-  const LINE_REACH = 4;
-  const EDGE_REACH = 1;
   const ARC_STEP = Math.PI / 12;
   const NEAR = 1e-3;
   const CACHE_LIMIT = 500;
@@ -33,11 +31,7 @@ function canvasNavigation(p5, fn, lifecycles) {
     'overflow:clip;pointer-events:none;outline:none';
   const ITEM_STYLE =
     'position:absolute;margin:0;padding:0;white-space:nowrap;' +
-    'font:1px/1 sans-serif;color:transparent;forced-color-adjust:none';
-  const BUTTON_STYLE =
-    'display:block;width:100%;height:100%;margin:0;padding:0;border:0;' +
-    'background:transparent;color:transparent;font:inherit;outline:none;' +
-    'forced-color-adjust:none';
+    'color:transparent;forced-color-adjust:none';
   const GROUP_STYLE = 'display:block;width:100%;height:100%;outline:none';
   const TEXT_STYLE =
     'display:block;width:max-content;font:10px/1 sans-serif;' +
@@ -68,15 +62,10 @@ function canvasNavigation(p5, fn, lifecycles) {
       this._sealed = true;
       this._updateQueued = false;
       this._itemsByKey = new Map();
-      this._left = 0;
-      this._top = 0;
-      this._position = { sx: 1, sy: 1, padLeft: 0, padTop: 0 };
       this._keepingFocus = false;
-      this._keyDown = false;
       this._textBoxes = new Map();
       this._list = null;
       this._ring = null;
-      this._canvas = null;
       this._observer = null;
       this._liveRegions = {};
       this._elements = new Map();
@@ -134,13 +123,12 @@ function canvasNavigation(p5, fn, lifecycles) {
 
     /**
      * Names the next shape or text drawn, or the group it is called in.
-     * The options can make it a button (`activate`) or a Tab stop (`tabIndex`).
+     * The options can make it a Tab stop (`tabIndex`).
      *
      * @method label
      * @for p5.Aria
      * @param {String|Number} text  name of the item or group.
-     * @param {Object} [options]  object with `key`, `activate`
-     *                            and `tabIndex` properties.
+     * @param {Object} [options]  object with `key` and `tabIndex` properties.
      *
      * @example
      * function setup() {
@@ -164,50 +152,19 @@ function canvasNavigation(p5, fn, lifecycles) {
      * }
      *
      * @example
-     * let on = false;
-     *
-     * function setup() {
-     *   createCanvas(200, 200);
-     *   aria.enable();
-     * }
-     *
-     * function draw() {
-     *   background(on ? 'gold' : 220);
-     *
-     *   // Make the rectangle a button named "Light switch".
-     *   aria.label('Light switch', { activate: toggleLight });
-     *   fill('blue');
-     *   rect(50, 70, 100, 60, 10);
-     *
-     *   describe('A blue button. Pressing it turns the gray background gold.');
-     * }
-     *
-     * function toggleLight() {
-     *   on = !on;
-     * }
-     *
-     * @example
      * // Keys to try:
-     * //   Tab and Shift+Tab: stop on Play and on sun. A ring shows where you are.
-     * //   Arrow keys:        move between Play, sun and cloud.
-     * //   Enter or Space:    press Play.
+     * //   Tab and Shift+Tab: stop on sun. A ring shows where you are.
+     * //   Arrow keys:        move between sun and cloud.
      * //   Escape:            leave the items. The ring goes around the canvas.
      *
-     * let playing = false;
-     *
      * function setup() {
      *   createCanvas(200, 200);
      *   aria.enable();
      * }
      *
      * function draw() {
-     *   background(playing ? 'lightgreen' : 'skyblue');
+     *   background('skyblue');
      *   noStroke();
-     *
-     *   // A button is always a Tab stop.
-     *   aria.label('Play', { activate: togglePlay });
-     *   fill('blue');
-     *   rect(20, 140, 70, 40, 5);
      *
      *   // tabIndex 0: Tab stops on the sun.
      *   aria.label('sun', { tabIndex: 0 });
@@ -219,11 +176,7 @@ function canvasNavigation(p5, fn, lifecycles) {
      *   fill('white');
      *   ellipse(60, 50, 70, 30);
      *
-     *   describe('A sun, a cloud and a blue Play button on a blue sky.');
-     * }
-     *
-     * function togglePlay() {
-     *   playing = !playing;
+     *   describe('A sun and a cloud on a blue sky.');
      * }
      */
     label(text, options = {}) {
@@ -257,15 +210,10 @@ function canvasNavigation(p5, fn, lifecycles) {
      * function draw() {
      *   background(on ? 'gold' : 220);
      *
-     *   // Make the rectangle a button named "Light switch".
-     *   aria.label('Light switch', { activate: toggleLight });
-     *   fill('blue');
-     *   rect(50, 70, 100, 60, 10);
-     *
-     *   describe('A blue button. Pressing it turns the gray background gold.');
+     *   describe('A gray background. Pressing the mouse turns it gold.');
      * }
      *
-     * function toggleLight() {
+     * function mousePressed() {
      *   on = !on;
      *
      *   // Tell the screen reader what changed.
@@ -283,31 +231,20 @@ function canvasNavigation(p5, fn, lifecycles) {
      *
      * function draw() {
      *   background(over ? 'salmon' : 220);
-     *   noStroke();
-     *   textSize(14);
-     *   textAlign(CENTER, CENTER);
      *
-     *   aria.label('Add a point', { activate: addPoint });
-     *   fill('blue');
-     *   rect(20, 40, 70, 40, 5);
-     *
-     *   aria.label('End game', { activate: endGame });
-     *   fill('red');
-     *   rect(110, 40, 70, 40, 5);
-     *
-     *   describe('A blue button that adds a point and a red button that ends the game.');
+     *   describe('A gray canvas. The space key adds a point and the Q key ends the game.');
      * }
      *
-     * function addPoint() {
-     *   score += 1;
-     *   // 'polite' waits until the screen reader finishes talking. It is the default.
-     *   aria.announce('Score ' + score, 'polite');
-     * }
-     *
-     * function endGame() {
-     *   over = true;
-     *   // 'assertive' is read right away. Use it only when it cannot wait.
-     *   aria.announce('Game over', 'assertive');
+     * function keyPressed() {
+     *   if (key === ' ') {
+     *     score += 1;
+     *     // 'polite' waits until the screen reader finishes talking. It is the default.
+     *     aria.announce('Score ' + score, 'polite');
+     *   } else if (key === 'q') {
+     *     over = true;
+     *     // 'assertive' is read right away. Use it only when it cannot wait.
+     *     aria.announce('Game over', 'assertive');
+     *   }
      * }
      */
     announce(text, politeness) {
@@ -491,7 +428,7 @@ function canvasNavigation(p5, fn, lifecycles) {
 
     _drawnShape(name, args) {
       const { states, isP3D } = this._pInst._renderer;
-      const { rectMode, ellipseMode, strokeWeight } = states;
+      const { rectMode, ellipseMode } = states;
       switch (name) {
         case 'rect':
         case 'square': {
@@ -525,10 +462,7 @@ function canvasNavigation(p5, fn, lifecycles) {
         case 'point': {
           const [v] = args;
           const [x, y, z] = v instanceof p5.Vector ? [v.x, v.y, v.z] : args;
-          return ['point', {
-            points: [[x, y, isP3D ? z || 0 : 0]],
-            reach: POINT_RADIUS
-          }];
+          return ['point', { points: [[x, y, isP3D ? z || 0 : 0]] }];
         }
         case 'quad':
           return ['quadrilateral', {
@@ -541,8 +475,7 @@ function canvasNavigation(p5, fn, lifecycles) {
           return ['line', {
             points: isP3D && args.length >= 6
               ? [[args[0], args[1], args[2]], [args[3], args[4], args[5]]]
-              : [[args[0], args[1]], [args[2], args[3]]],
-            reach: Math.max(strokeWeight / 2, LINE_REACH)
+              : [[args[0], args[1]], [args[2], args[3]]]
           }];
         case 'triangle':
           return ['triangle', {
@@ -669,6 +602,7 @@ function canvasNavigation(p5, fn, lifecycles) {
 
       const list = document.createElement('div');
       list.setAttribute('role', 'list');
+      list.setAttribute('aria-label', 'Canvas');
       list.style.cssText = LIST_STYLE;
       this._pInst.canvas.after(list);
       this._list = list;
@@ -692,36 +626,17 @@ function canvasNavigation(p5, fn, lifecycles) {
       }, { signal });
       list.addEventListener('focusout', e => {
         this._ring.remove();
-        this._keyDown = false;
         if (e.target === list) {
           list.removeAttribute('tabindex');
         }
       }, { signal });
       list.addEventListener('keydown', e => this._onKeyDown(e), { signal });
-      list.addEventListener('keyup', e => this._onKeyUp(e), { signal });
-      window.addEventListener('scroll', () => this._placeList(), {
-        capture: true,
-        signal
-      });
       window.addEventListener('resize', () => {
         this._textBoxes.clear();
         this._render();
       }, { signal });
       this._observer = new ResizeObserver(() => this._render());
-      this._watchCanvas();
-    }
-
-    _watchCanvas() {
-      const element = this._pInst.canvas;
-      if (this._canvas === element) {
-        return;
-      }
-      this._canvas = element;
-      element.addEventListener('click', this._onCanvasClick, {
-        signal: this._pInst._removeSignal
-      });
-      this._observer.disconnect();
-      for (const target of [element, element.parentElement, document.body]) {
+      for (const target of [document.body, this._pInst.canvas.parentElement]) {
         if (target) this._observer.observe(target);
       }
     }
@@ -748,12 +663,9 @@ function canvasNavigation(p5, fn, lifecycles) {
       if (list.previousElementSibling !== this._pInst.canvas) {
         this._pInst.canvas.after(list);
       }
-      this._watchCanvas();
-      _setAttribute(
-        list, 'aria-label',
-        this._pInst.descriptions?.fallback?.textContent || 'Canvas'
-      );
-      const { sx, sy } = this._placeList();
+      const { width, height } = this._pInst;
+      const { offsetLeft: x, offsetTop: y } = this._pInst.canvas;
+      _setBox(list, { x, y, w: width, h: height });
 
       for (const [key, element] of this._elements) {
         if (!this._itemsByKey.has(key)) {
@@ -763,7 +675,6 @@ function canvasNavigation(p5, fn, lifecycles) {
       }
 
       const holder = focused?.closest('[data-key]');
-      const { width, height } = this._pInst;
       const texts = [];
       let previous = null;
       for (const item of this._itemsByKey.values()) {
@@ -775,11 +686,10 @@ function canvasNavigation(p5, fn, lifecycles) {
           element.style.cssText = ITEM_STYLE;
           this._elements.set(item.key, element);
         }
-        const content = _fillElement(element, item, this._onClick);
+        const content = _fillElement(element, item);
         const box = _placeElement(
           element,
-          _trimBox(item.bounds || { x: 0, y: 0, w: 0, h: 0 }, width, height),
-          sx, sy
+          _trimBox(item.bounds || { x: 0, y: 0, w: 0, h: 0 }, width, height)
         );
         if (content.tagName === 'SPAN') {
           texts.push({ span: content, box, text: content.textContent });
@@ -790,7 +700,7 @@ function canvasNavigation(p5, fn, lifecycles) {
         }
         previous = element;
       }
-      _stretchText(texts, list, this._textBoxes);
+      _stretchText(texts, this._textBoxes);
       if (focused && root.activeElement !== focused) {
         this._keepFocus(focused);
       }
@@ -808,73 +718,6 @@ function canvasNavigation(p5, fn, lifecycles) {
       this._keepingFocus = false;
     }
 
-    _placeList() {
-      const list = this._list;
-      const element = this._pInst.canvas;
-      const style = getComputedStyle(element);
-      const rect = element.getClientRects()[0];
-      list.style.display = rect ? '' : 'none';
-      if (!rect) {
-        return this._position;
-      }
-      list.style.position = style.position === 'fixed' ? 'fixed' : 'absolute';
-      list.style.zIndex = style.zIndex === 'auto' ? '' : style.zIndex;
-
-      const { offsetWidth, offsetHeight } = element;
-      const kx = _pageScale(rect.width, offsetWidth);
-      const ky = _pageScale(rect.height, offsetHeight);
-      const padLeft = parseFloat(style.paddingLeft);
-      const padTop = parseFloat(style.paddingTop);
-      const padRight = parseFloat(style.paddingRight);
-      const padBottom = parseFloat(style.paddingBottom);
-      const borders = offsetWidth - element.clientWidth;
-      const bordersY = offsetHeight - element.clientHeight;
-      const w = Math.max(rect.width / kx - borders - padLeft - padRight, 0);
-      const h = Math.max(rect.height / ky - bordersY - padTop - padBottom, 0);
-      list.style.width = `${w}px`;
-      list.style.height = `${h}px`;
-      const over = list.getBoundingClientRect();
-      const dx =
-        (rect.left + (element.clientLeft + padLeft) * kx - over.left) / kx;
-      const dy = (rect.top + (element.clientTop + padTop) * ky - over.top) / ky;
-      if (Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01) {
-        this._left += dx;
-        this._top += dy;
-        list.style.left = `${this._left}px`;
-        list.style.top = `${this._top}px`;
-      }
-      this._position = {
-        sx: this._pInst.width ? w / this._pInst.width : 1,
-        sy: this._pInst.height ? h / this._pInst.height : 1,
-        padLeft,
-        padTop
-      };
-      return this._position;
-    }
-
-    _press(element) {
-      const key = element.closest('[data-key]')?.dataset.key;
-      const item = this._itemsByKey.get(key);
-      item?.activate?.call(this._pInst, item);
-    }
-
-    _onClick = event => {
-      if (!this._keyDown) this._press(event.target);
-    };
-
-    _onCanvasClick = event => {
-      if (event.target !== this._pInst.canvas) {
-        return;
-      }
-      const { sx, sy, padLeft, padTop } = this._placeList();
-      const x = (event.offsetX - padLeft) / sx;
-      const y = (event.offsetY - padTop) / sy;
-      const item = [...this._itemsByKey.values()].findLast(
-        each => each.activate && _isOnItem(each, x, y)
-      );
-      item?.activate.call(this._pInst, item);
-    };
-
     _onKeyDown(event) {
       const list = this._list;
       if (
@@ -887,28 +730,11 @@ function canvasNavigation(p5, fn, lifecycles) {
       if (event.key === 'Escape') {
         this._focusList();
       } else if (step) {
-        const stops = [...list.querySelectorAll('button, [tabindex]')];
+        const stops = [...list.querySelectorAll('[tabindex]')];
         stops[stops.indexOf(event.target) + step]?.focus();
         event.preventDefault();
       }
       this._showRing();
-      if (
-        event.target.tagName === 'BUTTON' &&
-        (event.key === 'Enter' || event.key === ' ')
-      ) {
-        event.preventDefault();
-        this._keyDown = true;
-        if (!event.repeat) {
-          this._press(event.target);
-        }
-      }
-    }
-
-    _onKeyUp(event) {
-      if (this._keyDown && (event.key === 'Enter' || event.key === ' ')) {
-        event.preventDefault();
-        this._keyDown = false;
-      }
     }
 
     _focusList() {
@@ -990,7 +816,6 @@ function canvasNavigation(p5, fn, lifecycles) {
       outline,
       bounds: null,
       children: [],
-      activate: null,
       authorKey: null,
       tabIndex: null
     };
@@ -1000,7 +825,7 @@ function canvasNavigation(p5, fn, lifecycles) {
     return value !== undefined && value !== null && value !== '';
   }
 
-  function _applyLabel(item, { label, key, activate, tabIndex }) {
+  function _applyLabel(item, { label, key, tabIndex }) {
     if (_isGiven(label)) {
       item.label = String(label);
     }
@@ -1009,10 +834,6 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
     if (Number.isInteger(tabIndex)) {
       item.tabIndex = tabIndex;
-    }
-    if (typeof activate === 'function') {
-      item.activate = activate;
-      item.role = 'button';
     }
   }
 
@@ -1024,7 +845,7 @@ function canvasNavigation(p5, fn, lifecycles) {
   }
 
   function _isInteractive(item) {
-    return item.activate || item.tabIndex !== null;
+    return item.tabIndex !== null;
   }
 
   function _listedItems(items, size, inner = false, listed = []) {
@@ -1157,12 +978,12 @@ function canvasNavigation(p5, fn, lifecycles) {
     };
   }
 
-  function _outlineBounds({ points, reach }) {
+  function _outlineBounds({ points }) {
     if (points.length === 0) {
       return null;
     }
     const box = _boundsOfPoints(points);
-    return points.length === 1 ? _growBox(box, reach) : box;
+    return points.length === 1 ? _growBox(box, POINT_RADIUS) : box;
   }
 
   function _measureItems(items) {
@@ -1184,46 +1005,6 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
   }
 
-  function _isInPolygon(points, x, y) {
-    let inside = false;
-    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-      const [xi, yi] = points[i];
-      const [xj, yj] = points[j];
-      if (
-        yi > y !== yj > y &&
-        x < ((xj - xi) * (y - yi)) / (yj - yi) + xi
-      ) {
-        inside = !inside;
-      }
-    }
-    return inside;
-  }
-
-  function _distanceToLine(x, y, [x1, y1], [x2, y2]) {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const length = dx * dx + dy * dy;
-    const t = length
-      ? Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / length))
-      : 0;
-    return Math.hypot(x - (x1 + t * dx), y - (y1 + t * dy));
-  }
-
-  function _isOnItem(item, x, y) {
-    if (!item.outline) {
-      const box = item.bounds;
-      return box &&
-        x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
-    }
-    const { points, closed } = item.outline;
-    const reach = item.outline.reach || EDGE_REACH;
-    const count = closed ? points.length : Math.max(points.length - 1, 1);
-    return (closed && _isInPolygon(points, x, y)) ||
-      points.slice(0, count).some((point, i) =>
-        _distanceToLine(x, y, point, points[(i + 1) % points.length]) <= reach
-      );
-  }
-
   function _setAttribute(element, name, value) {
     if (element.getAttribute(name) === value) {
       return;
@@ -1242,26 +1023,12 @@ function canvasNavigation(p5, fn, lifecycles) {
     element.style.height = `${h}px`;
   }
 
-  function _pageScale(onScreen, onPage) {
-    const scale = onPage ? onScreen / onPage : 1;
-    return scale > 0 && Math.abs(scale - 1) > 0.02 ? scale : 1;
-  }
-
-  function _fillElement(element, item, onClick) {
-    let tag = 'SPAN';
-    if (item.activate) {
-      tag = 'BUTTON';
-    } else if (item.role === 'group') {
-      tag = 'DIV';
-    }
+  function _fillElement(element, item) {
+    const tag = item.role === 'group' ? 'DIV' : 'SPAN';
     let content = element.firstElementChild;
     if (content?.tagName !== tag) {
       content = document.createElement(tag);
-      if (tag === 'BUTTON') {
-        content.type = 'button';
-        content.addEventListener('click', onClick);
-        content.style.cssText = BUTTON_STYLE;
-      } else if (tag === 'DIV') {
+      if (tag === 'DIV') {
         content.setAttribute('role', 'img');
         content.setAttribute('aria-roledescription', 'group');
         content.style.cssText = GROUP_STYLE;
@@ -1270,10 +1037,7 @@ function canvasNavigation(p5, fn, lifecycles) {
       }
       element.replaceChildren(content);
     }
-    _setAttribute(
-      content, 'tabindex',
-      item.tabIndex === null ? null : String(item.tabIndex)
-    );
+    _setAttribute(content, 'tabindex', item.tabIndex?.toString() ?? null);
     const name = String(item.label);
     if (tag === 'DIV') {
       _setAttribute(content, 'aria-label', name);
@@ -1285,12 +1049,11 @@ function canvasNavigation(p5, fn, lifecycles) {
     return content;
   }
 
-  function _placeElement(element, bounds, sx, sy) {
+  function _placeElement(element, bounds) {
     const box = {
-      x: bounds.x * sx,
-      y: bounds.y * sy,
-      w: Math.max(bounds.w * sx, MIN_BOX),
-      h: Math.max(bounds.h * sy, MIN_BOX)
+      ...bounds,
+      w: Math.max(bounds.w, MIN_BOX),
+      h: Math.max(bounds.h, MIN_BOX)
     };
     const previous = element._box;
     if (
@@ -1303,7 +1066,7 @@ function canvasNavigation(p5, fn, lifecycles) {
     return box;
   }
 
-  function _stretchText(texts, list, textBoxes) {
+  function _stretchText(texts, textBoxes) {
     const unmeasured = texts.filter(
       ({ text }) => text && !textBoxes.has(text)
     );
@@ -1311,15 +1074,8 @@ function canvasNavigation(p5, fn, lifecycles) {
       span.style.transform = '';
       span._stretch = '';
     }
-    let kx = 1;
-    let ky = 1;
-    if (unmeasured.length) {
-      const shown = list.getBoundingClientRect();
-      kx = 1 / _pageScale(shown.width, list.offsetWidth);
-      ky = 1 / _pageScale(shown.height, list.offsetHeight);
-    }
     for (const { span, text } of unmeasured) {
-      const textBox = _measureText(span, kx, ky);
+      const textBox = _measureText(span);
       if (textBox.w > 0 && textBox.h > 0) {
         if (textBoxes.size >= CACHE_LIMIT) {
           textBoxes.clear();
@@ -1344,16 +1100,16 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
   }
 
-  function _measureText(span, kx, ky) {
+  function _measureText(span) {
     const range = document.createRange();
     range.selectNodeContents(span);
     const text = range.getBoundingClientRect();
     const line = span.getBoundingClientRect();
     return {
-      x: (text.left - line.left) * kx,
-      y: (text.top - line.top) * ky,
-      w: text.width * kx,
-      h: text.height * ky
+      x: text.left - line.left,
+      y: text.top - line.top,
+      w: text.width,
+      h: text.height
     };
   }
 
