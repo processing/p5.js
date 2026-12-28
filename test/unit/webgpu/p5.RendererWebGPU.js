@@ -12,9 +12,13 @@ suite('WebGPU p5.RendererWebGPU', function () {
   beforeAll(async function () {
     prevPixelRatio = window.devicePixelRatio;
     window.devicePixelRatio = 1;
-    myp5 = new p5(function (p) {
-      p.setup = function () {};
-    });
+    myp5 = await new Promise((res) => {
+      new p5(function (p) {
+        p.setup = function () {
+          res(p);
+        };
+      });
+    })
   });
 
   beforeEach(async function () {
@@ -1090,6 +1094,31 @@ suite('WebGPU p5.RendererWebGPU', function () {
         getContextSpy.mockRestore();
         restore();
       }
+    });
+  });
+
+  suite('p5.Graphics', function() {
+    test('WebGPU works with no main canvas', async function() {
+      let img = await new Promise((res) => {
+        new p5((p) => {
+          let g;
+          p.setup = async function() {
+            p.noCanvas();
+            g = await p.createGraphics(50, 50, p.WEBGPU);
+            g.pixelDensity(1);
+            g.background('red');
+            g.fill('blue');
+            g.noStroke();
+            g.circle(0, 0, 40);
+            let snapshot = await g.get();
+            res(snapshot);
+            p.remove();
+          }
+        })
+      });
+      expect([ ...img.pixels.slice(0, 4) ]).toEqual([255, 0, 0, 255]);
+      let middle = 4 * (50 * 25 + 25)
+      expect([ ...img.pixels.slice(middle, middle + 4) ]).toEqual([0, 0, 255, 255]);
     });
   });
 });

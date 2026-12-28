@@ -2481,6 +2481,6 @@ visualSuite('WebGPU', function () {
       p5.imageMode(p5.CENTER);
       p5.image(g, 0, 0);
       await screenshot();
-    }, { focus: true });
+    }); // , { focus: true }
   });
 });

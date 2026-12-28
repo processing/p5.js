@@ -11,8 +11,12 @@ suite('WebGPU p5.Framebuffer', function () {
   beforeAll(async function () {
     prevPixelRatio = window.devicePixelRatio;
     window.devicePixelRatio = 1;
-    myp5 = new p5(function (p) {
-      p.setup = function () {};
+    myp5 = await new Promise((res) => {
+      new p5(function (p) {
+        p.setup = function () {
+          res(p);
+        };
+      });
     });
   });
 
