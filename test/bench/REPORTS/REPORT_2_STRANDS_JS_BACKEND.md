@@ -10,8 +10,9 @@ This benchmark compares two ways of advancing 100 particles by one step:
 
 The handwritten loop mutates in place
 (`particle.position = particle.position.add(particle.velocity)`), matching the
-non-copy baseline we are trying to match. The CPU fallback still allocates when
-reading shader vectors, since shader vectors are values.
+non-copy baseline we are trying to match. For this shader, the CPU fallback
+still allocates the new vector produced by `add`, but borrows the stored vectors
+for the `add` operands instead of copying each field read.
 
 Both are measured as a single unit of work. The Strands case clears the cached
 compiled hook before every dispatch, so each iteration pays the lowering cost
@@ -69,33 +70,42 @@ generated function is:
 
 ```js
 function (__idx, __s, __u, __v, H) {
-  let __t0 = H.swiz(__idx, "x");
-  H.writeVectorField(__s["data"], __t0, __fields["data"]["position"], H.add(H.readVectorField(__s["data"], __t0, __fields["data"]["position"]), H.readVectorField(__s["data"], __t0, __fields["data"]["velocity"]), 2));
+  let __t0 = H.swizX(__idx);
+  H.writeVectorField(__s["data"], __t0, __fields["data"]["position"], H.add2(H.readVectorFieldRef(__s["data"], __t0, __fields["data"]["position"]), H.readVectorFieldRef(__s["data"], __t0, __fields["data"]["velocity"])));
 }
 ```
 
 - `__idx` is the particle index, `__s` the bound storage buffers, `__u` the
   scalar uniforms, `__v` the shader locals, and `H` the helper set from
   `createCpuHelpers`.
-- The lowered code is five helper calls: a swizzle, two field reads, one binary
-  op, one field write. The binary op, both field reads and the field write are
-  specialized at emit time (`H.add`, `H.readVectorField`, `H.writeVectorField`)
-  instead of dispatching on an opcode or field kind at runtime.
+- The lowered code is five helper calls: a single-channel swizzle, two field
+  reads, one binary op, one field write. The swizzle, binary op, both field
+  reads and the field write are specialized at emit time (`H.swizX`, `H.add2`,
+  `H.readVectorFieldRef`, `H.writeVectorField`) instead of dispatching on an
+  opcode, dimension or field kind at runtime.
+- `H.swizX` reads the first component directly for single-channel swizzles;
+  multi-channel swizzles still use `H.swiz`.
+- `H.add2` is a cached fixed-dimension helper selected at emit time from the
+  operand dimensions and base types; unknown or mixed dimensions fall back to
+  the generic helper (`H.add`).
+- `H.readVectorFieldRef` returns the stored `values` array without copying
+  because `H.add2` consumes it immediately and does not retain it. Reads that
+  outlive an operation, or that feed an aliasing consumer such as `mix` or
+  unary `+`, still use `H.readVectorField`, which returns `.slice()`.
 - `__fields` is one shared object of field descriptors built once per compiled
   hook and captured by the generated function, so `__fields["data"]["position"]`
   is not recreated on each invocation. The descriptor also carries the schema
   `kind`.
-- The trailing `2` on `H.add` is the vector dimension; only divide and modulo
-  pass the base type as well.
 - `dim: 2` because the benchmark particles are built with
   `createVector(50, 50)`, so only `x` and `y` are read and written.
 - `"data"` is the storage name, taken from the shader's local `const data`.
 
-Nothing here goes through a texture. `H.readVectorField` is
-`buffer.data[index].values.slice()` on a plain array of objects holding
-`p5.Vector`s, and `H.writeVectorField` writes the components back into the same
-vector's `values` array, so what this benchmark times is ordinary JavaScript
-property access, not storage-buffer emulation.
+Nothing here goes through a texture. `H.readVectorFieldRef` is
+`buffer.data[index].values` and `H.readVectorField` is the same followed by
+`.slice()` on a plain array of objects holding `p5.Vector`s, and
+`H.writeVectorField` writes the components back into the same vector's `values`
+array, so what this benchmark times is ordinary JavaScript property access, not
+storage-buffer emulation.
 
 To print the current output for a shader:
 
@@ -110,36 +120,38 @@ Current code vs handwritten loop:
 
 | case | ns / particle (median) | range across 6 blocks |
 | --- | --- | --- |
-| Strands CPU fallback | 172 | 162 - 181 |
-| Handwritten loop, in-place `add` | 86 | 78 - 102 |
-| Ratio | **2.0x** | 1.8 - 2.1x |
+| Strands CPU fallback | 103 | 89 - 110 |
+| Handwritten loop, in-place `add` | 81 | 80 - 92 |
+| Ratio | **1.3x** | 1.1 - 1.4x |
 
 `strands_jsBackend.js` at `94b962305` vs current code, with every other file
 and the benchmark script unchanged:
 
 | `strands_jsBackend.js` | ns / particle (median) | range across 6 blocks |
 | --- | --- | --- |
-| At `94b962305` | 897 | 891 - 1,334 |
-| Current | 172 | 162 - 181 |
-| Change | **5.2x faster** (81% less time) | |
+| At `94b962305` | 1,068 | 933 - 1,143 |
+| Current | 103 | 89 - 110 |
+| Change | **10.4x faster** (90% less time) | |
 
-The handwritten loop median was 86 ns/particle in the current runs and 80
-ns/particle in the baseline runs, within about 8%, so the comparison
+The handwritten loop median was 81 ns/particle in the current runs and 89
+ns/particle in the baseline runs, within about 10%, so the comparison
 environment was reasonably consistent. The table holds the rest of the tree and
 benchmark script fixed, so the improvement is attributable to changes in
-`strands_jsBackend.js`: specialized emit-time binary helpers,
+`strands_jsBackend.js`: fixed-dimension binary helpers with caching,
+single-channel swizzle helpers, borrowed vector field reads for safe consumers,
 schema-kind-specific field readers and writers, shared field descriptors,
-direct vector component access, and simplified index handling. The
-simplified vector path relies on the schema-normalized storage vectors; changes
-outside this file, such as the strict storage validation in `p5.RendererGL.js`,
-are not part of this isolated figure.
+direct vector component access, and simplified index handling. The simplified
+vector path relies on the schema-normalized storage vectors; changes outside
+this file, such as the strict storage validation in `p5.RendererGL.js`, are not
+part of this isolated figure.
 
 ## Summary
 
-- The handwritten loop is **2.0x** faster than the CPU fallback on this machine,
-  ranging 1.8 - 2.1x.
+- The handwritten loop is **1.3x** faster than the CPU fallback on this machine,
+  ranging 1.1 - 1.4x.
 - Compared with the same benchmark running `strands_jsBackend.js` at
-  `94b962305`, the current backend is **5.2x faster** per particle (897 ns ->
-  172 ns, about 81% less time) from specialized emit-time binary helpers,
-  kind-specific field readers and writers, shared field descriptors, direct
-  vector component access, and simplified index handling.
+  `94b962305`, the current backend is **10.4x faster** per particle (1,068 ns ->
+  103 ns, about 90% less time) from fixed-dimension binary helpers with caching,
+  single-channel swizzle helpers, borrowed vector field reads for safe
+  consumers, schema-kind-specific field readers and writers, shared field
+  descriptors, direct vector component access, and simplified index handling.
