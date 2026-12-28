@@ -83,7 +83,7 @@
     "./color": "./dist/color/index.js",
     "./shape": "./dist/shape/index.js",
     "./accessibility": "./dist/accessibility/index.js",
-    "./friendlyErrors": "./dist/core/friendlyErrors/index.js",
+    "./friendlyErrors": "./dist/friendly_errors/index.js",
     "./data": "./dist/data/index.js",
     "./dom": "./dist/dom/index.js",
     "./events": "./dist/events/index.js",
