@@ -831,9 +831,6 @@ class Framebuffer {
       this.width * this.density,
       this.height * this.density
     );
-    if (this.renderer.flushDraw) {
-      this.renderer.flushDraw();
-    }
   }
 
   /**
@@ -844,12 +841,6 @@ class Framebuffer {
   _beforeEnd() {
     if (this.antialias) {
       this.dirty = { colorTexture: true, depthTexture: true };
-    }
-    // TODO
-    // This should work but flushes more often than we need to. Ideally we only do this
-    // right before the fbo is read as a texture.
-    if (this.renderer.flushDraw) {
-      this.renderer.flushDraw();
     }
   }
 

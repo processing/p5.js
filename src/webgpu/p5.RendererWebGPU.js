@@ -1010,10 +1010,16 @@ function rendererWebGPU(p5, fn, lifecycles) {
     }
 
     _beginActiveRenderPass() {
-      if (this.activeRenderPass) return;
-
       // Use framebuffer texture if active, otherwise use canvas texture
       const activeFramebuffer = this.activeFramebuffer();
+
+      if (this.activeRenderPass) {
+        if (this._activePassTarget === activeFramebuffer) return;
+        // Switching targets only ends the pass; commands stay queued and are
+        // submitted together in order
+        this._finishActiveRenderPass();
+      }
+      this._activePassTarget = activeFramebuffer;
 
       const colorAttachment = {
         view: activeFramebuffer
@@ -1068,6 +1074,7 @@ function rendererWebGPU(p5, fn, lifecycles) {
       this._pendingCommandEncoders.push(commandEncoder.finish());
       this.activeRenderPassEncoder = null;
       this.activeRenderPass = null;
+      this._activePassTarget = null;
       this.activeShader = null;
       this.activeShaderOptions = null;
     }
