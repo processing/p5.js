@@ -1022,10 +1022,36 @@ suite('WebGPU p5.RendererWebGPU', function () {
       };
     }
 
+    function newSketch() {
+      return new Promise((res) => {
+        new p5((p) => {
+          p.setup = () => res(p);
+        });
+      });
+    }
+
+    // The adapter and device are fetched once per sketch in the presetup hook
+    // and cached, so stubbing navigator.gpu only takes effect for sketches
+    // created while it is stubbed. Afterwards, create one more sketch to
+    // restore the real adapter and device for the remaining tests.
+    async function withGpu(impl, fn) {
+      const restore = stubGpu(impl);
+      let sketch;
+      try {
+        sketch = await newSketch();
+        await fn();
+      } finally {
+        restore();
+        sketch?.remove();
+        (await newSketch()).remove();
+      }
+    }
+
     test('passes the default adapter options to requestAdapter', async function () {
       const spy = vi.spyOn(navigator.gpu, 'requestAdapter');
+      let sketch;
       try {
-        await myp5.createCanvas(50, 50, myp5.WEBGPU);
+        sketch = await newSketch();
         expect(spy).toHaveBeenCalledWith(
           expect.objectContaining({
             forceFallbackAdapter: false,
@@ -1034,66 +1060,62 @@ suite('WebGPU p5.RendererWebGPU', function () {
         );
       } finally {
         spy.mockRestore();
+        sketch?.remove();
       }
     });
 
     test('throws a friendly error when WebGPU is not supported', async function () {
-      const restore = stubGpu(undefined);
-      try {
-        await expect(bareRenderer()._initContext()).rejects.toThrow(
+      await withGpu(undefined, () => {
+        expect(() => bareRenderer()._initContext()).toThrow(
           /not supported by this browser/
         );
-      } finally {
-        restore();
-      }
+      });
     });
 
     test('throws when no adapter is found', async function () {
-      const restore = stubGpu({
-        requestAdapter: vi.fn().mockResolvedValue(null)
-      });
-      try {
-        await expect(bareRenderer()._initContext()).rejects.toThrow(
+      await withGpu({ requestAdapter: vi.fn().mockResolvedValue(null) }, () => {
+        expect(() => bareRenderer()._initContext()).toThrow(
           /No compatible GPU/
         );
-      } finally {
-        restore();
-      }
+      });
     });
 
     test('throws when no device can be created', async function () {
-      const restore = stubGpu({
-        requestAdapter: vi.fn().mockResolvedValue({
-          requestDevice: vi.fn().mockResolvedValue(null)
-        })
-      });
-      try {
-        await expect(bareRenderer()._initContext()).rejects.toThrow(
-          /device could not be created/
-        );
-      } finally {
-        restore();
-      }
+      await withGpu(
+        {
+          requestAdapter: vi.fn().mockResolvedValue({
+            requestDevice: vi.fn().mockResolvedValue(null)
+          })
+        },
+        () => {
+          expect(() => bareRenderer()._initContext()).toThrow(
+            /device could not be created/
+          );
+        }
+      );
     });
 
     test('throws when the canvas context cannot be created', async function () {
-      const restore = stubGpu({
-        requestAdapter: vi.fn().mockResolvedValue({
-          requestDevice: vi.fn().mockResolvedValue({})
-        })
-      });
-      const renderer = bareRenderer();
-      const getContextSpy = vi
-        .spyOn(renderer.canvas, 'getContext')
-        .mockReturnValue(null);
-      try {
-        await expect(renderer._initContext()).rejects.toThrow(
-          /drawing context could not be created/
-        );
-      } finally {
-        getContextSpy.mockRestore();
-        restore();
-      }
+      await withGpu(
+        {
+          requestAdapter: vi.fn().mockResolvedValue({
+            requestDevice: vi.fn().mockResolvedValue({})
+          })
+        },
+        () => {
+          const renderer = bareRenderer();
+          const getContextSpy = vi
+            .spyOn(renderer.canvas, 'getContext')
+            .mockReturnValue(null);
+          try {
+            expect(() => renderer._initContext()).toThrow(
+              /drawing context could not be created/
+            );
+          } finally {
+            getContextSpy.mockRestore();
+          }
+        }
+      );
     });
   });
 

@@ -49,15 +49,20 @@ function rendererWebGPU(p5, fn, lifecycles) {
 
   let adapter, device;
   lifecycles.presetup = async function () {
-    adapter = await navigator.gpu.requestAdapter({
-      forceFallbackAdapter: false,
-      powerPreference: 'high-performance'
-    });
-    device = await adapter
-      .requestDevice({
-        requiredFeatures: ['depth32float-stencil8']
-      })
-      .catch(() => null);
+    // Failures are reported by _initContext when a WebGPU canvas is created
+    adapter = navigator.gpu
+      ? await navigator.gpu.requestAdapter({
+          forceFallbackAdapter: false,
+          powerPreference: 'high-performance'
+        })
+      : null;
+    device = adapter
+      ? await adapter
+          .requestDevice({
+            requiredFeatures: ['depth32float-stencil8']
+          })
+          .catch(() => null)
+      : null;
   };
 
   // Maps a WGSL storage element type to the typed array that reads it back
