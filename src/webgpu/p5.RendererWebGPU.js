@@ -202,6 +202,7 @@ function rendererWebGPU(p5, fn) {
           );
         }
         device.queue.writeBuffer(this.buffer, 0, packed);
+        this.length = data.length;
       } else {
         // Buffer was created with a number array
         const ArrayType = this._arrayType;
@@ -337,7 +338,11 @@ function rendererWebGPU(p5, fn) {
       stagingBuffer.destroy();
 
       if (this._schema !== null) {
-        return this._renderer._unpackStructArray(rawCopy, this._schema);
+        return this._renderer._unpackStructArray(
+          rawCopy,
+          this._schema,
+          this.length
+        );
       }
       return rawCopy;
     }
@@ -5099,10 +5104,12 @@ ${hookUniformFields}}
 
     // Inverse of _packStructArray reads packed buffer back into plain JS objects
     // using the same schema layout - fields, stride and offsets
-    _unpackStructArray(floatView, schema) {
+    _unpackStructArray(floatView, schema, expectedCount = null) {
       const { fields, stride } = schema;
       const dataView = new DataView(floatView.buffer);
-      const count = Math.floor(floatView.byteLength / stride);
+      const maxCount = Math.floor(floatView.byteLength / stride);
+      const count =
+        expectedCount !== null ? Math.min(expectedCount, maxCount) : maxCount;
       const result = [];
 
       for (let i = 0; i < count; i++) {

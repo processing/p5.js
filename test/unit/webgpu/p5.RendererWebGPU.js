@@ -907,6 +907,26 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
       }
     });
 
+    test('reads back single scalar-field struct array without padding records', async function () {
+      const input = [{ x: 1 }];
+      const buf = myp5.createStorage(input);
+
+      const result = await buf.read();
+
+      expect(result).to.be.an('array');
+      expect(result).to.deep.equal([{ x: 1 }]);
+    });
+
+    test('reads back unaligned scalar-field struct array without padding records', async function () {
+      const input = [{ x: 1 }, { x: 2 }, { x: 3 }];
+      const buf = myp5.createStorage(input);
+
+      const result = await buf.read();
+
+      expect(result).to.be.an('array');
+      expect(result).to.deep.equal([{ x: 1 }, { x: 2 }, { x: 3 }]);
+    });
+
     test('read after update returns new data', async function () {
       const buf = myp5.createStorage(new Float32Array([10, 20, 30]));
       const updated = new Float32Array([100, 200, 300]);
