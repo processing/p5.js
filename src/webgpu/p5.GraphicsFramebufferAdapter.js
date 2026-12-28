@@ -42,6 +42,14 @@ export class GraphicsFramebufferAdapter {
     this._activeDepth = 0;
   }
 
+  get width() {
+    return this.fbo.width;
+  }
+
+  get height() {
+    return this.fbo.height;
+  }
+
   resizeCanvas(width, height) {
     this.fbo.resize(width, height);
     const { states } = this.saved;
@@ -80,7 +88,7 @@ export class GraphicsFramebufferAdapter {
 
 export function graphicsFramebufferAdapter(p5) {
   for (const method in p5.Graphics.prototype) {
-    if (!GraphicsFramebufferAdapter.prototype[method]) {
+    if (!(method in GraphicsFramebufferAdapter.prototype)) {
       GraphicsFramebufferAdapter.prototype[method] = function(...args) {
         this.activate();
         const res = this.renderer._pInst[method](...args);

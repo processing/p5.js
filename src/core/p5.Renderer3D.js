@@ -1784,6 +1784,10 @@ export class Renderer3D extends Renderer {
 
   getTexture(input) {
     let src = input;
+    // A graphics backed by a framebuffer is read through that framebuffer
+    if (src?.fbo instanceof Framebuffer) {
+      src = src.fbo;
+    }
     if (src instanceof Framebuffer) {
       src = src.color;
     }

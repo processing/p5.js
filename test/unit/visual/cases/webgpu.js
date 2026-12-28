@@ -2467,14 +2467,15 @@ visualSuite('WebGPU', function () {
     visualTest('Works with WebGPU', async function(p5, screenshot) {
       await p5.createCanvas(50, 50, p5.WEBGPU);
       let g = p5.createGraphics(50, 50, p5.WEBGPU);
+      p5.background('red');
 
       // The below does not work yet; this is what it
       // should render identical to though
-      // p5.background('red');
       // p5.fill('blue')
       // p5.noStroke()
       // p5.circle(0, 0, 40)
 
+      g.background('red');
       g.fill('blue');
       g.noStroke();
       g.circle(0, 0, 40);

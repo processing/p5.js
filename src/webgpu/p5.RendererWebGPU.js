@@ -30,6 +30,10 @@ import {
 import { baseComputeShader } from './shaders/compute';
 
 import { warnExperimental } from '../core/experimental';
+import {
+  GraphicsFramebufferAdapter,
+  graphicsFramebufferAdapter
+} from './p5.GraphicsFramebufferAdapter';
 import { mainCanvasAlphaMode, ngpu } from '#platform';
 
 const FRAME_STATE = {
@@ -5299,6 +5303,20 @@ ${hookUniformFields}}
   p5.RendererWebGPU = RendererWebGPU;
 
   p5.renderers[constants.WEBGPU] = p5.RendererWebGPU;
+
+  // WebGPU graphics share the main canvas's context and draw to a framebuffer
+  graphicsFramebufferAdapter(p5);
+  const createGraphics = fn.createGraphics;
+  fn.createGraphics = function (w, h, ...args) {
+    if (
+      this._renderer instanceof RendererWebGPU &&
+      args[0] === constants.WEBGPU &&
+      !args[1]
+    ) {
+      return new GraphicsFramebufferAdapter(this._renderer, w, h);
+    }
+    return createGraphics.call(this, w, h, ...args);
+  };
 
   // TODO: move this and the duplicate in the WebGL renderer to another file
   fn.setAttributes = async function (key, value) {
