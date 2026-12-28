@@ -73,6 +73,10 @@ class RendererGL extends Renderer3D {
   constructor(pInst, w, h, isMainCanvas, elt) {
     super(pInst, w, h, isMainCanvas, elt);
 
+    // The GL context is needed to clamp dimensions to the max texture size
+    this.setupContext();
+    this._setupCanvas(w, h);
+
     this.rendererType = constants.WEBGL;
     this._pInst.rendererType = this.rendererType;
 

@@ -36,7 +36,6 @@ export class Renderer3D extends Renderer {
 
     // Create new canvas
     this.canvas = this.elt = elt || document.createElement('canvas');
-    // this.contextReady = this.setupContext();
 
     if (this._isMainCanvas) {
       // for pixel method sharing with pimage
@@ -61,7 +60,9 @@ export class Renderer3D extends Renderer {
         });
       }
     }
+  }
 
+  _setupCanvas(w, h) {
     const dimensions = this._adjustDimensions(w, h);
     w = dimensions.adjustedWidth;
     h = dimensions.adjustedHeight;

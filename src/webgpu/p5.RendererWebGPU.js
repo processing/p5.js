@@ -791,6 +791,7 @@ function rendererWebGPU(p5, fn, lifecycles) {
         }
       }
       super(pInst, w, h, isMainCanvas, canvasEl);
+      this._setupCanvas(w, h);
 
       this.rendererType = constants.WEBGPU;
       this._pInst.rendererType = this.rendererType;
@@ -864,6 +865,7 @@ function rendererWebGPU(p5, fn, lifecycles) {
       this.depthTexture = null;
       this.depthTextureView = null;
 
+      // Needs the fields above, so it runs last
       this.setupContext();
     }
 
