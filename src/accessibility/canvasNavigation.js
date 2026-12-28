@@ -441,27 +441,22 @@ function canvasNavigation(p5, fn, lifecycles) {
       this._groups.pop();
     }
 
-    _frame(wiped = false) {
-      if (this._pInst._setupDone && !this._pInst._inUserDraw) {
-        this._queueUpdate();
-      } else {
+    _prepareFrame(wiped = false) {
+      if (!this._pInst._setupDone || this._pInst._inUserDraw) {
         wiped = this._sealed;
         this._sealed = false;
+      } else if (!this._updateQueued) {
+        this._updateQueued = true;
+        queueMicrotask(() => {
+          this._updateQueued = false;
+          this._update();
+        });
       }
+
       if (wiped) {
         this._items = [];
         this._groups = [];
       }
-    }
-
-    _queueUpdate() {
-      if (this._updateQueued) return;
-
-      this._updateQueued = true;
-      queueMicrotask(() => {
-        this._updateQueued = false;
-        this._update();
-      });
     }
 
     _keepsUnnamed() {
@@ -470,21 +465,18 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
 
     _addItem(item) {
-      this._frame();
-      if (this._pendingLabel) {
-        _applyLabel(item, this._pendingLabel);
-        this._pendingLabel = null;
-      }
+      this._prepareFrame();
+      if (this._pendingLabel) _applyLabel(item, this._pendingLabel);
+      this._pendingLabel = null;
       (this._groups.at(-1)?.children ?? this._items).push(item);
     }
 
     _addShape(name, args) {
-      this._frame();
+      this._prepareFrame();
       const { strokeColor, fillColor } = this._pInst._renderer.states;
       const stroked = name === 'line' || name === 'point';
       const color = stroked ? strokeColor : fillColor || strokeColor;
-      const drawn =
-        color && this._keepsUnnamed() ? this._drawnShape(name, args) : null;
+      const drawn = color && this._keepsUnnamed() && this._drawnShape(name, args);
       if (drawn) {
         const [shape, outline] = drawn;
         const item = _createItem('shape', null, this._place(outline));
@@ -498,9 +490,8 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
 
     _drawnShape(name, args) {
-      const renderer = this._pInst._renderer;
-      const { rectMode, ellipseMode, strokeWeight } = renderer.states;
-      const is3D = renderer.isP3D;
+      const { states, isP3D } = this._pInst._renderer;
+      const { rectMode, ellipseMode, strokeWeight } = states;
       switch (name) {
         case 'rect':
         case 'square': {
@@ -513,23 +504,18 @@ function canvasNavigation(p5, fn, lifecycles) {
         }
         case 'ellipse':
         case 'circle': {
-          const [x, y, w] = args;
-          const h = name === 'circle' || args[3] === undefined ? w : args[3];
+          const [x, y, w, h = w] = name === 'circle' ? args.slice(0, 3) : args;
           return _ellipseShape(canvas.modeAdjust(x, y, w, h, ellipseMode));
         }
         case 'arc': {
           const [x, y, w, h, start, stop, mode] = args;
-          if (start === stop) {
-            return null;
-          }
+          if (start === stop) return null;
           const box = canvas.modeAdjust(x, y, w, h, ellipseMode);
           const angles = this._pInst._normalizeArcAngles(
             this._pInst._toRadians(start), this._pInst._toRadians(stop),
             box.w, box.h, true
           );
-          if (angles.correspondToSamePoint) {
-            return _ellipseShape(box);
-          }
+          if (angles.correspondToSamePoint) return _ellipseShape(box);
           const points = _arcPoints(box, angles.start, angles.stop);
           if (mode !== constants.CHORD && mode !== constants.OPEN) {
             points.push([box.x + box.w / 2, box.y + box.h / 2]);
@@ -537,28 +523,25 @@ function canvasNavigation(p5, fn, lifecycles) {
           return ['arc', { points, closed: true }];
         }
         case 'point': {
-          const [vector] = args;
-          const isVector = args.length === 1 && vector instanceof p5.Vector;
-          const [x, y, z] = isVector ? [vector.x, vector.y, vector.z] : args;
+          const [v] = args;
+          const [x, y, z] = v instanceof p5.Vector ? [v.x, v.y, v.z] : args;
           return ['point', {
-            points: [[x, y, is3D ? z || 0 : 0]],
-            closed: false,
+            points: [[x, y, isP3D ? z || 0 : 0]],
             reach: POINT_RADIUS
           }];
         }
         case 'quad':
           return ['quadrilateral', {
-            points: is3D && args.length >= 12
+            points: isP3D && args.length >= 12
               ? [0, 3, 6, 9].map(i => [args[i], args[i + 1], args[i + 2]])
               : [0, 2, 4, 6].map(i => [args[i], args[i + 1]]),
             closed: true
           }];
         case 'line':
           return ['line', {
-            points: is3D && args.length >= 6
+            points: isP3D && args.length >= 6
               ? [[args[0], args[1], args[2]], [args[3], args[4], args[5]]]
               : [[args[0], args[1]], [args[2], args[3]]],
-            closed: false,
             reach: Math.max(strokeWeight / 2, LINE_REACH)
           }];
         case 'triangle':
@@ -581,7 +564,7 @@ function canvasNavigation(p5, fn, lifecycles) {
     }
 
     _addGeometry(geometry) {
-      this._frame();
+      this._prepareFrame();
       const text = geometry?._a11yLabel;
       if (!text && !this._keepsUnnamed()) {
         return;
@@ -1447,7 +1430,7 @@ function canvasNavigation(p5, fn, lifecycles) {
         if (!aria?._enabled) {
           return target.apply(this, args);
         }
-        aria._frame();
+        aria._prepareFrame();
         aria._pendingLabel = null;
         const result = target.apply(this, args);
         aria._addExtent(name, args);
@@ -1466,7 +1449,7 @@ function canvasNavigation(p5, fn, lifecycles) {
       for (const name of [...SOLIDS, 'model']) {
         const draw = drawing[name];
         drawing[name] = (...rest) => {
-          aria._frame();
+          aria._prepareFrame();
           aria._pendingLabel = null;
           return draw(...rest);
         };
@@ -1480,7 +1463,7 @@ function canvasNavigation(p5, fn, lifecycles) {
     function (target) {
       return function (...args) {
         if (this._aria?._enabled) {
-          this._aria._frame(true);
+          this._aria._prepareFrame(true);
         }
         return target.apply(this, args);
       };
