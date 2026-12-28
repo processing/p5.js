@@ -62,6 +62,67 @@ export class Renderer3D extends Renderer {
     }
   }
 
+  _createDefaultStates() {
+    const states = super._createDefaultStates();
+
+    states.enableLighting = false;
+    states.ambientLightColors = [];
+    states.specularColors = [1, 1, 1];
+    states.directionalLightDirections = [];
+    states.directionalLightDiffuseColors = [];
+    states.directionalLightSpecularColors = [];
+    states.pointLightPositions = [];
+    states.pointLightDiffuseColors = [];
+    states.pointLightSpecularColors = [];
+    states.spotLightPositions = [];
+    states.spotLightDirections = [];
+    states.spotLightDiffuseColors = [];
+    states.spotLightSpecularColors = [];
+    states.spotLightAngle = [];
+    states.spotLightConc = [];
+    states.activeImageLight = null;
+
+    states.curFillColor = [1, 1, 1, 1];
+    states.curAmbientColor = [1, 1, 1, 1];
+    states.curSpecularColor = [0, 0, 0, 0];
+    states.curEmissiveColor = [0, 0, 0, 0];
+    states.curStrokeColor = [0, 0, 0, 1];
+
+    states.curBlendMode = constants.BLEND;
+
+    states._hasSetAmbient = false;
+    states._useSpecularMaterial = false;
+    states._useEmissiveMaterial = false;
+    states._useNormalMaterial = false;
+    states._useShininess = 1;
+    states._useMetalness = 0;
+
+    states.tint = null;
+
+    states.constantAttenuation = 1;
+    states.linearAttenuation = 0;
+    states.quadraticAttenuation = 0;
+
+    states._currentNormal = new Vector(0, 0, 1);
+
+    states.drawMode = constants.FILL;
+
+    states._tex = null;
+    states._specularTex = null;
+    states._ambientTex = null;
+    states._shininessTex = null;
+    states._normalTex = null;
+    states._normalScale = 1;
+    // how to read _normalTex: 0 = tangent-space normal map (rgb is the normal),
+    // 1 = bump map (brightness is height, the normal comes from its slope)
+    states._normalMapMode = 0;
+    states.textureMode = constants.IMAGE;
+    states.textureWrapX = constants.CLAMP;
+    states.textureWrapY = constants.CLAMP;
+
+    return states;
+  }
+
   _setupCanvas(w, h) {
     const dimensions = this._adjustDimensions(w, h);
     w = dimensions.adjustedWidth;
@@ -93,61 +154,6 @@ export class Renderer3D extends Renderer {
     }
     this.states.uPMatrix.set(this.states.curCamera.projMatrix);
     this.states.uViewMatrix.set(this.states.curCamera.cameraMatrix);
-
-    this.states.enableLighting = false;
-    this.states.ambientLightColors = [];
-    this.states.specularColors = [1, 1, 1];
-    this.states.directionalLightDirections = [];
-    this.states.directionalLightDiffuseColors = [];
-    this.states.directionalLightSpecularColors = [];
-    this.states.pointLightPositions = [];
-    this.states.pointLightDiffuseColors = [];
-    this.states.pointLightSpecularColors = [];
-    this.states.spotLightPositions = [];
-    this.states.spotLightDirections = [];
-    this.states.spotLightDiffuseColors = [];
-    this.states.spotLightSpecularColors = [];
-    this.states.spotLightAngle = [];
-    this.states.spotLightConc = [];
-    this.states.activeImageLight = null;
-
-    this.states.curFillColor = [1, 1, 1, 1];
-    this.states.curAmbientColor = [1, 1, 1, 1];
-    this.states.curSpecularColor = [0, 0, 0, 0];
-    this.states.curEmissiveColor = [0, 0, 0, 0];
-    this.states.curStrokeColor = [0, 0, 0, 1];
-
-    this.states.curBlendMode = constants.BLEND;
-
-    this.states._hasSetAmbient = false;
-    this.states._useSpecularMaterial = false;
-    this.states._useEmissiveMaterial = false;
-    this.states._useNormalMaterial = false;
-    this.states._useShininess = 1;
-    this.states._useMetalness = 0;
-
-    this.states.tint = null;
-
-    this.states.constantAttenuation = 1;
-    this.states.linearAttenuation = 0;
-    this.states.quadraticAttenuation = 0;
-
-    this.states._currentNormal = new Vector(0, 0, 1);
-
-    this.states.drawMode = constants.FILL;
-
-    this.states._tex = null;
-    this.states._specularTex = null;
-    this.states._ambientTex = null;
-    this.states._shininessTex = null;
-    this.states._normalTex = null;
-    this.states._normalScale = 1;
-    // how to read _normalTex: 0 = tangent-space normal map (rgb is the normal),
-    // 1 = bump map (brightness is height, the normal comes from its slope)
-    this.states._normalMapMode = 0;
-    this.states.textureMode = constants.IMAGE;
-    this.states.textureWrapX = constants.CLAMP;
-    this.states.textureWrapY = constants.CLAMP;
 
     // erasing
     this._isErasing = false;

@@ -1,0 +1,99 @@
+import { Matrix } from '../math/p5.Matrix';
+
+// Renderer fields, besides `states`, that belong to one graphics rather than
+// to the renderer as a whole, with a factory for their initial value
+const perGraphicsFields = {
+  _pushPopStack: () => [],
+  _pushPopDepth: () => 0,
+  _currentShape: () => undefined,
+  _clipping: () => false,
+  _clipInvert: () => false,
+  _clipDepths: () => [],
+  _textContextSavedStack: () => [],
+  _isClipApplied: () => false,
+  _stencilTestOn: () => false,
+  _isErasing: () => false,
+  preEraseBlend: () => undefined,
+  _simpleLines: () => false
+};
+
+export class GraphicsFramebufferAdapter {
+  constructor(renderer, width, height) {
+    this.renderer = renderer;
+    this.fbo = this.renderer.createFramebuffer({ width, height });
+
+    const states = renderer._createDefaultStates();
+    const camera = this.fbo.defaultCamera;
+    states.uModelMatrix = new Matrix(4);
+    states.uViewMatrix = new Matrix(4);
+    states.uPMatrix = new Matrix(4);
+    states.curCamera = camera;
+    states.uPMatrix.set(camera.projMatrix);
+    states.uViewMatrix.set(camera.cameraMatrix);
+
+    // This graphics' copy of the renderer state while it is not active
+    this.saved = { states };
+    for (const key in perGraphicsFields) {
+      this.saved[key] = perGraphicsFields[key]();
+    }
+
+    // The renderer's own values while this graphics is active
+    this.outer = {};
+    this._activeDepth = 0;
+  }
+
+  resizeCanvas(width, height) {
+    this.fbo.resize(width, height);
+    const { states } = this.saved;
+    if (states.curCamera === this.fbo.defaultCamera) {
+      states.uPMatrix.set(this.fbo.defaultCamera.projMatrix);
+      states.uViewMatrix.set(this.fbo.defaultCamera.cameraMatrix);
+    }
+  }
+
+  pixelDensity(d) {
+    return this.fbo.pixelDensity(d);
+  }
+
+  activate() {
+    if (this._activeDepth++ > 0) return;
+    const renderer = this.renderer;
+    for (const key in this.saved) {
+      this.outer[key] = renderer[key];
+      renderer[key] = this.saved[key];
+    }
+    this.fbo._attach();
+    renderer._applyStencilTestIfClipping();
+  }
+
+  deactivate() {
+    if (--this._activeDepth > 0) return;
+    const renderer = this.renderer;
+    for (const key in this.saved) {
+      this.saved[key] = renderer[key];
+      renderer[key] = this.outer[key];
+    }
+    this.fbo._detach();
+    renderer._applyStencilTestIfClipping();
+  }
+}
+
+export function graphicsFramebufferAdapter(p5) {
+  for (const method in p5.Graphics.prototype) {
+    if (!GraphicsFramebufferAdapter.prototype[method]) {
+      GraphicsFramebufferAdapter.prototype[method] = function(...args) {
+        this.activate();
+        const res = this.renderer._pInst[method](...args);
+        if (res?.then) {
+          return res.then((v) => {
+            this.deactivate();
+            return v;
+          })
+        } else {
+          this.deactivate();
+          return res;
+        }
+      };
+    }
+  }
+}

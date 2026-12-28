@@ -763,12 +763,7 @@ class Framebuffer {
    * }
    */
   begin() {
-    this.prevFramebuffer = this.renderer.activeFramebuffer();
-    if (this.prevFramebuffer) {
-      this.prevFramebuffer._beforeEnd();
-    }
-    this.renderer.activeFramebuffers.push(this);
-    this._beforeBegin();
+    this._attach();
     this.renderer.push();
     // Apply the framebuffer's camera. This does almost what
     // RendererGL.reset() does, but this does not try to clear any buffers;
@@ -889,7 +884,22 @@ class Framebuffer {
    */
   end() {
     this.renderer.pop();
+    this._detach();
+    this.renderer._applyStencilTestIfClipping();
+  }
 
+  // The part of begin() that makes this the target, without touching the
+  // renderer's state stack
+  _attach() {
+    this.prevFramebuffer = this.renderer.activeFramebuffer();
+    if (this.prevFramebuffer) {
+      this.prevFramebuffer._beforeEnd();
+    }
+    this.renderer.activeFramebuffers.push(this);
+    this._beforeBegin();
+  }
+
+  _detach() {
     const fbo = this.renderer.activeFramebuffers.pop();
     if (fbo !== this) {
       throw new Error(
@@ -906,7 +916,6 @@ class Framebuffer {
         this.renderer._origViewport.height
       );
     }
-    this.renderer._applyStencilTestIfClipping();
   }
 
   /**

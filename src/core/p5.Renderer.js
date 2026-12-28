@@ -92,10 +92,7 @@ class Renderer {
     }
 
     // Renderer state machine
-    this.states = new States(Renderer.states);
-
-    this.states.strokeColor = new Color([0, 0, 0]);
-    this.states.fillColor = new Color([1, 1, 1]);
+    this.states = this._createDefaultStates();
 
     this._pushPopStack = [];
     // NOTE: can use the length of the push pop stack instead
@@ -139,6 +136,13 @@ class Renderer {
       returnValue = this._pixelDensity;
     }
     return returnValue;
+  }
+
+  _createDefaultStates() {
+    const states = new States(Renderer.states);
+    states.strokeColor = new Color([0, 0, 0]);
+    states.fillColor = new Color([1, 1, 1]);
+    return states;
   }
 
   // Makes a shallow copy of the current states
