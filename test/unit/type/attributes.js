@@ -100,4 +100,78 @@ suite('Typography Attributes', function () {
       assert.strictEqual(myp5.textWrap(), myp5.CHAR);
     });
   });
+
+  suite('push and pop text properties', function () {
+    test('restores textProperty changes after pop()', function () {
+      myp5.push();
+      myp5.textProperty('textLeading', 40);
+      myp5.textProperty('fontStyle', myp5.ITALIC);
+      assert.strictEqual(myp5.textLeading(), 40);
+      assert.strictEqual(myp5.textStyle(), myp5.ITALIC);
+      myp5.pop();
+
+      assert.strictEqual(myp5.textLeading(), 15);
+      assert.strictEqual(myp5.textStyle(), myp5.NORMAL);
+    });
+
+    test('restores textProperties changes after pop()', function () {
+      myp5.push();
+      myp5.textProperties({ textWrap: myp5.CHAR, fontWeight: 700, textLeading: 50 });
+      assert.strictEqual(myp5.textWrap(), myp5.CHAR);
+      assert.strictEqual(myp5.textWeight(), 700);
+      assert.strictEqual(myp5.textLeading(), 50);
+      myp5.pop();
+
+      assert.strictEqual(myp5.textWrap(), myp5.WORD);
+      assert.strictEqual(myp5.textWeight(), myp5.NORMAL);
+      assert.strictEqual(myp5.textLeading(), 15);
+    });
+
+    test('restores textFont(font, options) changes after pop()', function () {
+      myp5.push();
+      myp5.textFont('Georgia', { textLeading: 50, fontStyle: myp5.ITALIC });
+      assert.strictEqual(myp5.textLeading(), 50);
+      assert.strictEqual(myp5.textStyle(), myp5.ITALIC);
+      myp5.pop();
+
+      assert.strictEqual(myp5.textLeading(), 15);
+      assert.strictEqual(myp5.textStyle(), myp5.NORMAL);
+      assert.strictEqual(myp5.textFont(), 'sans-serif');
+    });
+
+    test('restores CSS font string shorthand properties after pop()', function () {
+      myp5.push();
+      myp5.textFont('italic bold 20px Georgia');
+      assert.strictEqual(myp5.textStyle(), 'italic');
+      assert.strictEqual(myp5.textWeight(), '700');
+      assert.strictEqual(myp5.textSize(), 20);
+      myp5.pop();
+
+      assert.strictEqual(myp5.textStyle(), myp5.NORMAL);
+      assert.strictEqual(myp5.textWeight(), myp5.NORMAL);
+      assert.strictEqual(myp5.textSize(), 12);
+      assert.strictEqual(myp5.textFont(), 'sans-serif');
+    });
+
+    test('does not throw with textProperty debug option', function () {
+      assert.doesNotThrow(function () {
+        myp5.textProperty('textLeading', 40, { debug: true });
+      });
+    });
+
+    test('restores textProperty and textProperties after pop() in WEBGL mode', function () {
+      myp5.createCanvas(100, 100, myp5.WEBGL);
+      myp5.push();
+      myp5.textProperty('textLeading', 40);
+      myp5.textProperties({ fontStyle: myp5.ITALIC, textWrap: myp5.CHAR });
+      assert.strictEqual(myp5.textLeading(), 40);
+      assert.strictEqual(myp5.textStyle(), myp5.ITALIC);
+      assert.strictEqual(myp5.textWrap(), myp5.CHAR);
+      myp5.pop();
+
+      assert.strictEqual(myp5.textLeading(), 15);
+      assert.strictEqual(myp5.textStyle(), myp5.NORMAL);
+      assert.strictEqual(myp5.textWrap(), myp5.WORD);
+    });
+  });
 });

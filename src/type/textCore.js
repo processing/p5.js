@@ -1601,7 +1601,9 @@ function textCore(p5, fn) {
     el.style.font = font;
     let style = getComputedStyle(el);
     ShorthandFontProps.forEach(prop => {
-      this.states[prop] = style[prop];
+      if (this.states[prop] !== style[prop]) {
+        this.states.setValue(prop, style[prop]);
+      }
       if (debug)
         console.log('  this.states.' + prop + '="' + style[prop] + '"');
     });
@@ -1692,10 +1694,10 @@ function textCore(p5, fn) {
 
     // set the option in this.states if it exists
     if (prop in this.states && this.states[prop] !== value) {
-      this.states[prop] = value;
+      this.states.setValue(prop, value);
       modified = true;
       if (debug) {
-        console.log('this.states.' + prop + '="' + options[prop] + '"');
+        console.log('this.states.' + prop + '="' + value + '"');
       }
     }
     // does it exist in CanvasRenderingContext2D ?
