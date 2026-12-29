@@ -40,6 +40,13 @@ function validateParams(p5, fn, lifecycles) {
     return acc;
   }, {});
 
+  const duckTypedClasses = {
+    Color: 'isColor',
+    Graphics: 'isGraphics',
+    Matrix: 'isMatrix',
+    Vector: 'isVector'
+  };
+
   function loadP5Constructors() {
     // Make a list of all p5 classes to be used for argument validation
     // This must be done only when everything has loaded otherwise we get
@@ -199,7 +206,20 @@ function validateParams(p5, fn, lifecycles) {
       // All p5 objects start with `p5` in the documentation, i.e. `p5.Camera`.
       else if (/^p5\.[a-zA-Z0-9]+$/.exec(baseType) || baseType === 'p5') {
         const className = baseType.substring(baseType.indexOf('.') + 1);
-        typeSchema = z.instanceof(p5Constructors[className]);
+        const flag = duckTypedClasses[className];
+        if (flag) {
+          typeSchema = z.any().check(ctx => {
+            if (ctx.value?.[flag] !== true) {
+              ctx.issues.push({
+                code: 'invalid_type',
+                expected: className,
+                input: ctx.value
+              });
+            }
+          });
+        } else {
+          typeSchema = z.instanceof(p5Constructors[className]);
+        }
       }
       // For primitive types and web API objects.
       else if (schemaMap[baseType]) {

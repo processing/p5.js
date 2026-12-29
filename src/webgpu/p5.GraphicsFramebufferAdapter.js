@@ -16,6 +16,8 @@ const perGraphicsFields = {
 };
 
 export class GraphicsFramebufferAdapter {
+  isGraphics = true;
+
   constructor(renderer, width, height) {
     this.renderer = renderer;
     this.fbo = this.renderer.createFramebuffer({ width, height });

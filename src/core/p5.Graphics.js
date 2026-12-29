@@ -26,6 +26,8 @@ import { renderers } from './rendering';
 import customShapes from '../shape/custom_shapes';
 
 class Graphics {
+  isGraphics = true;
+
   constructor(w, h, renderer, pInst, canvas) {
     const r = renderer || constants.P2D;
 
