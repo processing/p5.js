@@ -1,14 +1,12 @@
 import { defineConfig } from 'vite';
-import { string } from 'rollup-plugin-string';
+import glsl from 'vite-plugin-glsl';
 
 export default defineConfig({
   root: './',
-	appType: 'mpa',
+  appType: 'mpa',
   plugins: [
-    string({
-      include: [
-        'src/webgl/shaders/**/*'
-      ]
+    glsl({
+      minify: true
     })
   ]
 });

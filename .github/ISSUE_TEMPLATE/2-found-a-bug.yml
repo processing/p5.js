@@ -30,44 +30,44 @@ body:
         - label: Other (specify if possible)
 - type: input
   attributes:
-    label: p5.js version 
+    label: p5.js version
     description: You can find this in the first line of the p5.js file.
   validations:
     required: false
 - type: input
   attributes:
-    label: Web browser and version 
+    label: Web browser and version
     description: In the address bar, on Chrome enter "chrome://version", on Firefox enter "about:support". On Safari, use "About Safari".
   validations:
     required: false
 - type: input
   attributes:
-    label: Operating system 
+    label: Operating system
     description: "Ex: Windows/MacOSX/Linux/Android/iOS along with version"
   validations:
     required: false
 - type: textarea
   attributes:
-    label: Steps to reproduce this 
+    label: Steps to reproduce this
     description: Include a simple code snippet that demonstrates the problem, along with any console errors produced. If this isn't possible, then simply describe the issue as best you can!
     value: "### Steps:
-    
-    1.
 
-    2.
+      1.
 
-    3.
+      2.
 
-
-    ### Snippet:
-    
-
-    ```js
+      3.
 
 
-      // Paste your code here :) 
+      ### Snippet:
 
 
-    ```"
+      ```js
+
+
+        // Paste your code here :)
+
+
+      ```"
   validations:
     required: true

@@ -60,7 +60,7 @@ const defaultShaders = {
   colorFieldBaseFrag
 };
 for (const key in defaultShaders) {
-  defaultShaders[key] = webgl2CompatibilityShader + defaultShaders[key];
+  defaultShaders[key] = webgl2CompatibilityShader + '\n' + defaultShaders[key];
 }
 
 /**

@@ -1,16 +1,16 @@
 import { defineConfig } from 'rolldown';
 import { replacePlugin } from 'rolldown/plugins';
-import { string } from 'rollup-plugin-string';
 import pkg from './package.json' with { type: 'json' };
 import { globSync } from 'glob';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import alias from '@rollup/plugin-alias';
+import glsl from 'vite-plugin-glsl';
 // import { bundleAnalyzerPlugin } from 'rolldown/experimental';
 
 const plugins = [
-  string({
-    include: 'src/webgl/shaders/**/*'
+  glsl({
+    minify: true
   }),
   replacePlugin(
     {
