@@ -86,7 +86,7 @@ suite('p5.Framebuffer', function () {
           channels,
           antialias,
           depth: depth !== null,
-          depthFormat: depth
+          depthFormat: depth ?? undefined
         });
         fbo.draw(() => {
           myp5.background(255);
