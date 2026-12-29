@@ -41,10 +41,8 @@ export class Renderer3D extends Renderer {
       // for pixel method sharing with pimage
       this._pInst._curElement = this;
       this._pInst.canvas = this.canvas;
-    } else {
-      // hide if offscreen buffer by default
-      this.canvas.style.display = 'none';
     }
+
     markP5Canvas(this.elt, 'defaultCanvas0');
 
     // Set and return p5.Element
