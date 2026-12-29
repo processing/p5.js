@@ -704,26 +704,18 @@ function colorNamer(p5, fn) {
     return colortext;
   }
 
-  function _closestColorName(hsb) {
-    if (hsb[2] === 0) {
-      return 'black';
-    }
-    if (hsb[1] === 0) {
-      return hsb[2] === 0.5 ? 'gray' : 'white';
-    }
+  function _closestColorName([h, s, b]) {
+    if (b === 0) return 'black';
+    if (s === 0) return b === 0.5 ? 'gray' : 'white';
     let closest;
     let smallest = Infinity;
-    for (let i = 0; i < colorLookUp.length; i++) {
-      let dh = Math.abs(colorLookUp[i].h - hsb[0]);
-      if (dh > 50) {
-        dh = 100 - dh;
-      }
-      const ds = (colorLookUp[i].s - hsb[1]) * 10;
-      const db = (colorLookUp[i].b - hsb[2]) * 10;
-      const distance = dh * dh + ds * ds + db * db;
+    for (const color of colorLookUp) {
+      const dh = Math.abs(color.h - h);
+      const distance = Math.min(dh, 100 - dh) ** 2 +
+        ((color.s - s) * 10) ** 2 + ((color.b - b) * 10) ** 2;
       if (distance < smallest) {
         smallest = distance;
-        closest = colorLookUp[i].name;
+        closest = color.name;
       }
     }
     return closest;

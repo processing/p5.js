@@ -605,13 +605,10 @@ function canvasNavigation(p5, fn, lifecycles) {
 
       // Calculates the geometry's bounding box and projects it onto the
       // canvas.
-      let outline = null;
-      try {
-        const { min, max } = geometry.calculateBoundingBox();
-        outline = this._placeBox(
-          _cubePoints(min.x, min.y, min.z, max.x, max.y, max.z)
-        );
-      } catch {}
+      const { min, max } = geometry.calculateBoundingBox();
+      const outline = this._placeBox(
+        _cubePoints(min.x, min.y, min.z, max.x, max.y, max.z)
+      );
 
       // Adds the geometry as a text or model item to the current group or
       // this._items.
