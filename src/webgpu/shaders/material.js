@@ -386,9 +386,16 @@ fn totalLight(
 fn main(input: FragmentInput) -> @location(0) vec4<f32> {
   HOOK_beforeFragment();
 
+  // Textures are premultiplied, but hooks expect unmultiplied colors, so undo it
+  // here. We premultiply again at the end.
+  let sampled = textureSample(uSampler, uSampler_sampler, input.vTexCoord);
+  let unmultiplied = vec4<f32>(
+    select(sampled.rgb / sampled.a, vec3<f32>(0.0), sampled.a == 0.0),
+    sampled.a
+  );
   let color = select(
     input.vColor,
-    textureSample(uSampler, uSampler_sampler, input.vTexCoord) * (material.uTint/255.0),
+    unmultiplied * (material.uTint/255.0),
     material.isTexture == 1
   ); // TODO: check isTexture and apply tint
   var N = normalize(input.vNormal);

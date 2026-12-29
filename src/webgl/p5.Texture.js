@@ -96,7 +96,7 @@ class Texture {
       textureData = this.src.rawTexture();
     } else if (this.isSrcP5Image) {
       // param is a p5.Image
-      textureData = this.src.canvas;
+      textureData = this.src._backend.textureSource();
     } else if (this.isSrcMediaElement || this.isSrcHTMLElement) {
       // createCapture elements that are flipped need
       // to go through a canvas, as do all videos when the renderer can't
@@ -160,7 +160,9 @@ class Texture {
       );
     } else if (!this.isFramebufferTexture) {
       // this.update()
-      this._renderer.uploadTextureFromSource(this.textureHandle, textureData);
+      this._renderer.uploadTextureFromSource(this.textureHandle, textureData, {
+        premultiply: this.isSrcP5Image
+      });
     }
 
     this.unbindTexture();
@@ -188,7 +190,9 @@ class Texture {
 
     if (this._shouldUpdate(textureData)) {
       this.bindTexture();
-      this._renderer.uploadTextureFromSource(this.textureHandle, textureData);
+      this._renderer.uploadTextureFromSource(this.textureHandle, textureData, {
+        premultiply: this.isSrcP5Image
+      });
       updated = true;
     }
 
