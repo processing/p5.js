@@ -248,19 +248,25 @@ export function SVGExportAddon(p5, fn, lifecycles) {
   // It traverses ShapeCollection data graphs to construct valid SVG 2.0 XML DOM elements.
   class SVGVisitor extends p5.PrimitiveVisitor {
 
-    constructor(pInst) {
+    constructor(pInst, options = {}) {
       super();
 
       this.p5 = pInst;
-      this.width = pInst.width;
-      this.height = pInst.height;
+      this.width = pInst ? pInst.width : 0;
+      this.height = pInst ? pInst.height : 0;
+      this.hitTarget = Boolean(options.hitTarget);
+      this.pointerEvents = options.pointerEvents || 'visiblePainted';
 
-      // Initialize root SVG DOM element with the standard namespace
-      this.svgElement = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      this.svgElement.setAttribute('width', this.width);
-      this.svgElement.setAttribute('height', this.height);
-      this.svgElement.setAttribute('viewBox', `0 0 ${this.width} ${this.height}`);
-      this.svgElement.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+      if (options.container) {
+        this.svgElement = options.container;
+      } else {
+        // Initialize root SVG DOM element with the standard namespace
+        this.svgElement = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        this.svgElement.setAttribute('width', this.width);
+        this.svgElement.setAttribute('height', this.height);
+        this.svgElement.setAttribute('viewBox', `0 0 ${this.width} ${this.height}`);
+        this.svgElement.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink');
+      }
 
       // For path tracking
       this.currentPathElement = null;
@@ -294,10 +300,30 @@ export function SVGExportAddon(p5, fn, lifecycles) {
           return color.toString('#rrggbb');
       }
 
+    _applyHitStyle(el, fill, fillOpacity, stroke, strokeOpacity, state) {
+      const hasFill = fill !== 'none' && fillOpacity > 0;
+      const hasStroke = stroke !== 'none' && strokeOpacity > 0 && state.strokeWeight > 0;
+
+      el.setAttribute('fill', hasFill ? 'transparent' : 'none');
+      el.setAttribute('stroke', hasStroke ? 'transparent' : 'none');
+      if (hasStroke) {
+        el.setAttribute('stroke-width', state.strokeWeight);
+        if (state.strokeCap) {
+          el.setAttribute('stroke-linecap', state.strokeCap);
+        }
+      }
+      el.setAttribute('pointer-events', this.pointerEvents);
+    }
+
     _applyStyle(el) {
       const state = this.currentState;
 
       if (!state) {
+        if (this.hitTarget) {
+          el.setAttribute('fill', 'transparent');
+          el.setAttribute('stroke', 'transparent');
+          el.setAttribute('pointer-events', this.pointerEvents);
+        }
         return;
       }
 
@@ -308,6 +334,11 @@ export function SVGExportAddon(p5, fn, lifecycles) {
       this._currentOpacity = 1;
       const stroke = this.colorToSVG(state.stroke);
       const strokeOpacity = this._currentOpacity;
+
+      if (this.hitTarget) {
+        this._applyHitStyle(el, fill, fillOpacity, stroke, strokeOpacity, state);
+        return;
+      }
 
       el.setAttribute('fill', fill);
       el.setAttribute('stroke', stroke);
@@ -353,6 +384,7 @@ export function SVGExportAddon(p5, fn, lifecycles) {
     }
 
     addBackground(item) {
+      if (this.hitTarget) return;
       this._currentOpacity = 1;
       const fillStr = this.colorToSVG(item.color);
       const opacity = this._currentOpacity;
@@ -543,10 +575,19 @@ export function SVGExportAddon(p5, fn, lifecycles) {
         this._appendShapeElement(pathEl);
       } else {
         const state = this.currentState;
+        this._currentOpacity = 1;
         const fillStr = this.colorToSVG(state?.fill);
+        const fillOpacity = this._currentOpacity;
+        this._currentOpacity = 1;
         const strokeStr = this.colorToSVG(state?.stroke);
-        const hasFill = fillStr !== 'none';
-        const hasStroke = strokeStr !== 'none' && state?.strokeWeight != null;
+        const strokeOpacity = this._currentOpacity;
+
+        const hasFill = this.hitTarget
+          ? fillStr !== 'none' && fillOpacity > 0
+          : fillStr !== 'none';
+        const hasStroke = this.hitTarget
+          ? strokeStr !== 'none' && strokeOpacity > 0 && state?.strokeWeight > 0
+          : strokeStr !== 'none' && state?.strokeWeight != null;
 
         if (hasFill) {
           const fillEl = this._createElement('path', { d: dFill });
@@ -739,6 +780,26 @@ export function SVGExportAddon(p5, fn, lifecycles) {
     visitImage(imageNode) {
       const img = imageNode.img;
       const [sx, sy, sw, sh, dx, dy, dw, dh] = imageNode.args;
+
+      if (this.hitTarget) {
+        const imgW = img
+          ? img.width || (img.elt && (img.elt.naturalWidth || img.elt.width)) || 0
+          : 0;
+        const imgH = img
+          ? img.height || (img.elt && (img.elt.naturalHeight || img.elt.height)) || 0
+          : 0;
+        const rectEl = this._createElement('rect', {
+          x: dx ?? 0,
+          y: dy ?? 0,
+          width: dw ?? imgW,
+          height: dh ?? imgH,
+          fill: 'transparent',
+          stroke: 'none',
+          'pointer-events': this.pointerEvents
+        });
+        this._appendShapeElement(rectEl);
+        return;
+      }
 
       let dataURL = '';
       if (img) {
@@ -1634,6 +1695,32 @@ export function SVGExportAddon(p5, fn, lifecycles) {
       };
     }
   };
+
+  function traverseShapeToSVG(target, visitor) {
+    if (!target) return;
+    if (typeof target.toSVGElement === 'function') {
+      target.toSVGElement(visitor);
+    } else if (typeof target.accept === 'function') {
+      target.accept(visitor);
+    }
+  }
+
+  function attachToSVG(proto) {
+    if (!proto) return;
+    proto._toSVG = function (options = {}) {
+      const pInst = this.p5 || options.p5;
+      const container =
+        options.container || document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      const visitor = new SVGVisitor(pInst, { ...options, container });
+      traverseShapeToSVG(this, visitor);
+      return container;
+    };
+  }
+
+  attachToSVG(ShapeCollection.prototype);
+  p5.registerDecorator?.('p5.Shape', ShapeClass => {
+    attachToSVG(ShapeClass.prototype);
+  });
 
 };
 

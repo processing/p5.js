@@ -1,12 +1,14 @@
 import { defineConfig, configDefaults } from 'vitest/config';
-import { string } from 'rollup-plugin-string';
+import glsl from 'vite-plugin-glsl';
 import { playwright } from '@vitest/browser-playwright';
 import path from 'node:path';
+import { msw } from 'msw/vite'
 
 const plugins = [
-  string({
-    include: ['src/webgl/shaders/**/*']
-  })
+  glsl({
+    minify: true
+  }),
+  msw()
 ];
 
 const hardwareWebGPUArgs = [
