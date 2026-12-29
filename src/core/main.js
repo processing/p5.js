@@ -359,7 +359,7 @@ class p5 {
         typeof window !== 'undefined'
           ? window.requestAnimationFrame(boundDraw)
             : setImmediate(() => {
-              if (!this._renderer.elt.poll()) {
+              if (!this._renderer?.elt.poll()) {
                 process.exit(0);
               }
               boundDraw();
