@@ -56,7 +56,6 @@ function strands(p5, fn) {
    * @property {Boolean} active Whether strands interception is currently active.
    * @property {Object} renderer Renderer whose shader is being modified.
    * @property {Object} baseShader Base shader being modified in the current pass.
-   * @property {Boolean} previousFES Previous value of `p5.disableFriendlyErrors`, restored after the pass.
    * @property {Array} tempProps Temporary property descriptors, restored newest first.
    * @property {Number} _noiseOctaves Noise octave override captured by `noiseDetail()`.
    * @property {Number} _noiseAmpFalloff Noise falloff override captured by `noiseDetail()`.
@@ -127,7 +126,6 @@ function strands(p5, fn) {
     ctx.active = active;
     ctx.renderer = renderer;
     ctx.baseShader = baseShader;
-    ctx.previousFES = p5.disableFriendlyErrors;
     ctx.tempProps = [];
     ctx._noiseOctaves = null;
     ctx._noiseAmpFalloff = null;
@@ -143,10 +141,10 @@ function strands(p5, fn) {
     ctx.expressionOperand = null;
     ctx._instanceIDUsedInFragment = false;
     // Experimental subject areas used inside the callback, warned about once
-    // the pass is done since FES is switched off while it runs (see below).
+    // the pass is done (see below).
     ctx.experimentalFeaturesUsed = new Set();
     if (active) {
-      p5.disableFriendlyErrors = true;
+      p5._isStrandsContextActive = true;
     }
   }
 
@@ -170,7 +168,6 @@ function strands(p5, fn) {
     ctx.active = false;
     ctx.renderer = null;
     ctx.baseShader = null;
-    ctx.previousFES = p5.disableFriendlyErrors;
     ctx.tempProps = [];
     ctx._noiseOctaves = null;
     ctx._noiseAmpFalloff = null;
@@ -196,7 +193,7 @@ function strands(p5, fn) {
    * @return {Error[]} Errors from temporary writes that could not be undone.
    */
   function deinitStrandsContext(ctx) {
-    p5.disableFriendlyErrors = ctx.previousFES;
+    p5._isStrandsContextActive = false;
     // Undo hooks, hook aliases and options.hook properties (incl. #8549's
     // p5.Graphics.prototype entries) exactly, newest first.
     const restoreErrors = restoreTemporaryProperties(ctx);
@@ -352,9 +349,8 @@ function strands(p5, fn) {
         modified = oldModify.call(this, shaderModifier);
       }
     } finally {
-      // FES is switched off while the callback runs, so experimental features
-      // used inside it can't warn on the spot. They record their subject area
-      // instead, and we warn once FES has been restored by deinit below.
+      // Experimental features record their subject area while the callback runs
+      // so warnings are emitted cleanly once strands state is cleaned up below.
       const experimentalFeaturesUsed = [...strandsContext.experimentalFeaturesUsed];
       // Reset the strands runtime context
       restoreErrors = deinitStrandsContext(strandsContext);
