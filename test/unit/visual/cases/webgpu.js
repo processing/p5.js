@@ -2469,12 +2469,6 @@ visualSuite('WebGPU', function () {
       let g = p5.createGraphics(50, 50, p5.WEBGPU);
       p5.background('red');
 
-      // The below does not work yet; this is what it
-      // should render identical to though
-      // p5.fill('blue')
-      // p5.noStroke()
-      // p5.circle(0, 0, 40)
-
       g.background('red');
       g.fill('blue');
       g.noStroke();
@@ -2482,6 +2476,6 @@ visualSuite('WebGPU', function () {
       p5.imageMode(p5.CENTER);
       p5.image(g, 0, 0);
       await screenshot();
-    }); // , { focus: true }
+    });
   });
 });
