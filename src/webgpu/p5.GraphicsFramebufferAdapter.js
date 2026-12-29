@@ -1,5 +1,3 @@
-import { Matrix } from '../math/p5.Matrix';
-
 // Renderer fields, besides `states`, that belong to one graphics rather than
 // to the renderer as a whole, with a factory for their initial value
 const perGraphicsFields = {
@@ -24,12 +22,12 @@ export class GraphicsFramebufferAdapter {
 
     const states = renderer._createDefaultStates();
     const camera = this.fbo.defaultCamera;
-    states.uModelMatrix = new Matrix(4);
-    states.uViewMatrix = new Matrix(4);
-    states.uPMatrix = new Matrix(4);
+    // Copying the camera's matrices avoids importing Matrix, which would
+    // bundle a second copy of it and its dependencies into p5.webgpu.js
+    states.uModelMatrix = camera.cameraMatrix.copy().reset();
+    states.uViewMatrix = camera.cameraMatrix.copy();
+    states.uPMatrix = camera.projMatrix.copy();
     states.curCamera = camera;
-    states.uPMatrix.set(camera.projMatrix);
-    states.uViewMatrix.set(camera.cameraMatrix);
 
     // This graphics' copy of the renderer state while it is not active
     this.saved = { states };
