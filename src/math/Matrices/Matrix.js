@@ -243,7 +243,7 @@ export class Matrix extends MatrixInterface {
    */
   set(inMatrix) {
     let refArray = GLMAT_ARRAY_TYPE.from([...arguments]);
-    if (inMatrix instanceof Matrix) {
+    if (inMatrix?.isMatrix) {
       refArray = GLMAT_ARRAY_TYPE.from(inMatrix.matrix);
     } else if (isMatrixArray(inMatrix)) {
       refArray = GLMAT_ARRAY_TYPE.from(inMatrix);
@@ -546,7 +546,7 @@ export class Matrix extends MatrixInterface {
     let _src;
     if (multMatrix === this || multMatrix === this.matrix) {
       _src = this.copy().matrix; // only need to allocate in this rare case
-    } else if (multMatrix instanceof Matrix) {
+    } else if (multMatrix?.isMatrix) {
       _src = multMatrix.matrix;
     } else if (isMatrixArray(multMatrix) && isPerfectSquare(multMatrix)) {
       _src = multMatrix;
@@ -828,7 +828,7 @@ export class Matrix extends MatrixInterface {
 
     if (multMatrix === this || multMatrix === this.matrix) {
       _src = this.copy().matrix; // only need to allocate in this rare case
-    } else if (multMatrix instanceof Matrix) {
+    } else if (multMatrix?.isMatrix) {
       _src = multMatrix.matrix;
     } else if (isMatrixArray(multMatrix)) {
       _src = multMatrix;
@@ -1795,7 +1795,7 @@ export class Matrix extends MatrixInterface {
   #transpose4x4(a) {
     console.log('====> 4x4');
     let a01, a02, a03, a12, a13, a23;
-    if (a instanceof Matrix) {
+    if (a?.isMatrix) {
       a01 = a.matrix[1];
       a02 = a.matrix[2];
       a03 = a.matrix[3];
@@ -1859,7 +1859,7 @@ export class Matrix extends MatrixInterface {
    * @chainable
    */
   #transpose3x3(mat3) {
-    if (mat3 instanceof Matrix) {
+    if (mat3?.isMatrix) {
       mat3 = mat3.mat3;
     } else if (mat3 === undefined) {
       mat3 = this.mat3;
@@ -1892,7 +1892,7 @@ export class Matrix extends MatrixInterface {
   #invert4x4(a) {
     let a00, a01, a02, a03, a10, a11, a12, a13;
     let a20, a21, a22, a23, a30, a31, a32, a33;
-    if (a instanceof Matrix) {
+    if (a?.isMatrix) {
       a00 = a.matrix[0];
       a01 = a.matrix[1];
       a02 = a.matrix[2];
