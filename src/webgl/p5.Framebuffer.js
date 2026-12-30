@@ -883,22 +883,14 @@ class Framebuffer {
    * }
    */
   end() {
-    this._finishPass();
     this.renderer.pop();
     this._detach();
     this.renderer._applyStencilTestIfClipping();
   }
 
-  // Held draws have to be encoded while their target is still the active one.
-  // This only ends the render pass; it doesn't submit the command queue.
-  _finishPass() {
-    this.renderer._finishActiveRenderPass?.();
-  }
-
   // The part of begin() that makes this the target, without touching the
   // renderer's state stack
   _attach() {
-    this._finishPass();
     this.prevFramebuffer = this.renderer.activeFramebuffer();
     if (this.prevFramebuffer) {
       this.prevFramebuffer._beforeEnd();
@@ -908,7 +900,6 @@ class Framebuffer {
   }
 
   _detach() {
-    this._finishPass();
     const fbo = this.renderer.activeFramebuffers.pop();
     if (fbo !== this) {
       throw new Error(

@@ -90,4 +90,50 @@ suite('WebGPU GraphicsFramebufferAdapter', function () {
     await adapter.fbo.loadPixels();
     expect([...adapter.fbo.pixels.slice(0, 4)]).toEqual([255, 0, 0, 255]);
   });
+
+  suite('render passes', function () {
+    test('separate calls to the same adapter share a render pass', function () {
+      const renderer = myp5._renderer;
+      renderer._finishActiveRenderPass();
+      const createEncoder = vi.spyOn(renderer.device, 'createCommandEncoder');
+
+      adapter.noStroke();
+      adapter.fill(255, 0, 0);
+      adapter.rect(-4, -4, 4, 4);
+      adapter.circle(2, 2, 4);
+      renderer._finishActiveRenderPass();
+
+      expect(createEncoder).toHaveBeenCalledTimes(1);
+      createEncoder.mockRestore();
+    });
+
+    test('a held draw still goes to its own target after the main canvas draws', async function () {
+      adapter.noStroke();
+      adapter.fill(255, 0, 0);
+      adapter.rect(-5, -5, 10, 10);
+
+      myp5.noStroke();
+      myp5.fill(0, 0, 255);
+      myp5.rect(-10, -10, 20, 20);
+
+      await adapter.fbo.loadPixels();
+      expect([...adapter.fbo.pixels.slice(0, 4)]).toEqual([255, 0, 0, 255]);
+      await myp5.loadPixels();
+      expect([...myp5.pixels.slice(0, 4)]).toEqual([0, 0, 255, 255]);
+    });
+
+    test('identical draws to different targets are not merged', async function () {
+      const other = new GraphicsFramebufferAdapter(myp5._renderer, 10, 10);
+      for (const g of [adapter, other]) {
+        g.noStroke();
+        g.fill(0, 255, 0);
+        g.rect(-5, -5, 10, 10);
+      }
+
+      await adapter.fbo.loadPixels();
+      await other.fbo.loadPixels();
+      expect([...adapter.fbo.pixels.slice(0, 4)]).toEqual([0, 255, 0, 255]);
+      expect([...other.fbo.pixels.slice(0, 4)]).toEqual([0, 255, 0, 255]);
+    });
+  });
 });

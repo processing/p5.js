@@ -1058,9 +1058,10 @@ function rendererWebGPU(p5, fn, lifecycles) {
       return this.currentCanvasColorTextureView;
     }
 
-    _beginActiveRenderPass() {
-      // Use framebuffer texture if active, otherwise use canvas texture
-      const activeFramebuffer = this.activeFramebuffer();
+    // Held draws may pass in a target that used to be active but no longer is
+    _beginActiveRenderPass(activeFramebuffer = this.activeFramebuffer()) {
+      // Held draws came before whatever is starting this pass
+      this._flushPendingBatch();
 
       if (this.activeRenderPass) {
         if (this._activePassTarget === activeFramebuffer) return;
@@ -2572,7 +2573,6 @@ function rendererWebGPU(p5, fn, lifecycles) {
         return;
       }
 
-      this._flushPendingBatch();
       this._beginActiveRenderPass();
       const passEncoder = this.activeRenderPass;
 
@@ -2937,10 +2937,12 @@ function rendererWebGPU(p5, fn, lifecycles) {
     _batchDraw(geometry, buffers, shader, mode, jointRange) {
       const shaderOptions = this._shaderOptions({ mode, buffers });
       const { chunk, slot } = this._allocModelSlot(shader, false);
+      const target = this.activeFramebuffer();
 
       const prev = this._pendingBatch;
       if (
         prev &&
+        prev.target === target &&
         prev.shader === shader &&
         prev.geometry === geometry &&
         prev.buffers === buffers &&
@@ -2966,6 +2968,7 @@ function rendererWebGPU(p5, fn, lifecycles) {
       const { vertexBuffers } = captured;
       this._pendingBatch = {
         captured,
+        target,
         shader,
         geometry,
         buffers,
@@ -3001,7 +3004,7 @@ function rendererWebGPU(p5, fn, lifecycles) {
       if (!batch) return;
       this._pendingBatch = null;
 
-      this._beginActiveRenderPass();
+      this._beginActiveRenderPass(batch.target);
       const passEncoder = this.activeRenderPass;
       this.setupShaderBindGroups(
         batch.shader,
