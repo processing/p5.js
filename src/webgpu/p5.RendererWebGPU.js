@@ -196,13 +196,15 @@ function rendererWebGPU(p5, fn) {
         }
 
         const packed = this._renderer._packStructArray(data, this._schema);
-        if (packed.byteLength > this.size) {
+        if (
+          (this.length !== null && data.length > this.length) ||
+          packed.byteLength > this.size
+        ) {
           throw new Error(
-            `update() data (${packed.byteLength} bytes) exceeds buffer size (${this.size} bytes)`
+            `update() data (${data.length} elements, ${packed.byteLength} bytes) exceeds buffer size (${this.length ?? Math.floor(this.size / this._schema.stride)} elements, ${this.size} bytes)`
           );
         }
         device.queue.writeBuffer(this.buffer, 0, packed);
-        this.length = data.length;
       } else {
         // Buffer was created with a number array
         const ArrayType = this._arrayType;
@@ -309,6 +311,7 @@ function rendererWebGPU(p5, fn) {
       const device = this._renderer.device;
       this._renderer.flushDraw();
 
+      const expectedLength = this.length;
       const stagingBuffer = device.createBuffer({
         size: this.size,
         usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
@@ -341,7 +344,7 @@ function rendererWebGPU(p5, fn) {
         return this._renderer._unpackStructArray(
           rawCopy,
           this._schema,
-          this.length
+          expectedLength
         );
       }
       return rawCopy;
