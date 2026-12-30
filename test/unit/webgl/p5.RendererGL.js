@@ -2426,8 +2426,9 @@ void main() {
           const convert = vi.spyOn(c, '_getRGBA');
           myp5[method](c);
           myp5[method](c);
-          // NaN never equals itself, but the saved result is looked up by the
-          // color's values as text, so it still matches
+          // NaN never equals itself, but a Map still finds a NaN key, and the
+          // saved values are compared with Object.is(), which treats NaN as
+          // equal to NaN, so it still matches
           expect(convert).toHaveBeenCalledTimes(1);
           assert.deepEqual(current(), c._array);
         });

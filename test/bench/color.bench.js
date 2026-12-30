@@ -105,7 +105,16 @@ const PRECREATED_INPUTS = [
 //   fill(color(...)) inside draw().
 // - Pre-created colors changed with setAlpha() before each use, so anything
 //   that caches per p5.Color object has to notice the change every time.
+// - More colors than the WebGL cache holds (1000), used in the same order
+//   again and again, so each one may be dropped before it comes back.
 let hueCounter = 0;
+const CYCLE_SIZE = 1200;
+const hsbCycle = Array.from({ length: CYCLE_SIZE }, (_, i) => [
+  (i * 360) / CYCLE_SIZE,
+  80,
+  90
+]);
+let cycleCounter = 0;
 const CUSTOM_INPUTS = [
   {
     label: 'continuously changing HSB',
@@ -122,6 +131,15 @@ const CUSTOM_INPUTS = [
     run: (myp5, method) => {
       for (let i = 0; i < CALLS; i++) {
         myp5[method](myp5.color(...hsbPalette[i % PALETTE_SIZE]));
+      }
+    }
+  },
+  {
+    label: `${CYCLE_SIZE} HSB colors in the same order, repeating`,
+    colorMode: HSB,
+    run: (myp5, method) => {
+      for (let i = 0; i < CALLS; i++) {
+        myp5[method](...hsbCycle[cycleCounter++ % CYCLE_SIZE]);
       }
     }
   },
