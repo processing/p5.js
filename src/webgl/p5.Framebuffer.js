@@ -56,6 +56,8 @@ class FramebufferTexture {
 }
 
 class Framebuffer {
+  isFramebuffer = true;
+
   constructor(renderer, settings = {}) {
     this.renderer = renderer;
     this.renderer.framebuffers.add(this);

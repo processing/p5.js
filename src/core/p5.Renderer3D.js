@@ -1812,10 +1812,10 @@ export class Renderer3D extends Renderer {
   getTexture(input) {
     let src = input;
     // A graphics backed by a framebuffer is read through that framebuffer
-    if (src?.fbo instanceof Framebuffer) {
+    if (src?.fbo?.isFramebuffer) {
       src = src.fbo;
     }
-    if (src instanceof Framebuffer) {
+    if (src?.isFramebuffer) {
       src = src.color;
     }
 
@@ -1835,7 +1835,7 @@ export class Renderer3D extends Renderer {
   
   freeTexture(input){
     if(!input) return;
-    if(input instanceof Framebuffer){
+    if(input.isFramebuffer || input.fbo?.isFramebuffer){
       return;
     }
     const texture = this.textures.get(input);
