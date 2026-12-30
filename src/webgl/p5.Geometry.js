@@ -2100,7 +2100,7 @@ function geometry(p5, fn) {
    * vertex indices. Use <a href="#/p5.Geometry/parts">parts</a> to access a
    * geometry's UV data.
    *
-   * @property {Array<number|number[]>} uvs
+   * @property {Array} uvs
    * @name uvs
    * @for p5.Geometry
    * @deprecated planned for removal in 3.0. Use <a href="#/p5.Geometry/parts">parts</a> instead.
@@ -2167,29 +2167,63 @@ function geometry(p5, fn) {
    * positions correspond to vertex indices. Geometry building does not add
    * placeholders when an input has no UVs.
    *
-   * @property {Object[]} parts
+   * @property {Array} parts
    * @for p5.Geometry
    * @name parts
    *
    * @example
+   * // Click and drag the mouse to view the scene from different angles.
+   *
    * let myGeometry;
    *
    * function setup() {
    *   createCanvas(100, 100, WEBGL);
-   *   myGeometry = buildGeometry(() => sphere(30));
    *
-   *   for (const part of myGeometry.parts) {
-   *     const uvs = part.uvs.flat();
+   *   // Create a p5.Geometry object that uses two materials.
+   *   myGeometry = buildGeometry(createShapes);
    *
-   *     // Face indices refer to vertices in this part.
-   *     for (const face of part.faces) {
-   *       const faceVertices = face.map(index => part.vertices[index]);
-   *       console.log(faceVertices);
-   *     }
-   *
-   *     // UV data may be incomplete or unaligned with vertex indices.
-   *     console.log(uvs);
+   *   // Each material has its own part.
+   *   for (let part of myGeometry.parts) {
+   *     console.log(
+   *       `${part.vertices.length} vertices, ${part.faces.length} faces`
+   *     );
    *   }
+   *
+   *   describe('A shiny red sphere next to a green box on a gray background.');
+   * }
+   *
+   * function draw() {
+   *   background(200);
+   *
+   *   // Enable orbiting with the mouse.
+   *   orbitControl();
+   *
+   *   // Turn on the lights.
+   *   ambientLight(150);
+   *   pointLight(255, 255, 255, 0, 0, 100);
+   *
+   *   // Draw the p5.Geometry object.
+   *   noStroke();
+   *   model(myGeometry);
+   * }
+   *
+   * function createShapes() {
+   *   // Add a shiny red sphere.
+   *   push();
+   *   translate(-20, 0, 0);
+   *   fill(255, 0, 0);
+   *   specularMaterial(255);
+   *   shininess(50);
+   *   sphere(15);
+   *   pop();
+   *
+   *   // Add a green box.
+   *   push();
+   *   translate(20, 0, 0);
+   *   fill(0, 255, 0);
+   *   ambientMaterial(0, 255, 0);
+   *   box(20);
+   *   pop();
    * }
    */
 
