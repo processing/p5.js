@@ -33,13 +33,6 @@ const { STROKE_CAP_ENUM, STROKE_JOIN_ENUM } = getStrokeDefs(() => '');
 // recently used ones are removed together once it is full. See _colorToRGBA().
 const COLOR_CACHE_SIZE = 1000;
 const COLOR_CACHE_EVICT = 100;
-// When colors rarely repeat, every lookup misses and only adds work. So after
-// each COLOR_CACHE_CHECK lookups, if fewer than COLOR_CACHE_MIN_HITS of them
-// found a saved result, the cache is skipped for the next COLOR_CACHE_SKIP
-// colors before trying again.
-const COLOR_CACHE_CHECK = 256;
-const COLOR_CACHE_MIN_HITS = 32;
-const COLOR_CACHE_SKIP = 2048;
 
 export class Renderer3D extends Renderer {
   constructor(pInst, w, h, isMainCanvas, elt) {
@@ -145,7 +138,6 @@ export class Renderer3D extends Renderer {
     // RGBA arrays for colors passed to fill() and stroke(). See
     // _colorToRGBA().
     this._colorRGBACache = new Map();
-    this._colorRGBACacheStats = { lookups: 0, hits: 0, skip: 0 };
 
     this.states.curBlendMode = constants.BLEND;
 
@@ -1015,17 +1007,14 @@ export class Renderer3D extends Renderer {
     if (color.mode === RGB) {
       return color._array;
     }
-    const stats = this._colorRGBACacheStats;
-    if (stats.skip > 0) {
-      stats.skip--;
-      return color._array;
-    }
     const { space, coords, alpha } = color._color;
-    const key = `${space.id},${coords[0]},${coords[1]},${coords[2]},${alpha}`;
+    const [c0, c1, c2] = coords;
+    // A number is much faster to look up than a string of the values. Two
+    // colors can give the same number, so the values are compared below too.
+    const key = c0 + c1 * 1e3 + c2 * 1e6 + alpha * 1e9;
     const cache = this._colorRGBACache;
-    let rgba = cache.get(key);
-    if (rgba === undefined) {
-      rgba = color._array;
+    let entry = cache.get(key);
+    if (entry === undefined) {
       if (cache.size >= COLOR_CACHE_SIZE) {
         // A Map keeps keys in the order they were added, so the first ones
         // are the least recently used. Removing several at once is much
@@ -1037,19 +1026,24 @@ export class Renderer3D extends Renderer {
         }
       }
     } else {
-      stats.hits++;
-      // Remove and add it again to mark it as the most recently used
+      // Remove it so it is added again at the end, as the most recently used
       cache.delete(key);
     }
-    cache.set(key, rgba);
-    if (++stats.lookups === COLOR_CACHE_CHECK) {
-      if (stats.hits < COLOR_CACHE_MIN_HITS) {
-        stats.skip = COLOR_CACHE_SKIP;
-      }
-      stats.lookups = 0;
-      stats.hits = 0;
+    // Object.is() is used instead of === because a value can be NaN, which
+    // is never === to itself
+    if (
+      entry === undefined ||
+      entry.space !== space ||
+      !Object.is(entry.c0, c0) ||
+      !Object.is(entry.c1, c1) ||
+      !Object.is(entry.c2, c2) ||
+      !Object.is(entry.alpha, alpha)
+    ) {
+      // Not saved yet, or a different color that gave the same number
+      entry = { space, c0, c1, c2, alpha, rgba: color._array };
     }
-    return rgba.slice();
+    cache.set(key, entry);
+    return entry.rgba.slice();
   }
 
   getCommonVertexProperties() {
