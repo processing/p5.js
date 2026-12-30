@@ -806,28 +806,38 @@ function primitives(p5, fn) {
    * @param {p5.Vector} coordinateVector the coordinate vector.
    * @chainable
    */
-  fn.point = function (...args) {
-    // p5._validateParameters('point', args);
+ fn.point = function (...args) {
+  // p5._validateParameters('point', args);
 
-    if (this._renderer.states.strokeColor) {
-      if (args.length === 1 && args[0] instanceof p5.Vector) {
-        this._renderer.point.call(
-          this._renderer,
+  if (this._renderer.states.strokeColor) {
+    if (args.length === 1 && args[0] instanceof p5.Vector) {
+      this._renderer.point.call(
+        this._renderer,
+        args[0].x,
+        args[0].y,
+        args[0].z
+      );
+
+      // accessible Outputs
+      if (this._accessibleOutputs.grid || this._accessibleOutputs.text) {
+        this._accsOutput('point', [
           args[0].x,
           args[0].y,
           args[0].z
-        );
-      } else {
-        this._renderer.point(...args);
-        //accessible Outputs
-        if (this._accessibleOutputs.grid || this._accessibleOutputs.text) {
-          this._accsOutput('point', args);
-        }
+        ]);
+      }
+    } else {
+      this._renderer.point(...args);
+
+      // accessible Outputs
+      if (this._accessibleOutputs.grid || this._accessibleOutputs.text) {
+        this._accsOutput('point', args);
       }
     }
+  }
 
-    return this;
-  };
+  return this;
+};
 
   /**
    * Draws a quadrilateral (four-sided shape).
