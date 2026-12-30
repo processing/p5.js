@@ -95,4 +95,20 @@ suite('loadTable', function () {
     const value = table.getRow(3).get(0).replace(/\r\n/g, '\n');
     assert.equal(value, 'David,\nSr. "the boss"');
   });
+
+  test('TableRow.set rejects negative column indexes', async () => {
+    const table = await mockP5Prototype.loadTable(validFile);
+    const row = table.getRow(1);
+    const originalValue = row.get(0);
+
+    assert.throws(
+      () => row.set(-1, 'unexpected'),
+      /Column #-1 is out of the range of this table/
+    );
+
+    assert.strictEqual(row.get(0), originalValue);
+
+    row.set(0, 'Updated');
+    assert.strictEqual(row.get(0), 'Updated');
+  });
 });

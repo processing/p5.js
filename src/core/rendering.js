@@ -313,12 +313,11 @@ function rendering(p5, fn) {
    * to a separate graphics buffer can be helpful for performance and for
    * organizing code.
    *
-   * The first two parameters, `width` and `height`, are optional. They set the
-   * dimensions of the <a href="#/p5.Graphics">p5.Graphics</a> object. For
-   * example, calling `createGraphics(900, 500)` creates a graphics buffer
-   * that's 900×500 pixels.
+   * The first two parameters, `width` and `height`, set the dimensions of the
+   * <a href="#/p5.Graphics">p5.Graphics</a> object. For example, calling
+   * `createGraphics(900, 500)` creates a graphics buffer that's 900×500 pixels.
    *
-   * The third parameter is also optional. If either of the constants `P2D` or
+   * The third parameter is optional. If either of the constants `P2D` or
    * `WEBGL` is passed, as in `createGraphics(900, 500, WEBGL)`, then it will set
    * the <a href="#/p5.Graphics">p5.Graphics</a> object's rendering mode. If an
    * existing

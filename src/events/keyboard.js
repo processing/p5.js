@@ -14,6 +14,13 @@ export function isCode(input) {
   return input.length > 1;
 }
 
+function clearReleasedKey(sketch, key) {
+  // Multiple physical keys can report the same value, such as Shift.
+  if (!Object.values(sketch._downKeyCodes).includes(key)) {
+    delete sketch._downKeys[key];
+  }
+}
+
 function keyboard(p5, fn, lifecycles) {
   lifecycles.presetup = function () {
     const events = ['keydown', 'keyup', 'keypress', 'blur'];
@@ -612,8 +619,13 @@ function keyboard(p5, fn, lifecycles) {
     this.keyCode = e.which;
     this.key = e.key;
     this.code = e.code;
-    this._downKeyCodes[e.code] = true;
+    const previousKey = e.code ? this._downKeyCodes[e.code] : undefined;
+    this._downKeyCodes[e.code] = e.key;
     this._downKeys[e.key] = true;
+
+    if (previousKey !== undefined && previousKey !== e.key) {
+      clearReleasedKey(this, previousKey);
+    }
 
     if (typeof this._customActions.keyPressed === 'function' && !e.charCode) {
       const executeDefault = this._customActions.keyPressed(e);
@@ -777,8 +789,10 @@ function keyboard(p5, fn, lifecycles) {
       }
     }
 
+    // The released key can report a different character after a modifier changes.
+    const pressedKey = e.code ? (this._downKeyCodes[e.code] ?? e.key) : e.key;
     delete this._downKeyCodes[e.code];
-    delete this._downKeys[e.key];
+    clearReleasedKey(this, pressedKey);
 
     if (!this._areDownKeys()) {
       this.keyIsPressed = false;
@@ -1053,10 +1067,11 @@ function keyboard(p5, fn, lifecycles) {
    * }
    */
   fn.keyIsDown = function (input) {
+    const codeIsDown = Object.hasOwn(this._downKeyCodes, input);
     if (isCode(input)) {
-      return this._downKeyCodes[input] || this._downKeys[input] || false;
+      return codeIsDown || this._downKeys[input] || false;
     } else {
-      return this._downKeys[input] || this._downKeyCodes[input] || false;
+      return this._downKeys[input] || codeIsDown;
     }
   };
 

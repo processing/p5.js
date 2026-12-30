@@ -176,7 +176,7 @@ class Vector {
    * @throws Will throw an error if the index is outside the bounds of the vector, meaning if you try to set a value at a position that doesn't exist in the vector.
    */
   setValue(index, value) {
-    if (index < this.values.length) {
+    if (index >= 0 && index < this.values.length) {
       this.values[index] = value;
     } else {
       this._friendlyError(
