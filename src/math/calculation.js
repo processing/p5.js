@@ -47,7 +47,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.001 for seconds.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
    *   // sin(t) goes between -1 and 1 over time.
@@ -60,8 +62,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let navy = [0.2, 0.2, 0.8, 1];
    *   let coral = [0.8, 0.2, 0.2, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between navy (when value = 0) and coral (when value = 1).
    *   finalColor.set(mix(navy, coral, value));
@@ -131,7 +131,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.001 for seconds.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
    *   // sin(t) goes between -1 and 1.
@@ -146,8 +148,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let cyan = [0, 0.5, 1, 1];
    *   let orange = [1, 0.5, 0, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between cyan (when value = 0) and orange (when value = 1).
    *   // ceil() creates sharp steps between color levels.
@@ -453,7 +453,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.0005 to slow it.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.0005 to slow it.
    *   let t = millis() * 0.0005;
    *
    *   // exp(t) grows slowly at first, then accelerates (exponential growth).
@@ -464,8 +466,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let darkBlue = [0.1, 0.1, 0.3, 1];
    *   let lightYellow = [1, 1, 0.5, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between darkBlue (when value = 0) and lightYellow (when value = 1).
    *   // Because exp() accelerates, the color transition gets faster over time.
@@ -530,7 +530,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.001 for seconds.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
    *   // sin(t) goes between -1 and 1.
@@ -545,8 +547,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let darkPurple = [0.2, 0, 0.8, 1];
    *   let brightTeal = [0.2, 1, 0.8, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between darkPurple (when value = 0) and brightTeal (when value = 1).
    *   // The floor() creates visible banding/posterization in the color.
@@ -658,7 +658,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.001 for seconds.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
    *   // sin(t) goes between -1 and 1 over time.
@@ -668,8 +670,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let teal = [0, 0.8, 0.8, 1];
    *   let coral = [1, 0.5, 0.3, 1];
-   *
-   *   finalColor.begin();
    *
    *   // lerp() blends teal (when value = 0) and coral (when value = 1).
    *   finalColor.set(lerp(teal, coral, value));
@@ -756,7 +756,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.001 for seconds.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
    *   // log(1 + t * 2) grows at a moderate pace over time.
@@ -767,8 +769,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let purple = [0.5, 0, 0.5, 1];
    *   let yellow = [1, 1, 0, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between purple (when value = 0) and yellow (when value = 1).
    *   // Because log() slows down over time, the color transition decelerates.
@@ -950,7 +950,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.001 for seconds.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
    *   // sin(t) goes between -1 and 1 over time.
@@ -962,8 +964,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let cyan = [0, 0.5, 1, 1];
    *   let orange = [1, 0.5, 0, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between cyan (when value = 0) and orange (when value = 1).
    *   finalColor.set(mix(cyan, orange, value));
@@ -1067,7 +1067,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.001 for seconds.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
    *   // 1 - t * 0.2 decreases steadily over time.
@@ -1077,8 +1079,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let steelBlue = [0, 0.3, 0.8, 1];
    *   let rose = [1, 0.3, 0.8, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between steelBlue (when value = 0) and rose (when value = 1).
    *   // max() clamps the blend so the color stops changing once it reaches steelBlue.
@@ -1187,7 +1187,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.001 for seconds.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
    *   // t * 0.2 grows steadily over time.
@@ -1197,8 +1199,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let deepRed = [0.8, 0, 0.2, 1];
    *   let yellowGreen = [0.8, 1, 0.2, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between deepRed (when value = 0) and yellowGreen (when value = 1).
    *   // min() clamps the blend so the color stops changing once it reaches yellowGreen.
@@ -1371,7 +1371,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.0005 to slow it.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.0005 to slow it.
    *   let t = millis() * 0.0005;
    *
    *   // pow(t, 2) squares the time value: it starts slow then accelerates.
@@ -1380,8 +1382,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let deepBlue = [0, 0.1, 0.5, 1];
    *   let gold = [1, 0.8, 0, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between deepBlue (when value = 0) and gold (when value = 1).
    *   // Because pow() accelerates, the color transition gets faster over time.
@@ -1467,7 +1467,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.001 for seconds.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
    *   // sin(t) goes between -1 and 1.
@@ -1481,8 +1483,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let mutedBlue = [0.3, 0.4, 0.7, 1];
    *   let rose = [0.8, 0.3, 0.4, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between mutedBlue (when value = 0) and rose (when value = 1).
    *   // The round() creates stepped bands of color like a posterization effect.
@@ -1668,7 +1668,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.001 for seconds.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
    *   // sin(t) goes between -1 and 1.
@@ -1682,8 +1684,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let navy = [0, 0.1, 0.4, 1];
    *   let brightOrange = [1, 0.6, 0, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between navy (when value = 0) and brightOrange (when value = 1).
    *   // The sqrt() ease-out makes the color change fast at first, then slow down.
@@ -1754,7 +1754,9 @@ function calculation(p5, fn) {
    * }
    *
    * function shaderCallback() {
-   *   // shaderCallback runs on the GPU. millis() gives ms since start; multiply by 0.001 for seconds.
+   *   finalColor.begin();
+   *
+   *   // millis() gives ms since start; multiply by 0.001 for seconds.
    *   let t = millis() * 0.001;
    *
    *   // Multiply by 0.5 to slow the animation to half speed.
@@ -1765,8 +1767,6 @@ function calculation(p5, fn) {
    *   // Each color is [R, G, B, A] with values from 0 to 1.
    *   let cyan = [0, 0.5, 1, 1];
    *   let orange = [1, 0.5, 0, 1];
-   *
-   *   finalColor.begin();
    *
    *   // mix() blends between cyan (when value = 0) and orange (when value = 1).
    *   // Because fract() resets to 0 each cycle, the color loops smoothly.
