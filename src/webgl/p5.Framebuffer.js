@@ -766,6 +766,9 @@ class Framebuffer {
     this.prevFramebuffer = this.renderer.activeFramebuffer();
     if (this.prevFramebuffer) {
       this.prevFramebuffer._beforeEnd();
+    } else if (this.renderer.flushDraw) {
+      // Held draws have to be encoded while the canvas is still the target
+      this.renderer.flushDraw();
     }
     this.renderer.activeFramebuffers.push(this);
     this._beforeBegin();
@@ -897,6 +900,10 @@ class Framebuffer {
    * }
    */
   end() {
+    if (this.renderer.flushDraw) {
+      // Held draws have to be encoded while this is still the target
+      this.renderer.flushDraw();
+    }
     this.renderer.pop();
 
     const fbo = this.renderer.activeFramebuffers.pop();
