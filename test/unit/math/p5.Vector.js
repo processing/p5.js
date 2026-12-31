@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { default as vector, Vector } from '../../../src/math/p5.Vector.js';
 import { default as math } from '../../../src/math/math.js';
 import {
@@ -9,16 +10,13 @@ suite('p5.Vector', function () {
   var v;
 
   let FESCalled = false;
-  let FESLogCalled = false;
   const mockP5 = {
     _friendlyError: function (msg, func) {
       FESCalled = true;
       console.warn(msg);
     },
     FES: {
-      log: () => () => {
-        FESLogCalled = true;
-      }
+      log: () => () => {}
     }
   };
   const options = { p5: mockP5 };
@@ -1534,18 +1532,24 @@ suite('p5.Vector', function () {
     });
 
     suite('dimension warning', function () {
+      let logSpy;
+
       beforeEach(function () {
-        FESLogCalled = false;
+        logSpy = vi.spyOn(mockP5.FES, 'log');
+      });
+
+      afterEach(function () {
+        logSpy.mockRestore();
       });
 
       test('does not warn for a 2D vector', function () {
         new Vector(1, 2).heading();
-        expect(FESLogCalled).to.eql(false);
+        expect(logSpy).not.toHaveBeenCalled();
       });
 
       test('warns for a 1D vector and uses y = 0', function () {
         expect(new Vector(5).heading()).to.be.closeTo(0, 0.01);
-        expect(FESLogCalled).to.eql(true);
+        expect(logSpy).toHaveBeenCalledOnce();
       });
 
       test('warns for a 3D vector and ignores z', function () {
@@ -1553,32 +1557,32 @@ suite('p5.Vector', function () {
           Math.atan2(2, 1),
           0.01
         );
-        expect(FESLogCalled).to.eql(true);
+        expect(logSpy).toHaveBeenCalledOnce();
       });
 
       test('warns for a 4D vector', function () {
         new Vector(1, 2, 3, 4).heading();
-        expect(FESLogCalled).to.eql(true);
+        expect(logSpy).toHaveBeenCalledOnce();
       });
 
       test('static p5.Vector.heading() warns for a 3D vector', function () {
         Vector.heading(new Vector(1, 2, 3));
-        expect(FESLogCalled).to.eql(true);
+        expect(logSpy).toHaveBeenCalledOnce();
       });
 
       test('static p5.Vector.heading() does not warn for a 2D vector', function () {
         Vector.heading(new Vector(1, 2));
-        expect(FESLogCalled).to.eql(false);
+        expect(logSpy).not.toHaveBeenCalled();
       });
 
       test('rotate() warns for a 3D vector', function () {
         new Vector(1, 0, 0).rotate(0.1);
-        expect(FESLogCalled).to.eql(true);
+        expect(logSpy).toHaveBeenCalledOnce();
       });
 
       test('rotate() does not warn for a 2D vector', function () {
         new Vector(1, 0).rotate(0.1);
-        expect(FESLogCalled).to.eql(false);
+        expect(logSpy).not.toHaveBeenCalled();
       });
     });
   });
