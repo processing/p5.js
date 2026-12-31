@@ -3450,6 +3450,9 @@ class Vector {
         );
       }
     } else {
+      if (target === v2) {
+        v2 = v2.copy();
+      }
       target.set(v1);
     }
     target.lerp(v2, amt);
