@@ -1671,6 +1671,14 @@ suite('p5.Vector', function () {
       res = Vector.lerp(v1, v2, 0.5);
     });
 
+    test('should interpolate when target is v2', function () {
+      const a = new Vector(2, 4);
+      const b = new Vector(10, 20);
+      Vector.lerp(a, b, 0.5, b);
+      expect(b.x).to.eql(6);
+      expect(b.y).to.eql(12);
+    });
+
     test('should not be undefined', function () {
       expect(res).to.not.eql(undefined);
     });
