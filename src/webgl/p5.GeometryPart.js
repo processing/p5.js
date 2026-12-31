@@ -51,7 +51,8 @@ function createUserVertexProperty(owner, propertyName, data, size) {
       return this.name.concat('Src');
     },
     getDstName() {
-      return this.name.concat('Buffer');
+      // Don't clash with p5's own buffers, e.g. colorBuffer or indexBuffer
+      return this.name.concat('PropertyBuffer');
     },
     getSrcArray() {
       return this.geometry[this.getSrcName()];

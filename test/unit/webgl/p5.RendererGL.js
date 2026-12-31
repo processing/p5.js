@@ -3035,13 +3035,13 @@ void main() {
           {
             size: 1,
             src: 'aCustomSrc',
-            dst: 'aCustomBuffer',
+            dst: 'aCustomPropertyBuffer',
             attr: 'aCustom'
           },
           {
             size: 3,
             src: 'aCustomVec3Src',
-            dst: 'aCustomVec3Buffer',
+            dst: 'aCustomVec3PropertyBuffer',
             attr: 'aCustomVec3'
           }
         ]);
