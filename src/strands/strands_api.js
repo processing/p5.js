@@ -1095,7 +1095,7 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
   };
 
   // Converts shader values to a vec4, reading them in the strands colorMode
-  const _colorFromShaderValues = (instance, values) => {
+  const _colorFromShaderValues = (instance, channels) => {
     const { mode, maxes } = getStrandsColorMode(instance);
     if (![RGB, HSB, HSL].includes(mode)) {
       FES.userError(
@@ -1103,12 +1103,12 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
         `color() with shader values works in RGB, HSB and HSL color modes for now, not ${mode}. Numbers and color strings still work in every color mode.`
       );
     }
-    // Split vectors into channels, e.g. color(vec3(h, s, b))
-    const channels = values.flatMap(value =>
-      value?.isStrandsNode && value.dimension > 1
-        ? ['x', 'y', 'z', 'w'].slice(0, value.dimension).map(c => value[c])
-        : [value]
-    );
+    if (channels.some(value => value?.isStrandsNode && value.dimension > 1)) {
+      FES.userError(
+        'type error',
+        'color() takes a vec3 or vec4 color, or one value for each channel.'
+      );
+    }
     if (channels.length > 4) {
       FES.userError(
         'parameter validation error',
@@ -1150,7 +1150,12 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
     if (!strandsContext.active) {
       return originalColor.apply(this, args);
     }
-    const values = Array.isArray(args[0]) ? args[0] : args;
+    // A vector is already an RGBA color, like a p5.Color passed to color()
+    const [arg] = args;
+    if (args.length === 1 && arg?.isStrandsNode && arg.dimension >= 3) {
+      return arg.dimension === 4 ? arg : this.vec4(arg, 1);
+    }
+    const values = Array.isArray(arg) ? arg : args;
     // Shader values can't go through the CPU parser below
     if (values.some(value => value?.isStrandsNode)) {
       return _colorFromShaderValues(this, values);
@@ -1169,6 +1174,8 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
     );
     return createStrandsNode(id, dimension, strandsContext);
   });
+  // Keep array arguments as channels instead of converting them to vectors
+  fn.color.argTypes = [{ type: 'Array', subtype: 'any' }];
   const originalLerpColor = fn.lerpColor;
   augmentFn(fn, p5, 'lerpColor', function (...args) {
     if (!strandsContext.active) {

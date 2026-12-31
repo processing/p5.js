@@ -1528,10 +1528,10 @@ suite('p5.Shader', function () {
           expected: [0, 0, 255]
         },
         {
-          name: 'a vector of shader values',
+          name: 'an array of shader values',
           setMode: () => myp5.colorMode(myp5.HSB, 1),
           value: 0.5,
-          build: u => myp5.color(myp5.vec3(u, 1, 1)),
+          build: u => myp5.color([u, 1, 1]),
           expected: [0, 255, 255]
         },
         {
@@ -1634,13 +1634,111 @@ suite('p5.Shader', function () {
             () => {
               const u = myp5.uniformFloat(() => 1);
               myp5.getPixelInputs(inputs => {
-                inputs.color = myp5.color(myp5.vec3(u, 0, 0), 1, 1);
+                inputs.color = myp5.color(u, 0, 0, 1, 1);
                 return inputs;
               });
             },
             { myp5 }
           );
         }).toThrowError(/expects 1 to 4 values, but 5 were provided/);
+      });
+
+      test('color() passes an existing color through unchanged', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            myp5.colorMode(myp5.HSB, 1);
+            myp5.getPixelInputs(inputs => {
+              inputs.color = myp5.color(myp5.color('red'));
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+
+        const pixelColor = getCenterPixel(testShader);
+        assert.approximately(pixelColor[0], 255, 5);
+        assert.approximately(pixelColor[1], 0, 5);
+        assert.approximately(pixelColor[2], 0, 5);
+      });
+
+      test('color() passes a hook color through unchanged', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            myp5.getPixelInputs(inputs => {
+              inputs.color = myp5.color(inputs.color);
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+
+        myp5.noStroke();
+        myp5.fill(255, 0, 0);
+        myp5.shader(testShader);
+        myp5.plane(myp5.width, myp5.height);
+        const pixelColor = myp5.get(25, 25);
+        assert.approximately(pixelColor[0], 255, 5);
+        assert.approximately(pixelColor[1], 0, 5);
+        assert.approximately(pixelColor[2], 0, 5);
+      });
+
+      test('color() reads a vec3 as an RGB color', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            myp5.colorMode(myp5.HSB, 1);
+            myp5.getPixelInputs(inputs => {
+              inputs.color = myp5.color(myp5.vec3(1, 0, 0));
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+
+        const pixelColor = getCenterPixel(testShader);
+        assert.approximately(pixelColor[0], 255, 5);
+        assert.approximately(pixelColor[1], 0, 5);
+        assert.approximately(pixelColor[2], 0, 5);
+        assert.approximately(pixelColor[3], 255, 5);
+      });
+
+      test('color() reads array literals as channels in the colorMode', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            myp5.colorMode(myp5.HSB);
+            const u = myp5.uniformFloat(() => 120);
+            myp5.getPixelInputs(inputs => {
+              // Blue from constants, plus green from a shader value
+              inputs.color = myp5.color([240, 100, 100]) + myp5.color([u, 100, 100]);
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+
+        const pixelColor = getCenterPixel(testShader);
+        assert.approximately(pixelColor[0], 0, 5);
+        assert.approximately(pixelColor[1], 255, 5);
+        assert.approximately(pixelColor[2], 255, 5);
+      });
+
+      test('color() gives a friendly error for a vector mixed with other values', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        expect(() => {
+          myp5.baseMaterialShader().modify(
+            () => {
+              const u = myp5.uniformFloat(() => 1);
+              myp5.getPixelInputs(inputs => {
+                inputs.color = myp5.color(myp5.vec3(u, 0, 0), 1);
+                return inputs;
+              });
+            },
+            { myp5 }
+          );
+        }).toThrowError(/takes a vec3 or vec4 color, or one value for each channel/);
       });
     });
 

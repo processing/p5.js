@@ -294,7 +294,8 @@ function creatingReading(p5, fn) {
    * object, with RGBA components normalized to the 0–1 range. It follows
    * `colorMode()`, and calling `colorMode()` inside a shader callback only
    * affects that shader. `color()` also accepts shader values, such as
-   * `hue(c)` or a uniform, in the `RGB`, `HSB` and `HSL` color modes. Color
+   * `hue(c)` or a uniform, in the `RGB`, `HSB` and `HSL` color modes. A
+   * `vec3` or `vec4` is already a color, so it's returned as RGBA. Color
    * utility functions such as `red()`, `green()`, `blue()`, `alpha()`,
    * `hue()`, `saturation()`, `brightness()`, and `lightness()` return values
    * in the 0–1 range when used in strands, so `colorMode(HSB, 1)` lets you
