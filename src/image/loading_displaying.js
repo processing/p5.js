@@ -652,7 +652,14 @@ function loadingDisplaying(p5, fn) {
   async function _createGif(arrayBuffer, pImg) {
     // TODO: Replace with ImageDecoder once it is widely available
     // https://developer.mozilla.org/en-US/docs/Web/API/ImageDecoder
-    const gifReader = new omggif.GifReader(arrayBuffer);
+    let gifReader;
+    try {
+      gifReader = new omggif.GifReader(arrayBuffer);
+    } catch (e) {
+      p5.FES
+        .log`There was some trouble loading your GIF. Make sure that your GIF is using 87a or 89a encoding.`();
+      throw e;
+    }
     pImg.width = pImg.canvas.width = gifReader.width;
     pImg.height = pImg.canvas.height = gifReader.height;
     const frames = [];

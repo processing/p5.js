@@ -119,6 +119,23 @@ suite('loading images', function () {
     assert.isNull(img.gifProperties);
   });
 
+  test('calls failureCallback when loading a malformed GIF', async () => {
+    const malformedGif = 'data:image/gif;base64,bm90LWEtZ2lm';
+    const receivedError = await new Promise((resolve, reject) => {
+      mockP5Prototype.loadImage(
+        malformedGif,
+        () => reject(new Error('Success callback should not be called')),
+        err => resolve(err)
+      );
+    });
+    assert.instanceOf(receivedError, Error);
+  });
+
+  test('rejects promise when loading a malformed GIF without failureCallback', async () => {
+    const malformedGif = 'data:image/gif;base64,bm90LWEtZ2lm';
+    await expect(mockP5Prototype.loadImage(malformedGif)).rejects.toThrow();
+  });
+
   test('single frame GIF should not have gifProperties', async () => {
     const img = await mockP5Prototype.loadImage(singleFrameGif);
     assert.isNull(img.gifProperties);
