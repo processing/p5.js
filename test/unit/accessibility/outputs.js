@@ -316,32 +316,32 @@ suite('outputs', function () {
 
     test('should create grid output for point() with p5.Vector', function () {
       return new Promise(function (resolve, reject) {
-      expected = 'dark fuchsia point, location = bottom right';
-      new p5(function (p) {
-        p.setup = function () {
-          let cnv = p.createCanvas(100, 100);
-          cnv.id('myCanvasID');
-          p.gridOutput();
-          p.stroke('purple');
-          const position = p.createVector(85, 75);
-          p.point(position);
-        };
-        p.draw = function () {
-          if (p.frameCount === 1) {
-            let actual = document.getElementById(
-              'myCanvasIDgridOutputshape0'
-            ).innerHTML;
-            if (actual === expected) {
-              resolve();
-            } else {
-              reject(' expected: ' + expected + '  ---> found: ' + actual);
+        expected = 'dark fuchsia point, location = bottom right';
+        new p5(function (p) {
+          p.setup = function () {
+            let cnv = p.createCanvas(100, 100);
+            cnv.id('myCanvasID');
+            p.gridOutput();
+            p.stroke('purple');
+            const position = p.createVector(85, 75);
+            p.point(position);
+          };
+          p.draw = function () {
+            if (p.frameCount === 1) {
+              let actual = document.getElementById(
+                'myCanvasIDgridOutputshape0'
+              ).innerHTML;
+              if (actual === expected) {
+                resolve();
+              } else {
+                reject(' expected: ' + expected + '  ---> found: ' + actual);
+              }
+              p.remove();
             }
-            p.remove();
-          }
-        };
+          };
+        });
       });
     });
-  });
 
     test('should create text output for triangle()', function () {
       return new Promise(function (resolve, reject) {
