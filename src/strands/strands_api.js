@@ -40,6 +40,10 @@ import {
   OKLCH
 } from '../color/color_constants';
 
+// The color modes strands can convert in the shader. Inside strands they're
+// numbers, so they also work in expressions like colorMode(cond ? RGB : HSB)
+const STRANDS_COLOR_MODES = [RGB, HSB, HSL];
+
 const BUILTIN_GLOBAL_SPECS = {
   width: { typeInfo: DataType.float1, get: p => p.width },
   height: { typeInfo: DataType.float1, get: p => p.height },
@@ -208,6 +212,17 @@ function installBuiltinGlobalAccessors(strandsContext) {
     }
   }
   strandsContext._builtinGlobalsAccessorsInstalled = true;
+}
+
+function installColorModeConstants(strandsContext, fn) {
+  for (const [name, mode] of Object.entries({ RGB, HSB, HSL })) {
+    augmentFnTemporary(
+      fn,
+      strandsContext,
+      name,
+      STRANDS_COLOR_MODES.indexOf(mode)
+    );
+  }
 }
 
 function installInstanceIndexAccessor(strandsContext) {
@@ -1040,36 +1055,52 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
     if (!strandsContext.active) {
       return originalColorMode.apply(this, arguments);
     }
-    if ([RGB, RGBP3, HSB, HSL, HWB, LAB, LCH, OKLAB, OKLCH].includes(mode)) {
+    if (typeof mode === 'number') {
+      mode = STRANDS_COLOR_MODES[mode];
+    }
+    if (
+      mode?.isStrandsNode ||
+      [RGB, RGBP3, HSB, HSL, HWB, LAB, LCH, OKLAB, OKLCH].includes(mode)
+    ) {
       if ([max1, max2, max3, maxA].some(max => max?.isStrandsNode)) {
         FES.userError(
           'type error',
           'colorMode() in p5.strands needs plain numbers for its ranges, not shader values.'
         );
       }
-      // Same as core colorMode(), but saved on the strands context
+      // Same as core colorMode(), but saved on the strands context. A mode
+      // picked in the shader could be any of them, so it sets each one's ranges
       const colorMaxes = getStrandsColorMode(this).maxes.clone();
-      const maxes = colorMaxes[mode];
-      if (arguments.length === 2) {
-        maxes[0] = max1;
-        maxes[1] = max1;
-        maxes[2] = max1;
-        maxes[3] = max1;
-      } else if (arguments.length === 4) {
-        maxes[0] = max1;
-        maxes[1] = max2;
-        maxes[2] = max3;
-      } else if (arguments.length === 5) {
-        maxes[0] = max1;
-        maxes[1] = max2;
-        maxes[2] = max3;
-        maxes[3] = maxA;
+      for (const m of mode?.isStrandsNode ? STRANDS_COLOR_MODES : [mode]) {
+        const maxes = colorMaxes[m];
+        if (arguments.length === 2) {
+          maxes[0] = max1;
+          maxes[1] = max1;
+          maxes[2] = max1;
+          maxes[3] = max1;
+        } else if (arguments.length === 4) {
+          maxes[0] = max1;
+          maxes[1] = max2;
+          maxes[2] = max3;
+        } else if (arguments.length === 5) {
+          maxes[0] = max1;
+          maxes[1] = max2;
+          maxes[2] = max3;
+          maxes[3] = maxA;
+        }
       }
       strandsContext._colorMode = mode;
       strandsContext._colorMaxes = colorMaxes;
     }
-    return getStrandsColorMode(this).mode;
+    const current = getStrandsColorMode(this).mode;
+    return STRANDS_COLOR_MODES.includes(current)
+      ? STRANDS_COLOR_MODES.indexOf(current)
+      : current;
   });
+
+  // For a mode picked in the shader, whether it's the given mode
+  const isColorMode = (mode, target) =>
+    mode.equalTo(STRANDS_COLOR_MODES.indexOf(target));
 
   // Hue to RGB at full saturation and brightness, based on:
   // http://lolengine.net/blog/2013/07/27/rgb-to-hsv-in-glsl
@@ -1097,7 +1128,7 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
   // Converts shader values to a vec4, reading them in the strands colorMode
   const _colorFromShaderValues = (instance, channels) => {
     const { mode, maxes } = getStrandsColorMode(instance);
-    if (![RGB, HSB, HSL].includes(mode)) {
+    if (!mode?.isStrandsNode && !STRANDS_COLOR_MODES.includes(mode)) {
       FES.userError(
         'unsupported color mode',
         `color() with shader values works in RGB, HSB and HSL color modes for now, not ${mode}. Numbers and color strings still work in every color mode.`
@@ -1118,31 +1149,49 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
     // From the colorMode range to 0-1
     const scale = (value, max) => p5.strandsNode(value).div(max);
     const clamp01 = node => instance.clamp(node, 0, 1);
-    const ranges = maxes[mode];
 
-    let rgb;
-    let alpha = p5.strandsNode(1);
-    if (channels.length <= 2) {
-      // Grayscale uses the third channel's range, like p5.Color does
-      const gray = clamp01(scale(channels[0], ranges[2]));
-      rgb = instance.vec3(gray, gray, gray);
-      if (channels.length === 2) {
-        alpha = scale(channels[1], ranges[3]);
-      }
-    } else {
-      const [c1, c2, c3] = [0, 1, 2].map(i => scale(channels[i], ranges[i]));
-      if (mode === HSB) {
-        rgb = _hsb2rgb(instance, c1, clamp01(c2), clamp01(c3));
-      } else if (mode === HSL) {
-        rgb = _hsl2rgb(instance, c1, clamp01(c2), clamp01(c3));
+    const toRGBA = targetMode => {
+      const ranges = maxes[targetMode];
+      let rgb;
+      let alpha = p5.strandsNode(1);
+      if (channels.length <= 2) {
+        // Grayscale uses the third channel's range, like p5.Color does
+        const gray = clamp01(scale(channels[0], ranges[2]));
+        rgb = instance.vec3(gray, gray, gray);
+        if (channels.length === 2) {
+          alpha = scale(channels[1], ranges[3]);
+        }
       } else {
-        rgb = instance.vec3(c1, c2, c3);
+        const [c1, c2, c3] = [0, 1, 2].map(i => scale(channels[i], ranges[i]));
+        if (targetMode === HSB) {
+          rgb = _hsb2rgb(instance, c1, clamp01(c2), clamp01(c3));
+        } else if (targetMode === HSL) {
+          rgb = _hsl2rgb(instance, c1, clamp01(c2), clamp01(c3));
+        } else {
+          rgb = instance.vec3(c1, c2, c3);
+        }
+        if (channels.length === 4) {
+          alpha = scale(channels[3], ranges[3]);
+        }
       }
-      if (channels.length === 4) {
-        alpha = scale(channels[3], ranges[3]);
-      }
+      return instance.vec4(clamp01(rgb), clamp01(alpha));
+    };
+
+    if (mode?.isStrandsNode) {
+      // The mode is picked when the shader runs, so convert for each one
+      return buildTernary(
+        strandsContext,
+        isColorMode(mode, HSB),
+        toRGBA(HSB),
+        buildTernary(
+          strandsContext,
+          isColorMode(mode, HSL),
+          toRGBA(HSL),
+          toRGBA(RGB)
+        )
+      );
     }
-    return instance.vec4(clamp01(rgb), clamp01(alpha));
+    return toRGBA(mode);
   };
 
   const originalColor = fn.color;
@@ -1156,12 +1205,16 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
       return arg.dimension === 4 ? arg : this.vec4(arg, 1);
     }
     const values = Array.isArray(arg) ? arg : args;
-    // Shader values can't go through the CPU parser below
-    if (values.some(value => value?.isStrandsNode)) {
+    const { mode, maxes } = getStrandsColorMode(this);
+    // Shader values, and numbers in a mode picked in the shader, can't go
+    // through the CPU parser below
+    if (
+      values.some(value => value?.isStrandsNode) ||
+      (mode?.isStrandsNode && typeof values[0] === 'number')
+    ) {
       return _colorFromShaderValues(this, values);
     }
     // Reuse p5's parser - handles hex strings, rgb(), CSS named colors, numerics
-    const { mode, maxes } = getStrandsColorMode(this);
     const c = args[0] instanceof Color
       ? args[0]
       : new Color(values, mode, maxes[mode], { clamp: true });
@@ -1282,7 +1335,16 @@ export function initGlobalStrandsAPI(p5, fn, strandsContext) {
     const colorNode = p5.strandsNode(args[0]);
     const rgb = this.vec3(colorNode.x, colorNode.y, colorNode.z);
     // HSB saturation in HSB mode so it pairs with brightness(), else HSL
-    if (getStrandsColorMode(this).mode === HSB) {
+    const { mode } = getStrandsColorMode(this);
+    if (mode?.isStrandsNode) {
+      return buildTernary(
+        strandsContext,
+        isColorMode(mode, HSB),
+        _rgb2hsb(this, rgb).y,
+        _rgb2hsl(this, rgb).y
+      );
+    }
+    if (mode === HSB) {
       return _rgb2hsb(this, rgb).y;
     }
     return _rgb2hsl(this, rgb).y;
@@ -2114,6 +2176,7 @@ export function createShaderHooksFunctions(strandsContext, fn, shader) {
   // metadata such as `declarations` carried over from earlier modify() calls.
   const isHookEntry = ([name]) => name !== 'declarations';
   installInstanceIndexAccessor(strandsContext);
+  installColorModeConstants(strandsContext, fn);
 
   // Add shader context to hooks before spreading
   const vertexHooksWithContext = Object.fromEntries(

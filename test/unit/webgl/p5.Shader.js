@@ -1725,6 +1725,88 @@ suite('p5.Shader', function () {
         assert.approximately(pixelColor[2], 255, 5);
       });
 
+      for (const { value, expected } of [
+        { value: 1, expected: [0, 255, 255] },
+        { value: 0, expected: [128, 255, 255] }
+      ]) {
+        test(`colorMode() can pick the mode in the shader (${value ? 'HSB' : 'RGB'})`, () => {
+          myp5.createCanvas(50, 50, myp5.WEBGL);
+          const testShader = myp5.baseMaterialShader().modify(
+            () => {
+              const u = myp5.uniformFloat(() => value);
+              myp5.colorMode(u > 0.5 ? myp5.HSB : myp5.RGB, 1);
+              myp5.getPixelInputs(inputs => {
+                inputs.color = myp5.color(0.5, 1, 1);
+                return inputs;
+              });
+            },
+            { myp5, value }
+          );
+
+          const pixelColor = getCenterPixel(testShader);
+          assert.approximately(pixelColor[0], expected[0], 5);
+          assert.approximately(pixelColor[1], expected[1], 5);
+          assert.approximately(pixelColor[2], expected[2], 5);
+        });
+      }
+
+      for (const { value, expected } of [
+        { value: 1, expected: 127 },
+        { value: 0, expected: 255 }
+      ]) {
+        test(`saturation() follows a mode picked in the shader (${value ? 'HSB' : 'RGB'})`, () => {
+          myp5.createCanvas(50, 50, myp5.WEBGL);
+          const testShader = myp5.baseMaterialShader().modify(
+            () => {
+              const u = myp5.uniformFloat(() => value);
+              myp5.colorMode(u > 0.5 ? myp5.HSB : myp5.RGB, 1);
+              myp5.getPixelInputs(inputs => {
+                const s = myp5.saturation(myp5.color('#ff8080'));
+                inputs.color = [s, s, s, 1];
+                return inputs;
+              });
+            },
+            { myp5, value }
+          );
+
+          const pixelColor = getCenterPixel(testShader);
+          assert.approximately(pixelColor[0], expected, 5);
+        });
+      }
+
+      test('color() reads color strings when the mode is picked in the shader', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        const testShader = myp5.baseMaterialShader().modify(
+          () => {
+            const u = myp5.uniformFloat(() => 1);
+            myp5.colorMode(u > 0.5 ? myp5.HSB : myp5.RGB);
+            myp5.getPixelInputs(inputs => {
+              inputs.color = myp5.color('#ff0000');
+              return inputs;
+            });
+          },
+          { myp5 }
+        );
+
+        const pixelColor = getCenterPixel(testShader);
+        assert.approximately(pixelColor[0], 255, 5);
+        assert.approximately(pixelColor[1], 0, 5);
+        assert.approximately(pixelColor[2], 0, 5);
+      });
+
+      test('colorMode() returns the strands color mode', () => {
+        myp5.createCanvas(50, 50, myp5.WEBGL);
+        myp5.baseMaterialShader().modify(
+          () => {
+            assert.equal(myp5.colorMode(myp5.HSB), myp5.HSB);
+            assert.equal(myp5.colorMode(), myp5.HSB);
+            myp5.getPixelInputs(inputs => inputs);
+          },
+          { myp5, assert }
+        );
+        assert.equal(myp5.HSB, 'hsb');
+      });
+
       test('color() gives a friendly error for a vector mixed with other values', () => {
         myp5.createCanvas(50, 50, myp5.WEBGL);
         expect(() => {

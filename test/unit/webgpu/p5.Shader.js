@@ -242,6 +242,31 @@ suite('WebGPU p5.Shader', function () {
       assert.approximately(pixelColor[2], 128, 5);
     });
 
+    test('colorMode() can pick the mode in the shader in strands', async () => {
+      await myp5.createCanvas(50, 50, myp5.WEBGPU);
+      myp5.pixelDensity(1);
+      const testShader = myp5.baseMaterialShader().modify(
+        () => {
+          const u = myp5.uniformFloat(() => 1);
+          myp5.colorMode(u > 0.5 ? myp5.HSB : myp5.RGB, 1);
+          myp5.getPixelInputs(inputs => {
+            inputs.color = myp5.color(0.5, 1, 1);
+            return inputs;
+          });
+        },
+        { myp5 }
+      );
+
+      myp5.noStroke();
+      myp5.shader(testShader);
+      myp5.plane(myp5.width, myp5.height);
+
+      const pixelColor = await myp5.get(25, 25);
+      assert.approximately(pixelColor[0], 0, 5);
+      assert.approximately(pixelColor[1], 255, 5);
+      assert.approximately(pixelColor[2], 255, 5);
+    });
+
     test('color() wraps hues from shader values in strands', async () => {
       await myp5.createCanvas(50, 50, myp5.WEBGPU);
       myp5.pixelDensity(1);

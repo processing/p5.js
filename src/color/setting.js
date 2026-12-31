@@ -733,6 +733,8 @@ function setting(p5, fn) {
    * shader and doesn't change the sketch's color mode. If it isn't called,
    * the sketch's color mode is used. When <a href="#/p5/color">color()</a> is
    * given shader values, it supports the `RGB`, `HSB` and `HSL` color modes.
+   * These modes can also be picked in the shader, as in
+   * `colorMode(value > 0.5 ? HSB : RGB)`.
    *
    * @method colorMode
    * @param {RGB|HSB|HSL|RGBP3|HWB|LAB|LCH|OKLAB|OKLCH} mode   either RGB, HSB, HSL,
