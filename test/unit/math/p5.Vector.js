@@ -2345,6 +2345,17 @@ suite('p5.Vector', function () {
       vect.setValue(100, 7);
       assert.equal(FESCalled, true);
     });
+
+    test('should throw friendly error if attempting to set element at negative index', function () {
+      let vect = new Vector(1, 2, 3, 4);
+      FESCalled = false;
+      vect.setValue(-1, 7);
+      assert.equal(FESCalled, true);
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(vect.values, '-1'),
+        false
+      );
+    });
   });
 
   describe('get w', () => {

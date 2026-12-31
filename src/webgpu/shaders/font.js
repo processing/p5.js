@@ -1,3 +1,5 @@
+import { modelBinding, loadModel, instanceIndexParam } from './model';
+
 const uniforms = `
 // Group 0: Font Properties
 struct FontUniforms {
@@ -35,11 +37,12 @@ struct VertexOutput {
 
 ${uniforms}
 @group(0) @binding(0) var<uniform> font: FontUniforms;
-@group(1) @binding(0) var<uniform> model: ModelUniforms;
+${modelBinding}
 @group(2) @binding(0) var<uniform> camera: CameraUniforms;
 
 @vertex
-fn main(input: VertexInput) -> VertexOutput {
+fn main(input: VertexInput, ${instanceIndexParam}) -> VertexOutput {
+  ${loadModel}
   var output: VertexOutput;
   var positionVec4 = vec4<f32>(input.aPosition, 1.0);
 
@@ -96,7 +99,6 @@ ${uniforms}
 @group(0) @binding(8) var uSamplerColStrokes_sampler: sampler;
 @group(0) @binding(9) var uSamplerCols: texture_2d<f32>;
 @group(0) @binding(10) var uSamplerCols_sampler: sampler;
-@group(1) @binding(0) var<uniform> model: ModelUniforms;
 @group(2) @binding(0) var<uniform> camera: CameraUniforms;
 
 // some helper functions

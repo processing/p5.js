@@ -63,4 +63,21 @@ suite('loadXML', function () {
       assert.lengthOf(children, 12);
     });
   });
+
+  test('wraps the root element of the document', async () => {
+    const xml = await mockP5Prototype.loadXML(validFile);
+    assert.equal(xml.getName(), 'catalog');
+    assert.lengthOf(xml.getChildren(), 12);
+    assert.equal(xml.getChild('book').getString('id'), 'bk101');
+  });
+
+  test('root element can be edited', async () => {
+    const xml = await mockP5Prototype.loadXML(validFile);
+    xml.setName('library');
+    xml.setAttribute('edition', '2');
+    xml.addChild(new mockP5.XML());
+    assert.equal(xml.getName(), 'library');
+    assert.equal(xml.getString('edition'), '2');
+    assert.lengthOf(xml.getChildren(), 13);
+  });
 });
