@@ -1683,7 +1683,7 @@ function files(p5, fn) {
           } else if (args[0] instanceof p5.Table) {
             fn.saveTable(args[0], args[1], args[2]);
           } else if (args[0] instanceof p5.Image) {
-            fn.saveCanvas(args[0].canvas, args[1]);
+            fn.saveCanvas(args[0].canvas, args[1], args[2]);
           } else if (args[0] instanceof p5.SoundFile) {
             fn.saveSound(args[0], args[1], args[2], args[3]);
           }

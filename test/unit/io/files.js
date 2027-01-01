@@ -197,6 +197,22 @@ suite('Files', function () {
           'filename.jpg'
         );
       });
+
+      test.each(['jpg', 'webp'])('should keep %s for a p5.Image', ext => {
+        // save() checks for Table before Image, so fake both
+        mockP5.Table = class {};
+        mockP5.Image = class {};
+        const img = new mockP5.Image();
+        img.canvas = document.createElement('canvas');
+
+        mockP5Prototype.save(img, 'photo', ext);
+
+        expect(mockP5Prototype.saveCanvas).toHaveBeenCalledWith(
+          img.canvas,
+          'photo',
+          ext
+        );
+      });
     });
 
     suite('saving strings and json', function () {
