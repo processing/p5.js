@@ -1,3 +1,5 @@
+import { modelBinding, loadModel, instanceIndexParam } from './model';
+
 const uniforms = `
 // Group 0: Material Properties
 struct MaterialUniforms {
@@ -44,7 +46,7 @@ struct VertexOutput {
 
 ${uniforms}
 @group(0) @binding(0) var<uniform> material: MaterialUniforms;
-@group(1) @binding(0) var<uniform> model: ModelUniforms;
+${modelBinding}
 @group(2) @binding(0) var<uniform> camera: CameraUniforms;
 
 struct Vertex {
@@ -55,7 +57,8 @@ struct Vertex {
 }
 
 @vertex
-fn main(input: VertexInput) -> VertexOutput {
+fn main(input: VertexInput, ${instanceIndexParam}) -> VertexOutput {
+  ${loadModel}
   HOOK_beforeVertex();
   var output: VertexOutput;
 
@@ -112,7 +115,6 @@ struct FragmentInput {
 
 ${uniforms}
 @group(0) @binding(0) var<uniform> material: MaterialUniforms;
-@group(1) @binding(0) var<uniform> model: ModelUniforms;
 @group(2) @binding(0) var<uniform> camera: CameraUniforms;
 
 
@@ -120,6 +122,27 @@ ${uniforms}
 fn main(input: FragmentInput) -> @location(0) vec4<f32> {
   HOOK_beforeFragment();
   var outColor = HOOK_getFinalColor(input.vColor, input.vVertTexCoord);
+  outColor = vec4<f32>(outColor.rgb * outColor.a, outColor.a);
+  HOOK_afterFragment();
+  return outColor;
+}
+`;
+
+export const normalFragmentShader = `
+struct FragmentInput {
+  @location(0) vVertexNormal: vec3<f32>,
+  @location(1) vVertTexCoord: vec2<f32>,
+  @location(2) vColor: vec4<f32>,
+};
+
+${uniforms}
+@group(0) @binding(0) var<uniform> material: MaterialUniforms;
+@group(2) @binding(0) var<uniform> camera: CameraUniforms;
+
+@fragment
+fn main(input: FragmentInput) -> @location(0) vec4<f32> {
+  HOOK_beforeFragment();
+  var outColor = HOOK_getFinalColor(vec4<f32>(input.vVertexNormal, 1.0), input.vVertTexCoord);
   outColor = vec4<f32>(outColor.rgb * outColor.a, outColor.a);
   HOOK_afterFragment();
   return outColor;

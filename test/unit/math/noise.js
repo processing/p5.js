@@ -106,4 +106,39 @@ suite('Noise', function () {
       assert.notEqual(smooth, detailed);
     });
   });
+
+  // Each p5 instance should keep its own noise state, like random() does.
+  suite('noise state per instance', function () {
+    let instanceA, instanceB;
+
+    beforeEach(function () {
+      // Like real sketches, both instances share the same prototype methods
+      instanceA = Object.create(mockP5Prototype);
+      instanceB = Object.create(mockP5Prototype);
+    });
+
+    test('noiseSeed() on one instance does not change another', function () {
+      instanceA.noiseSeed(1);
+      const before = instanceA.noise(0.5);
+
+      instanceB.noiseSeed(2);
+
+      assert.strictEqual(instanceA.noise(0.5), before);
+      assert.notStrictEqual(instanceB.noise(0.5), before);
+    });
+
+    test('noiseDetail() on one instance does not change another', function () {
+      instanceA.noiseSeed(1);
+      instanceB.noiseSeed(1);
+      const before = instanceA.noise(0.5);
+
+      instanceB.noiseDetail(8, 0.9);
+
+      assert.strictEqual(instanceA.noise(0.5), before);
+      assert.equal(instanceA._getNoiseOctaves(), 4);
+      assert.equal(instanceA._getNoiseAmpFalloff(), 0.5);
+      assert.equal(instanceB._getNoiseOctaves(), 8);
+      assert.equal(instanceB._getNoiseAmpFalloff(), 0.9);
+    });
+  });
 });
