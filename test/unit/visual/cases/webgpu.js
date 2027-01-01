@@ -2811,4 +2811,20 @@ visualSuite('WebGPU', function () {
       }
     );
   });
+
+  visualSuite('p5.Graphics', function() {
+    visualTest('Works with WebGPU', async function(p5, screenshot) {
+      await p5.createCanvas(50, 50, p5.WEBGPU);
+      let g = p5.createGraphics(50, 50, p5.WEBGPU);
+      p5.background('red');
+
+      g.background('red');
+      g.fill('blue');
+      g.noStroke();
+      g.circle(0, 0, 40);
+      p5.imageMode(p5.CENTER);
+      p5.image(g, 0, 0);
+      await screenshot();
+    });
+  });
 });

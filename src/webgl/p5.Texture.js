@@ -72,8 +72,7 @@ class Texture {
     this.isSrcP5Image = obj instanceof Image;
     this.isSrcP5Graphics = obj instanceof Graphics;
     this.isSrcP5Renderer = obj instanceof Renderer;
-    this.isImageData =
-      typeof ImageData !== 'undefined' && obj instanceof ImageData;
+    this.isImageData = Boolean(obj?.width && obj?.height && obj?.data);
     this.isSrcMediaElement =
       typeof MediaElement !== 'undefined' && obj instanceof MediaElement;
     this.isSrcHTMLElement =
@@ -116,6 +115,7 @@ class Texture {
         textureData = this.src.elt;
       }
     } else if (this.isSrcP5Graphics || this.isSrcP5Renderer) {
+      this.src.finishDraw?.();
       textureData = this.src.canvas;
     } else if (this.isImageData) {
       textureData = this.src;

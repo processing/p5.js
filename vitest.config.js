@@ -1,6 +1,7 @@
 import { defineConfig, configDefaults } from 'vitest/config';
 import glsl from 'vite-plugin-glsl';
 import { playwright } from '@vitest/browser-playwright';
+import path from 'node:path';
 import { msw } from 'msw/vite'
 
 const plugins = [
@@ -29,6 +30,14 @@ export default defineConfig({
     projects: [
       {
         plugins,
+        resolve: {
+          alias: {
+            '#platform': path.resolve(
+              import.meta.dirname,
+              './src/core/platform/browser.js'
+            )
+          }
+        },
         bench: {
           name: 'bench',
           root: './',
@@ -66,6 +75,14 @@ export default defineConfig({
       },
       {
         plugins,
+        resolve: {
+          alias: {
+            '#platform': path.resolve(
+              import.meta.dirname,
+              './src/core/platform/browser.js'
+            )
+          }
+        },
         bench: {
           name: 'bench',
           root: './',

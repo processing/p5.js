@@ -7,14 +7,17 @@ p5.disableWebGLFallback = true;
 suite('WebGPU p5.Shader', function () {
   var myp5;
 
-  beforeAll(function () {
+  beforeAll(async function () {
     window.IS_MINIFIED = true;
-    myp5 = new p5(function (p) {
-      p.setup = function () {
-        p.createCanvas(100, 100, 'webgpu');
-        p.pointLight(250, 250, 250, 100, 100, 0);
-        p.ambientMaterial(250);
-      };
+    myp5 = await new Promise((res) => {
+      new p5(function (p) {
+        p.setup = function () {
+          p.createCanvas(100, 100, 'webgpu');
+          p.pointLight(250, 250, 250, 100, 100, 0);
+          p.ambientMaterial(250);
+          res(p);
+        };
+      });
     });
   });
 

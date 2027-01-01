@@ -3,6 +3,7 @@ import { Renderer3D } from '../core/p5.Renderer3D';
 import { Vector } from '../math/p5.Vector';
 import { Geometry } from './p5.Geometry';
 import { Font, arrayCommandsToObjects } from '../type/p5.Font';
+import { createImageData } from '#platform';
 
 function text(p5, fn) {
   Renderer3D.prototype.maxCachedGlyphs = function () {
@@ -86,7 +87,7 @@ function text(p5, fn) {
       if (!imageInfo) {
         try {
           // create a new image
-          imageData = new ImageData(this.width, this.height);
+          imageData = createImageData(this.width, this.height);
         } catch {
           // for browsers that don't support ImageData constructors (ie IE11)
           // create an ImageData using the old method

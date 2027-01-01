@@ -4,6 +4,8 @@
  * @for p5
  */
 
+import { cubicBezierPoint } from '../math/bezier';
+
 function curves(p5, fn) {
   /**
    * Draws a Bézier curve.
@@ -312,13 +314,7 @@ function curves(p5, fn) {
   fn.bezierPoint = function (a, b, c, d, t) {
     // p5._validateParameters('bezierPoint', arguments);
 
-    const adjustedT = 1 - t;
-    return (
-      Math.pow(adjustedT, 3) * a +
-      3 * Math.pow(adjustedT, 2) * t * b +
-      3 * adjustedT * Math.pow(t, 2) * c +
-      Math.pow(t, 3) * d
-    );
+    return cubicBezierPoint(a, b, c, d, t);
   };
 
   /**

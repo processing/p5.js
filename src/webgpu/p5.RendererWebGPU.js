@@ -39,6 +39,11 @@ import {
 import { baseComputeShader } from './shaders/compute';
 
 import { warnExperimental } from '../core/experimental';
+import {
+  GraphicsFramebufferAdapter,
+  graphicsFramebufferAdapter
+} from './p5.GraphicsFramebufferAdapter';
+import { mainCanvasAlphaMode, ngpu } from '#platform';
 
 // Model data for batched draws lives in GPU buffers that are bound when a draw
 // is recorded, so they can't be resized afterward. Each shader starts with one
@@ -63,7 +68,8 @@ const JOINT_FILL_MODES = [
   constants.TRIANGLE_STRIP
 ];
 
-function rendererWebGPU(p5, fn) {
+function rendererWebGPU(p5, fn, lifecycles) {
+  const { Canvas, OffscreenCanvas, gpu, GPUTextureUsage, GPUShaderStage, GPUBufferUsage, GPUMapMode } = ngpu;
   const { lineDefs, STROKE_CAP_ENUM, STROKE_JOIN_ENUM } = getStrokeDefs(
     (n, v, t) => `const ${n}: ${t} = ${v};\n`
   );
@@ -72,6 +78,24 @@ function rendererWebGPU(p5, fn) {
   // as it is optimized for being in a standalone build, not core
   const { Renderer3D, Shader, Texture, MipmapTexture, Image, Camera, RGBA } =
     p5;
+
+  let adapter, device;
+  lifecycles.presetup = async function () {
+    // Failures are reported by _initContext when a WebGPU canvas is created
+    adapter = navigator.gpu
+      ? await navigator.gpu.requestAdapter({
+          forceFallbackAdapter: false,
+          powerPreference: 'high-performance'
+        })
+      : null;
+    device = adapter
+      ? await adapter
+          .requestDevice({
+            requiredFeatures: ['depth32float-stencil8']
+          })
+          .catch(() => null)
+      : null;
+  };
 
   // Maps a WGSL storage element type to the typed array that reads it back
   // correctly. Used to check what a buffer was created with against what the
@@ -786,10 +810,20 @@ function rendererWebGPU(p5, fn) {
    * @webgpuOnly
    */
   p5.StorageList = StorageList;
+  if (!navigator.gpu) navigator.gpu = gpu;
 
   class RendererWebGPU extends Renderer3D {
     constructor(pInst, w, h, isMainCanvas, elt) {
-      super(pInst, w, h, isMainCanvas, elt);
+      let canvasEl = elt;
+      if (!canvasEl && Canvas) {
+        if (isMainCanvas) {
+          canvasEl = new Canvas({ width: w, height: h });
+        } else {
+          canvasEl = new OffscreenCanvas(w, h);
+        }
+      }
+      super(pInst, w, h, isMainCanvas, canvasEl);
+      this._setupCanvas(w, h);
 
       this.rendererType = constants.WEBGPU;
       this._pInst.rendererType = this.rendererType;
@@ -877,11 +911,14 @@ function rendererWebGPU(p5, fn) {
       this.depthFormat = 'depth24plus-stencil8';
       this.depthTexture = null;
       this.depthTextureView = null;
+
+      // Needs the fields above, so it runs last
+      this.setupContext();
     }
 
-    async setupContext() {
+    setupContext() {
       this._setAttributeDefaults(this._pInst);
-      await this._initContext();
+      this._initContext();
     }
 
     _setAttributeDefaults(pInst) {
@@ -900,23 +937,19 @@ function rendererWebGPU(p5, fn) {
       return;
     }
 
-    async _initContext() {
+    _initContext() {
       if (!navigator.gpu) {
         throw new Error(
           'WebGPU is not supported by this browser.'
         );
       }
-      this.adapter = await navigator.gpu.requestAdapter(
-        this._pInst._webgpuAttributes
-      );
+      this.adapter = adapter;
       if (!this.adapter) {
         throw new Error(
           'No compatible GPU could be found for WebGPU on this device.'
         );
       }
-      this.device = await this.adapter.requestDevice({
-        requiredFeatures: ['depth32float-stencil8']
-      }).catch(() => null);
+      this.device = device;
       if (!this.device) {
         throw new Error(
           'WebGPU is available, but a WebGPU device could not be created on this system.'
@@ -935,7 +968,7 @@ function rendererWebGPU(p5, fn) {
         device: this.device,
         format: this.presentationFormat,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
-        alphaMode: 'premultiplied'
+        alphaMode: mainCanvasAlphaMode
       });
 
       // TODO disablable stencil
@@ -1025,11 +1058,18 @@ function rendererWebGPU(p5, fn) {
       return this.currentCanvasColorTextureView;
     }
 
-    _beginActiveRenderPass() {
-      if (this.activeRenderPass) return;
+    // Held draws may pass in a target that used to be active but no longer is
+    _beginActiveRenderPass(activeFramebuffer = this.activeFramebuffer()) {
+      // Held draws came before whatever is starting this pass
+      this._flushPendingBatch();
 
-      // Use framebuffer texture if active, otherwise use canvas texture
-      const activeFramebuffer = this.activeFramebuffer();
+      if (this.activeRenderPass) {
+        if (this._activePassTarget === activeFramebuffer) return;
+        // Switching targets only ends the pass; commands stay queued and are
+        // submitted together in order
+        this._finishActiveRenderPass();
+      }
+      this._activePassTarget = activeFramebuffer;
 
       const clearing = this._clearNextPass;
       this._clearNextPass = false;
@@ -1093,6 +1133,7 @@ function rendererWebGPU(p5, fn) {
       this._pendingCommandEncoders.push(commandEncoder.finish());
       this.activeRenderPassEncoder = null;
       this.activeRenderPass = null;
+      this._activePassTarget = null;
       this.activeShader = null;
       this.activeShaderOptions = null;
     }
@@ -2438,7 +2479,7 @@ function rendererWebGPU(p5, fn) {
       this.flushDraw();
     }
 
-    async finishDraw() {
+    finishDraw() {
       this.flushDraw();
 
       const states = [];
@@ -2532,7 +2573,6 @@ function rendererWebGPU(p5, fn) {
         return;
       }
 
-      this._flushPendingBatch();
       this._beginActiveRenderPass();
       const passEncoder = this.activeRenderPass;
 
@@ -2897,10 +2937,12 @@ function rendererWebGPU(p5, fn) {
     _batchDraw(geometry, buffers, shader, mode, jointRange) {
       const shaderOptions = this._shaderOptions({ mode, buffers });
       const { chunk, slot } = this._allocModelSlot(shader, false);
+      const target = this.activeFramebuffer();
 
       const prev = this._pendingBatch;
       if (
         prev &&
+        prev.target === target &&
         prev.shader === shader &&
         prev.geometry === geometry &&
         prev.buffers === buffers &&
@@ -2926,6 +2968,7 @@ function rendererWebGPU(p5, fn) {
       const { vertexBuffers } = captured;
       this._pendingBatch = {
         captured,
+        target,
         shader,
         geometry,
         buffers,
@@ -2961,7 +3004,7 @@ function rendererWebGPU(p5, fn) {
       if (!batch) return;
       this._pendingBatch = null;
 
-      this._beginActiveRenderPass();
+      this._beginActiveRenderPass(batch.target);
       const passEncoder = this.activeRenderPass;
       this.setupShaderBindGroups(
         batch.shader,
@@ -3816,6 +3859,18 @@ function rendererWebGPU(p5, fn) {
     }
 
     uploadTextureFromSource({ gpuTexture }, source) {
+      // Raw pixels, e.g. an ImageData
+      // TODO check if this fixes #8703
+      if (source.data) {
+        this.uploadTextureFromData(
+          { gpuTexture },
+          source.data,
+          source.width,
+          source.height
+        );
+        return;
+      }
+
       const isVideo = source instanceof HTMLVideoElement;
       // Chrome throws if a video has no decoded frame yet
       if (isVideo && source.readyState < 2) return;
@@ -3852,6 +3907,18 @@ function rendererWebGPU(p5, fn) {
       // Force submission to ensure texture upload completes before usage
       this._hasPendingDraws = true;
       this.flushDraw();
+    }
+
+    // Avoiding p5.Image use here for portability
+    _getEmptyTexture() {
+      if (!this._emptyTexture) {
+        this._emptyTexture = new Texture(this, {
+          width: 1,
+          height: 1,
+          data: new Uint8ClampedArray([255, 255, 255, 255])
+        });
+      }
+      return this._emptyTexture;
     }
 
     setTextureParams(_texture) {}
@@ -5946,6 +6013,72 @@ ${hookUniformFields}}
   p5.RendererWebGPU = RendererWebGPU;
 
   p5.renderers[constants.WEBGPU] = p5.RendererWebGPU;
+
+  // WebGPU graphics are framebuffers on a shared renderer: the main canvas's
+  // if it is WebGPU, otherwise a headless one that exists while graphics use it
+  graphicsFramebufferAdapter(p5);
+
+  RendererWebGPU._hostContext = null;
+  RendererWebGPU._hostGraphics = new Set();
+  // Graphics on the host context, by the sketch that created them
+  RendererWebGPU._graphicsBySketch = new WeakMap();
+
+  RendererWebGPU._getHostContext = function (sketch) {
+    if (!this._hostContext) {
+      this._hostContext = new p5.Graphics(1, 1, constants.WEBGPU, sketch);
+    }
+    return this._hostContext;
+  };
+
+  RendererWebGPU._createHostGraphics = function (sketch, w, h) {
+    const hostContext = this._getHostContext(sketch);
+    const graphics = new GraphicsFramebufferAdapter(
+      hostContext._renderer,
+      w,
+      h
+    );
+    this._hostGraphics.add(graphics);
+    if (!this._graphicsBySketch.has(sketch)) {
+      this._graphicsBySketch.set(sketch, new Set());
+    }
+    this._graphicsBySketch.get(sketch).add(graphics);
+    graphics.onRemove = () => {
+      this._hostGraphics.delete(graphics);
+      this._graphicsBySketch.get(sketch)?.delete(graphics);
+      if (this._hostGraphics.size === 0) {
+        hostContext.remove();
+        if (this._hostContext === hostContext) this._hostContext = null;
+      }
+    };
+    return graphics;
+  };
+
+  const createGraphics = fn.createGraphics;
+  fn.createGraphics = function (w, h, ...args) {
+    if (args[0] === constants.WEBGPU && !args[1]) {
+      if (this.rendererType === constants.WEBGPU) {
+        return new GraphicsFramebufferAdapter(this._renderer, w, h);
+      }
+      // noCanvas() only detaches the canvas, leaving the default renderer
+      if (!this.canvas?.isConnected) {
+        return RendererWebGPU._createHostGraphics(this, w, h);
+      }
+    }
+    return createGraphics.call(this, w, h, ...args);
+  };
+
+  // This doesn't get automatically called anywhere for graphics, but returns buffers to pools, so we do it manually here
+  lifecycles.postdraw = function () {
+    RendererWebGPU._hostContext?._renderer.finishDraw();
+  };
+
+  lifecycles.remove = function () {
+    for (const graphics of [
+      ...(RendererWebGPU._graphicsBySketch.get(this) ?? [])
+    ]) {
+      graphics.remove();
+    }
+  };
 
   // TODO: move this and the duplicate in the WebGL renderer to another file
   fn.setAttributes = async function (key, value) {

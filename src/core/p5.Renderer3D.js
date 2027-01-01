@@ -25,6 +25,8 @@ import { Texture } from '../webgl/p5.Texture';
 import { makeFilterShader } from '../core/filterShaders';
 import { getStrokeDefs } from '../webgl/enums';
 import { markExperimental } from '../core/experimental';
+import { markP5Canvas, setCanvasSize, attachCanvas } from '#platform';
+import { HiddenCanvasTextMeasurer } from '../type/canvasTextMeasurer';
 
 const { STROKE_CAP_ENUM, STROKE_JOIN_ENUM } = getStrokeDefs(() => '');
 
@@ -34,18 +36,14 @@ export class Renderer3D extends Renderer {
 
     // Create new canvas
     this.canvas = this.elt = elt || document.createElement('canvas');
-    this.contextReady = this.setupContext();
 
     if (this._isMainCanvas) {
       // for pixel method sharing with pimage
       this._pInst._curElement = this;
       this._pInst.canvas = this.canvas;
-    } else {
-      // hide if offscreen buffer by default
-      this.canvas.style.display = 'none';
     }
-    this.elt.id = 'defaultCanvas0';
-    this.elt.classList.add('p5Canvas');
+
+    markP5Canvas(this.elt, 'defaultCanvas0');
 
     // Set and return p5.Element
     this.wrappedElt = new Element(this.elt, this._pInst);
@@ -60,7 +58,70 @@ export class Renderer3D extends Renderer {
         });
       }
     }
+  }
 
+  _createDefaultStates() {
+    const states = super._createDefaultStates();
+
+    states.enableLighting = false;
+    states.ambientLightColors = [];
+    states.specularColors = [1, 1, 1];
+    states.directionalLightDirections = [];
+    states.directionalLightDiffuseColors = [];
+    states.directionalLightSpecularColors = [];
+    states.pointLightPositions = [];
+    states.pointLightDiffuseColors = [];
+    states.pointLightSpecularColors = [];
+    states.spotLightPositions = [];
+    states.spotLightDirections = [];
+    states.spotLightDiffuseColors = [];
+    states.spotLightSpecularColors = [];
+    states.spotLightAngle = [];
+    states.spotLightConc = [];
+    states.activeImageLight = null;
+
+    states.curFillColor = [1, 1, 1, 1];
+    states.curAmbientColor = [1, 1, 1, 1];
+    states.curSpecularColor = [0, 0, 0, 0];
+    states.curEmissiveColor = [0, 0, 0, 0];
+    states.curStrokeColor = [0, 0, 0, 1];
+
+    states.curBlendMode = constants.BLEND;
+
+    states._hasSetAmbient = false;
+    states._useSpecularMaterial = false;
+    states._useEmissiveMaterial = false;
+    states._useNormalMaterial = false;
+    states._useShininess = 1;
+    states._useMetalness = 0;
+
+    states.tint = null;
+
+    states.constantAttenuation = 1;
+    states.linearAttenuation = 0;
+    states.quadraticAttenuation = 0;
+
+    states._currentNormal = new Vector(0, 0, 1);
+
+    states.drawMode = constants.FILL;
+
+    states._tex = null;
+    states._specularTex = null;
+    states._ambientTex = null;
+    states._shininessTex = null;
+    states._normalTex = null;
+    states._normalScale = 1;
+    // how to read _normalTex: 0 = tangent-space normal map (rgb is the normal),
+    // 1 = bump map (brightness is height, the normal comes from its slope)
+    states._normalMapMode = 0;
+    states.textureMode = constants.IMAGE;
+    states.textureWrapX = constants.CLAMP;
+    states.textureWrapY = constants.CLAMP;
+
+    return states;
+  }
+
+  _setupCanvas(w, h) {
     const dimensions = this._adjustDimensions(w, h);
     w = dimensions.adjustedWidth;
     h = dimensions.adjustedHeight;
@@ -69,25 +130,11 @@ export class Renderer3D extends Renderer {
     this.height = h;
 
     // Set canvas size
-    this.elt.width = w * this._pixelDensity;
-    this.elt.height = h * this._pixelDensity;
-    this.elt.style.width = `${w}px`;
-    this.elt.style.height = `${h}px`;
+    setCanvasSize(this.elt, w, h, this._pixelDensity);
     this._updateViewport();
 
     // Attach canvas element to DOM
-    if (this._pInst._userNode) {
-      // user input node case
-      this._pInst._userNode.appendChild(this.elt);
-    } else {
-      //create main element
-      if (document.getElementsByTagName('main').length === 0) {
-        let m = document.createElement('main');
-        document.body.appendChild(m);
-      }
-      //append canvas to main
-      document.getElementsByTagName('main')[0].appendChild(this.elt);
-    }
+    attachCanvas(this.elt, this._pInst._userNode);
 
     this.isP3D = true; //lets us know we're in 3d mode
 
@@ -105,61 +152,6 @@ export class Renderer3D extends Renderer {
     }
     this.states.uPMatrix.set(this.states.curCamera.projMatrix);
     this.states.uViewMatrix.set(this.states.curCamera.cameraMatrix);
-
-    this.states.enableLighting = false;
-    this.states.ambientLightColors = [];
-    this.states.specularColors = [1, 1, 1];
-    this.states.directionalLightDirections = [];
-    this.states.directionalLightDiffuseColors = [];
-    this.states.directionalLightSpecularColors = [];
-    this.states.pointLightPositions = [];
-    this.states.pointLightDiffuseColors = [];
-    this.states.pointLightSpecularColors = [];
-    this.states.spotLightPositions = [];
-    this.states.spotLightDirections = [];
-    this.states.spotLightDiffuseColors = [];
-    this.states.spotLightSpecularColors = [];
-    this.states.spotLightAngle = [];
-    this.states.spotLightConc = [];
-    this.states.activeImageLight = null;
-
-    this.states.curFillColor = [1, 1, 1, 1];
-    this.states.curAmbientColor = [1, 1, 1, 1];
-    this.states.curSpecularColor = [0, 0, 0, 0];
-    this.states.curEmissiveColor = [0, 0, 0, 0];
-    this.states.curStrokeColor = [0, 0, 0, 1];
-
-    this.states.curBlendMode = constants.BLEND;
-
-    this.states._hasSetAmbient = false;
-    this.states._useSpecularMaterial = false;
-    this.states._useEmissiveMaterial = false;
-    this.states._useNormalMaterial = false;
-    this.states._useShininess = 1;
-    this.states._useMetalness = 0;
-
-    this.states.tint = null;
-
-    this.states.constantAttenuation = 1;
-    this.states.linearAttenuation = 0;
-    this.states.quadraticAttenuation = 0;
-
-    this.states._currentNormal = new Vector(0, 0, 1);
-
-    this.states.drawMode = constants.FILL;
-
-    this.states._tex = null;
-    this.states._specularTex = null;
-    this.states._ambientTex = null;
-    this.states._shininessTex = null;
-    this.states._normalTex = null;
-    this.states._normalScale = 1;
-    // how to read _normalTex: 0 = tangent-space normal map (rgb is the normal),
-    // 1 = bump map (brightness is height, the normal comes from its slope)
-    this.states._normalMapMode = 0;
-    this.states.textureMode = constants.IMAGE;
-    this.states.textureWrapX = constants.CLAMP;
-    this.states.textureWrapY = constants.CLAMP;
 
     // erasing
     this._isErasing = false;
@@ -413,6 +405,8 @@ export class Renderer3D extends Renderer {
       this.canvas.style.left = prevStyle.left;
     }
 
+    this._textMeasurerInstance?.onCanvasChanged();
+
     const renderer = new ctor(
       this._pInst,
       w,
@@ -424,9 +418,9 @@ export class Renderer3D extends Renderer {
 
     renderer._applyDefaults();
 
-    if (renderer.contextReady) {
-      await renderer.contextReady;
-    }
+    // if (renderer.contextReady) {
+    //   await renderer.contextReady;
+    // }
 
     if (typeof callback === 'function') {
       //setTimeout with 0 forces the task to the back of the queue, this ensures that
@@ -1344,10 +1338,7 @@ export class Renderer3D extends Renderer {
     this.width = w;
     this.height = h;
 
-    this.canvas.width = w * this._pixelDensity;
-    this.canvas.height = h * this._pixelDensity;
-    this.canvas.style.width = `${w}px`;
-    this.canvas.style.height = `${h}px`;
+    setCanvasSize(this.canvas, w, h, this._pixelDensity);
     this._updateViewport();
     this._updateSize();
 
@@ -1468,7 +1459,7 @@ export class Renderer3D extends Renderer {
     super.push();
     const saved = !!this.states.textFont?.font;
     if (saved) {
-      this.textDrawingContext().save();
+      this._textMeasurer().save();
     }
     this._textContextSavedStack.push(saved);
   }
@@ -1481,7 +1472,7 @@ export class Renderer3D extends Renderer {
       this._clearClip();
     }
     if (this._textContextSavedStack.pop()) {
-      this.textDrawingContext().restore();
+      this._textMeasurer().restore();
     }
     super.pop(...args);
     this._applyStencilTestIfClipping();
@@ -1820,7 +1811,11 @@ export class Renderer3D extends Renderer {
 
   getTexture(input) {
     let src = input;
-    if (src instanceof Framebuffer) {
+    // A graphics backed by a framebuffer is read through that framebuffer
+    if (src?.fbo?.isFramebuffer) {
+      src = src.fbo;
+    }
+    if (src?.isFramebuffer) {
       src = src.color;
     }
 
@@ -1840,7 +1835,7 @@ export class Renderer3D extends Renderer {
   
   freeTexture(input){
     if(!input) return;
-    if(input instanceof Framebuffer){
+    if(input.isFramebuffer || input.fbo?.isFramebuffer){
       return;
     }
     const texture = this.textures.get(input);
@@ -1917,24 +1912,8 @@ export class Renderer3D extends Renderer {
   _beforeDrawText() {}
   _afterDrawText() {}
 
-  textCanvas() {
-    if (!this._textCanvas) {
-      this._textCanvas = document.createElement('canvas');
-      this._textCanvas.width = 1;
-      this._textCanvas.height = 1;
-      this._textCanvas.style.display = 'none';
-      // Has to be added to the DOM for measureText to work properly!
-      this.canvas.parentElement.insertBefore(this._textCanvas, this.canvas);
-    }
-    return this._textCanvas;
-  }
-
-  textDrawingContext() {
-    if (!this._textDrawingContext) {
-      const textCanvas = this.textCanvas();
-      this._textDrawingContext = textCanvas.getContext('2d');
-    }
-    return this._textDrawingContext;
+  _createCanvasTextMeasurer() {
+    return new HiddenCanvasTextMeasurer(() => this.canvas);
   }
 
   _positionLines(x, y, width, height, lines) {
@@ -1973,8 +1952,7 @@ export class Renderer3D extends Renderer {
   }
 
   _verticalAlignFont = function () {
-    const ctx = this.textDrawingContext();
-    const metrics = ctx.measureText('X');
+    const metrics = this._textMeasurer().measure('X');
     return (
       -metrics.alphabeticBaseline ||
       -metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent
@@ -2226,9 +2204,6 @@ export class Renderer3D extends Renderer {
   }
 
   remove() {
-    if (this._textCanvas) {
-      this._textCanvas.parentElement.removeChild(this._textCanvas);
-    }
     this.wrappedElt.remove();
     this.wrappedElt = null;
     this.canvas = null;

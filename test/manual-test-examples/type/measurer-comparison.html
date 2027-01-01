@@ -1,0 +1,105 @@
+<html>
+
+<head>
+  <meta charset="UTF-8">
+</head>
+
+<body>
+  <p id="info"></p>
+  <script type="module">
+    import p5 from '../../../src/app.js';
+
+    const fonts = [
+      './font/Acmesa.ttf',
+      './font/PlayfairDisplay.ttf',
+      './font/Lato-Regular.woff',
+      './font/FiraSans-Book.otf'
+    ];
+
+    let sketch = function (p) {
+      const loaded = [];
+      let fontIndex = 0;
+      let size = 40;
+
+      const text = 'Hamburg';
+      const magenta = [255, 0, 255];
+      const cyan = [0, 255, 255];
+
+      p.setup = async function () {
+        p.createCanvas(900, 640, p.WEBGL);
+        for (const path of fonts) {
+          loaded.push(await p.loadFont(path));
+        }
+        p.noLoop();
+        p.redraw();
+      };
+
+      function drawAll(measurer, color, cells) {
+        p._renderer.setTextMeasurer(measurer);
+        p.textFont(loaded[fontIndex]);
+        p.textSize(size);
+
+        p.blendMode(p.MULTIPLY);
+        for (const { x, y, hAlign, vAlign } of cells) {
+          p.textAlign(hAlign, vAlign);
+          p.noStroke();
+          p.fill(...color);
+          p.text(text, x, y);
+
+          const bounds = p.textBounds(text, x, y);
+          p.noFill();
+          p.stroke(...color);
+          p.rect(bounds.x, bounds.y, bounds.w, bounds.h);
+        }
+        p.blendMode(p.BLEND);
+      }
+
+      p.draw = function () {
+        p.background(255);
+        p.translate(-p.width / 2, -p.height / 2);
+
+        const aligns = [p.LEFT, p.CENTER, p.RIGHT];
+        const baselines = [p.TOP, p.CENTER, p.BASELINE, p.BOTTOM];
+        const cellW = p.width / aligns.length;
+        const cellH = p.height / baselines.length;
+
+        const cells = [];
+        baselines.forEach((vAlign, row) => {
+          aligns.forEach((hAlign, col) => {
+            const x = cellW * col + cellW / 2;
+            const y = cellH * row + cellH / 2;
+            cells.push({ x, y, hAlign, vAlign });
+
+            // where the text is anchored
+            p.stroke(200);
+            p.strokeWeight(1);
+            p.line(x - 10, y, x + 10, y);
+            p.line(x, y - 10, x, y + 10);
+          });
+        });
+
+        p.strokeWeight(1);
+        drawAll('canvas', magenta, cells);
+        drawAll('fontData', cyan, cells);
+
+        document.getElementById('info').textContent =
+          `${fonts[fontIndex]} at ${size}px. ` +
+          'Magenta is measured with the canvas, cyan with the font data. ' +
+          'Keys: 1-4 change the font, up/down change the size.';
+      };
+
+      p.keyPressed = function () {
+        const n = parseInt(p.key);
+        if (n >= 1 && n <= fonts.length) fontIndex = n - 1;
+        if (p.keyCode === p.UP_ARROW) size += 4;
+        if (p.keyCode === p.DOWN_ARROW) size = Math.max(8, size - 4);
+        p.redraw();
+      };
+    };
+
+    new p5(sketch);
+  </script>
+
+</body>
+
+</html>

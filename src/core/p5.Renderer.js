@@ -20,6 +20,8 @@ import { Image } from '../image/p5.Image';
 import { Vector } from '../math/p5.Vector';
 import { Shape } from '../shape/custom_shapes';
 import { States } from './States';
+import { TyprTextMeasurer } from '../type/typrTextMeasurer';
+import { defaultTextMeasurer } from '#platform';
 
 class ClonableObject {
   constructor(obj = {}) {
@@ -90,10 +92,7 @@ class Renderer {
     }
 
     // Renderer state machine
-    this.states = new States(Renderer.states);
-
-    this.states.strokeColor = new Color([0, 0, 0]);
-    this.states.fillColor = new Color([1, 1, 1]);
+    this.states = this._createDefaultStates();
 
     this._pushPopStack = [];
     // NOTE: can use the length of the push pop stack instead
@@ -121,7 +120,9 @@ class Renderer {
     return this._currentShape;
   }
 
-  remove() {}
+  remove() {
+    this._textMeasurerInstance?.dispose();
+  }
 
   pixelDensity(val) {
     let returnValue;
@@ -135,6 +136,13 @@ class Renderer {
       returnValue = this._pixelDensity;
     }
     return returnValue;
+  }
+
+  _createDefaultStates() {
+    const states = new States(Renderer.states);
+    states.strokeColor = new Color([0, 0, 0]);
+    states.fillColor = new Color([1, 1, 1]);
+    return states;
   }
 
   // Makes a shallow copy of the current states
@@ -419,11 +427,46 @@ class Renderer {
   //// TEXT SUPPORT METHODS
   //////////////////////////////
 
+  _textMeasurer() {
+    return (this._textMeasurerInstance ??= this._createTextMeasurer(
+      defaultTextMeasurer
+    ));
+  }
+
+  // Which measurer to use is up to the platform by default. The names are
+  // 'canvas' (measure with a canvas) and 'fontData' (measure with the data of
+  // the font, whatever library parses it)
+  setTextMeasurer(name) {
+    // this throws for an unknown name, before anything is changed
+    const measurer = this._createTextMeasurer(name);
+    this._textMeasurerInstance?.dispose();
+    this._textMeasurerInstance = measurer;
+    return this._applyTextProperties();
+  }
+
+  _createTextMeasurer(name) {
+    switch (name) {
+      case 'canvas':
+        return this._createCanvasTextMeasurer();
+      case 'fontData':
+        return new TyprTextMeasurer(() => this);
+      default:
+        throw new Error(
+          `Unknown text measurer "${name}", use 'canvas' or 'fontData'`
+        );
+    }
+  }
+
+  _createCanvasTextMeasurer() {
+    throw new Error(
+      '_createCanvasTextMeasurer must be implemented by the renderer'
+    );
+  }
+
   _middleAlignOffset = function () {
     const { textFont, textSize } = this.states;
     const font = textFont?.font;
-    const ctx = this.textDrawingContext();
-    const metrics = ctx.measureText('X');
+    const metrics = this._textMeasurer().measure('X');
     let sCapHeight = (font?.data || {})['OS/2']?.sCapHeight;
     if (sCapHeight) {
       const unitsPerEm = font.data.head.unitsPerEm;

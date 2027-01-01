@@ -13,10 +13,9 @@ accessibility(p5);
 import color from './color';
 color(p5);
 
-// core
 // currently, it only contains the test for parameter validation
-// import friendlyErrors from './core/friendly_errors';
-// friendlyErrors(p5);
+import friendlyErrors from './friendly_errors';
+friendlyErrors(p5);
 
 // data
 import data from './data';
@@ -25,6 +24,10 @@ data(p5);
 // DOM
 import dom from './dom';
 dom(p5);
+
+// events
+import events from './events';
+events(p5);
 
 // image
 import image from './image';
@@ -55,5 +58,7 @@ import shader from './webgl/p5.Shader';
 p5.registerAddon(shader);
 import strands from './strands/p5.strands';
 p5.registerAddon(strands);
+import svg from './shape/svg/p5.svg';
+p5.registerAddon(svg);
 
 export default p5;

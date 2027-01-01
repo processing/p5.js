@@ -56,6 +56,8 @@ class FramebufferTexture {
 }
 
 class Framebuffer {
+  isFramebuffer = true;
+
   constructor(renderer, settings = {}) {
     this.renderer = renderer;
     this.renderer.framebuffers.add(this);
@@ -763,15 +765,7 @@ class Framebuffer {
    * }
    */
   begin() {
-    this.prevFramebuffer = this.renderer.activeFramebuffer();
-    if (this.prevFramebuffer) {
-      this.prevFramebuffer._beforeEnd();
-    } else if (this.renderer.flushDraw) {
-      // Held draws have to be encoded while the canvas is still the target
-      this.renderer.flushDraw();
-    }
-    this.renderer.activeFramebuffers.push(this);
-    this._beforeBegin();
+    this._attach();
     this.renderer.push();
     // Apply the framebuffer's camera. This does almost what
     // RendererGL.reset() does, but this does not try to clear any buffers;
@@ -834,9 +828,6 @@ class Framebuffer {
       this.width * this.density,
       this.height * this.density
     );
-    if (this.renderer.flushDraw) {
-      this.renderer.flushDraw();
-    }
   }
 
   /**
@@ -847,12 +838,6 @@ class Framebuffer {
   _beforeEnd() {
     if (this.antialias) {
       this.dirty = { colorTexture: true, depthTexture: true };
-    }
-    // TODO
-    // This should work but flushes more often than we need to. Ideally we only do this
-    // right before the fbo is read as a texture.
-    if (this.renderer.flushDraw) {
-      this.renderer.flushDraw();
     }
   }
 
@@ -900,12 +885,23 @@ class Framebuffer {
    * }
    */
   end() {
-    if (this.renderer.flushDraw) {
-      // Held draws have to be encoded while this is still the target
-      this.renderer.flushDraw();
-    }
     this.renderer.pop();
+    this._detach();
+    this.renderer._applyStencilTestIfClipping();
+  }
 
+  // The part of begin() that makes this the target, without touching the
+  // renderer's state stack
+  _attach() {
+    this.prevFramebuffer = this.renderer.activeFramebuffer();
+    if (this.prevFramebuffer) {
+      this.prevFramebuffer._beforeEnd();
+    }
+    this.renderer.activeFramebuffers.push(this);
+    this._beforeBegin();
+  }
+
+  _detach() {
     const fbo = this.renderer.activeFramebuffers.pop();
     if (fbo !== this) {
       throw new Error(
@@ -922,7 +918,6 @@ class Framebuffer {
         this.renderer._origViewport.height
       );
     }
-    this.renderer._applyStencilTestIfClipping();
   }
 
   /**

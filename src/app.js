@@ -13,7 +13,6 @@ accessibility(p5);
 import color from './color';
 color(p5);
 
-// core
 // currently, it only contains the test for parameter validation
 import friendlyErrors from './friendly_errors';
 if (typeof IS_MINIFIED === 'undefined') {
@@ -64,7 +63,8 @@ p5.registerAddon(strands);
 import svg from './shape/svg/p5.svg';
 p5.registerAddon(svg);
 
-import { waitForDocumentReady, _globalInit } from './core/init';
+import { _globalInit } from './core/init';
+import { waitForDocumentReady } from '#platform';
 waitForDocumentReady().then(_globalInit);
 
 export default p5;

@@ -27,6 +27,7 @@ const bundledDependencies = ['gifenc'];
 const externalDependencies = Object.keys(pkg.dependencies).filter(
   dep => !bundledDependencies.includes(dep)
 );
+externalDependencies.push('#platform', /^node:.+?/);
 const banner = `/*! p5.js v${pkg.version} ${new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(new Date())} */`;
 export default defineConfig([
   {
@@ -51,6 +52,14 @@ export default defineConfig([
         minify: true
       }
     ],
+    resolve: {
+      alias: {
+        '#platform': path.resolve(
+          import.meta.dirname,
+          './src/core/platform/browser.js'
+        )
+      }
+    },
     plugins
   },
   {
@@ -65,6 +74,14 @@ export default defineConfig([
     },
     treeshake: {
       moduleSideEffects: false
+    },
+    resolve: {
+      alias: {
+        '#platform': path.resolve(
+          import.meta.dirname,
+          './src/core/platform/browser.js'
+        )
+      }
     },
     plugins: [
       ...plugins,
@@ -102,6 +119,14 @@ export default defineConfig([
       }
     ],
     external: ['../core/main'],
+    resolve: {
+      alias: {
+        '#platform': path.resolve(
+          import.meta.dirname,
+          './src/core/platform/browser.js'
+        )
+      }
+    },
     plugins
   })),
   //// ESM source build ////
@@ -124,7 +149,9 @@ export default defineConfig([
       dir: 'dist'
     },
     external: id =>
-      externalDependencies.some(dep => id === dep || id.startsWith(`${dep}/`)),
+      externalDependencies.some(
+        dep => id === dep || id.startsWith(`${dep}/`) || id.match(dep)
+      ),
     plugins
   }
 ]);

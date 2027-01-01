@@ -30,6 +30,7 @@ import {
   getFriendlyStack
 } from './stacktrace';
 import { FES } from './fes';
+import { handleUncaughtErrors } from '#platform';
 
 function fesCore(p5, fn, lifecycles) {
   // This is a lazily-defined list of p5 symbols that may be
@@ -181,7 +182,7 @@ function fesCore(p5, fn, lifecycles) {
     // if using instance mode, this function would be called with the current
     // instance as context
     const instanceMode = context instanceof p5;
-    context = instanceMode ? context : window;
+    context = instanceMode ? context : globalThis;
     const fnNames = entryPoints;
 
     if (context.preload && !p5.isPreloadSupported()) {
@@ -372,22 +373,13 @@ function fesCore(p5, fn, lifecycles) {
       defineMisusedAtTopLevelCode();
     }
 
-    // Try to get the error object from e
-    let error;
-    if (e instanceof Error) {
-      error = e;
-    } else if (e instanceof ErrorEvent) {
-      error = e.error;
-    } else if (e instanceof PromiseRejectionEvent) {
-      error = e.reason;
-      if (!(error instanceof Error)) return;
-    }
+    const error = e;
     if (!error) return;
 
     let stacktrace = errorStackParser.parse(error);
     // process the stacktrace from the browser and simplify it to give
     // friendlyStack.
-    let [isInternal, friendlyStack] = processStack(error, stacktrace);
+    let [isInternal, friendlyStack] = processStack(error, stacktrace, p5);
 
     // if this is an internal library error, the type of the error is not relevant,
     // only the user code that lead to it is.
@@ -595,8 +587,7 @@ function fesCore(p5, fn, lifecycles) {
 
   lifecycles.presetup = function () {
     checkForUserDefinedFunctions();
-    window.addEventListener('error', fesErrorMonitor, false);
-    window.addEventListener('unhandledrejection', fesErrorMonitor, false);
+    handleUncaughtErrors(fesErrorMonitor);
   };
 }
 

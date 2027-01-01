@@ -5,6 +5,7 @@ suite('Validate Params', function () {
   const mockP5 = {
     disableFriendlyErrors: false,
     Color: function () {
+      this.isColor = true;
       return 'mock p5.Color';
     },
     Image: function () {
@@ -26,6 +27,7 @@ suite('Validate Params', function () {
       return 'mock p5.Renderer';
     },
     Graphics: function () {
+      this.isGraphics = true;
       return 'mock p5.Graphics';
     },
     _error: () => {},
