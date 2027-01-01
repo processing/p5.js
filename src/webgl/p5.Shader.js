@@ -71,6 +71,10 @@ class Shader {
       // Stores instanceID varying info for forwarding to the fragment shader
       instanceIDVarying: options.instanceIDVarying || null,
 
+      // Set by the renderer on its own shaders, whose vertex source only uses
+      // the instance index to find the model for a draw
+      canBatchModels: options.canBatchModels || false,
+
       // Stores helper functions to prepend to shaders.
       helpers: options.helpers || {},
 
@@ -513,6 +517,7 @@ class Shader {
       ),
       instanceIDVarying:
         hooks.instanceIDVarying || this.hooks.instanceIDVarying || null,
+      canBatchModels: this.hooks.canBatchModels,
       fragment: Object.assign({}, this.hooks.fragment, newHooks.fragment || {}),
       vertex: Object.assign({}, this.hooks.vertex, newHooks.vertex || {}),
       compute: Object.assign({}, this.hooks.compute, newHooks.compute || {}),
@@ -1369,5 +1374,5 @@ export default shader;
 export { Shader };
 
 if (typeof p5 !== 'undefined') {
-  shader(p5, p5.prototype);
+  p5.registerAddon(shader);
 }

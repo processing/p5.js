@@ -3,7 +3,7 @@ import randomWGSL from './shaders/functions/randomWGSL';
 import randomVertWGSL from './shaders/functions/randomVertWGSL';
 import randomComputeWGSL from './shaders/functions/randomComputeWGSL';
 import inverseWGSL from './shaders/functions/inverseWGSL';
-import { NodeType, OpCodeToSymbol, BlockType, OpCode, NodeTypeToName, isStructType, BaseType, StatementType, DataType, INSTANCE_ID_VARYING_NAME, HOOK_PARAM_PREFIX } from "../strands/ir_types";
+import { NodeType, OpCodeToSymbol, BlockType, OpCode, NodeTypeToName, isStructType, BaseType, StatementType, DataType, INSTANCE_ID_VARYING_NAME, HOOK_PARAM_PREFIX, formatFloatLiteral } from "../strands/ir_types";
 import { getNodeDataFromID, extractNodeTypeInfo } from "../strands/ir_dag";
 import * as FES from '../strands/strands_FES';
 import * as build from '../strands/ir_builders';
@@ -465,76 +465,21 @@ export const wgslBackend = {
       return;
     }
 
-    // Check if target is a swizzle assignment
-    if (targetNode.opCode === OpCode.Unary.SWIZZLE) {
-      const parentID = targetNode.dependsOn[0];
-      const parentNode = getNodeDataFromID(dag, parentID);
-      const parentExpr = this.generateExpression(
-        generationContext,
-        dag,
-        parentID
-      );
-      const swizzle = targetNode.swizzle;
-      const parentDimension = parentNode.dimension;
-      const sourceExpr = this.generateExpression(
-        generationContext,
-        dag,
-        sourceNodeID
-      );
+    // Swizzle assignments are already lowered to whole-vector assignments.
+    const targetExpr = this.generateExpression(
+      generationContext,
+      dag,
+      targetNodeID
+    );
+    const sourceExpr = this.generateExpression(
+      generationContext,
+      dag,
+      sourceNodeID
+    );
 
-      // Create an array for each element of the target variable
-      const componentMap = [];
-      for (let i = 0; i < parentDimension; i++) {
-        componentMap[i] = { target: 'self', index: i };
-      }
-
-      // Map swizzle characters to component indices
-      const getComponentIndex = char => {
-        if ('xyzw'.includes(char)) return 'xyzw'.indexOf(char);
-        if ('rgba'.includes(char)) return 'rgba'.indexOf(char);
-        return -1;
-      };
-
-      // Update the component map based on the swizzle assignment
-      for (let i = 0; i < swizzle.length; i++) {
-        const targetComponentIndex = getComponentIndex(swizzle[i]);
-        if (
-          targetComponentIndex >= 0 &&
-          targetComponentIndex < parentDimension
-        ) {
-          componentMap[targetComponentIndex] = { target: 'rhs', index: i };
-        }
-      }
-
-      // Generate the reconstruction expression
-      const vectorTypeName = this.getTypeName(
-        parentNode.baseType,
-        parentDimension
-      );
-      const components = componentMap.map(({ target, index }) => {
-        return `${target === 'self' ? parentExpr : sourceExpr}.${'xyzw'[index]}`;
-      });
-
-      generationContext.write(
-        `${parentExpr} = ${vectorTypeName}(${components.join(', ')})${semicolon}`
-      );
-    } else {
-      // Regular assignment
-      const targetExpr = this.generateExpression(
-        generationContext,
-        dag,
-        targetNodeID
-      );
-      const sourceExpr = this.generateExpression(
-        generationContext,
-        dag,
-        sourceNodeID
-      );
-
-      // Generate assignment if we have both target and source
-      if (targetExpr && sourceExpr && targetExpr !== sourceExpr) {
-        generationContext.write(`${targetExpr} = ${sourceExpr}${semicolon}`);
-      }
+    // Generate assignment if we have both target and source
+    if (targetExpr && sourceExpr && targetExpr !== sourceExpr) {
+      generationContext.write(`${targetExpr} = ${sourceExpr}${semicolon}`);
     }
   },
   generateDeclaration(generationContext, dag, nodeID) {
@@ -585,7 +530,7 @@ export const wgslBackend = {
     switch (node.nodeType) {
       case NodeType.LITERAL:
         if (node.baseType === BaseType.FLOAT) {
-          return node.value.toFixed(4);
+          return formatFloatLiteral(node.value);
         } else {
           return node.value;
         }

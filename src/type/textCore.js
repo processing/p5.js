@@ -1158,7 +1158,7 @@ function textCore(p5, fn) {
    *   fill(0);
    *   text(s, x, y);
    *
-   *   // Get the font descent of the current font
+   *   // Get the font ascent of the current font
    *   let fasc = fontAscent();
    *
    *   // Draw a red line at the baseline and a blue line at the ascent position
@@ -1170,7 +1170,7 @@ function textCore(p5, fn) {
    *   noStroke();
    *   fill(0);
    *   textSize(16);
-   *   text("fontAscent: " + fasc.toFixed(2) + " pixels", x, y + fdesc + 20);
+   *   text("fontAscent: " + fasc.toFixed(2) + " pixels", x, y - fasc - 20);
    * }
    */
 
@@ -1500,6 +1500,14 @@ function textCore(p5, fn) {
 
     // horizontal value as separate argument
     if (typeof h === 'string' || h instanceof String) {
+      // unknown values fall back to LEFT, so both renderers stay in sync
+      const validHorizontal = [
+        fn.LEFT, fn.CENTER, fn.RIGHT,
+        textCoreConstants.START, textCoreConstants.END
+      ];
+      if (!validHorizontal.includes(h)) {
+        h = fn.LEFT;
+      }
       this.states.setValue('textAlign', h);
     }
 
@@ -1507,6 +1515,15 @@ function textCore(p5, fn) {
     if (typeof v === 'string' || v instanceof String) {
       if (v === fn.CENTER) {
         v = textCoreConstants._CTX_MIDDLE;
+      }
+      // unknown values fall back to BASELINE, so both renderers stay in sync
+      const validVertical = [
+        fn.TOP, fn.BOTTOM, fn.BASELINE,
+        textCoreConstants._CTX_MIDDLE,
+        textCoreConstants.HANGING, textCoreConstants.IDEOGRAPHIC
+      ];
+      if (!validVertical.includes(v)) {
+        v = fn.BASELINE;
       }
       this.states.setValue('textBaseline', v);
     }
@@ -2378,5 +2395,5 @@ function textCore(p5, fn) {
 export default textCore;
 
 if (typeof p5 !== 'undefined') {
-  textCore(p5, p5.prototype);
+  p5.registerAddon(textCore);
 }
