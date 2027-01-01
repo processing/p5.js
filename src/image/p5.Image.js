@@ -29,7 +29,7 @@ class Image {
   }
 
   // This will get overwritten when exported as part of p5.
-  _friendlyError(_e) {}
+  _friendlyError(_e) { }
 
   /**
    * Gets or sets the pixel density for high pixel density displays.
@@ -460,6 +460,10 @@ class Image {
    * array, a <a href="#/p5.Color">p5.Color</a> object, or another
    * <a href="#/p5.Image">p5.Image</a> object.
    *
+   * When setting a single pixel, `x` and `y` must be inside the image, or an
+   * error is thrown. When copying another <a href="#/p5.Image">p5.Image</a>,
+   * any parts that fall outside the image's edges are not drawn.
+   *
    * <a href="#/p5.Image/updatePixels">img.updatePixels()</a> must be called
    * after using `img.set()` for changes to appear.
    *
@@ -581,6 +585,9 @@ class Image {
       this.drawingContext.drawImage(imgOrCol.canvas, x, y);
       this.drawingContext.restore();
     } else {
+      if (x < 0 || y < 0 || x >= this.width || y >= this.height) {
+        throw new Error('Cannot set a pixel outside the image bounds.');
+      }
       let r = 0,
         g = 0,
         b = 0,
@@ -611,7 +618,7 @@ class Image {
           a = imgOrCol[3];
           //this.updatePixels.call(this);
         }
-      // Duck typing instead of instanceof Color to avoid importing Color across modules
+        // Duck typing instead of instanceof Color to avoid importing Color across modules
       } else if (imgOrCol?.isColor) {
         if (idx < pixelsState.pixels.length) {
           [r, g, b, a] = imgOrCol._getRGBA([255, 255, 255, 255]);
@@ -2263,5 +2270,5 @@ export default image;
 export { Image };
 
 if (typeof p5 !== 'undefined') {
-  image(p5, p5.prototype);
+  p5.registerAddon(image);
 }

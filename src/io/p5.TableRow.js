@@ -68,7 +68,7 @@ class TableRow {
       }
     } else {
       // if typeof column is number, use .arr
-      if (column < this.table.columns.length) {
+      if (column >= 0 && column < this.table.columns.length) {
         this.arr[column] = value;
         const cTitle = this.table.columns[column];
         this.obj[cTitle] = value;
@@ -347,5 +347,5 @@ function tableRow(p5, fn) {
 export default tableRow;
 
 if (typeof p5 !== 'undefined') {
-  tableRow(p5, p5.prototype);
+  p5.registerAddon(tableRow);
 }

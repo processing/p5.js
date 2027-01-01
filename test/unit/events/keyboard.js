@@ -5,17 +5,24 @@ import { parallelSketches } from '../../js/p5_helpers';
 suite('Keyboard Events', function () {
   var myp5;
 
-  beforeAll(function () {
-    new p5(function (p) {
-      p.setup = function () {
-        myp5 = p;
-      };
+  beforeEach(function () {
+    return new Promise(resolve => {
+      new p5(function (p) {
+        p.setup = function () {
+          myp5 = p;
+          resolve();
+        };
+      });
     });
   });
 
-  afterAll(function () {
+  afterEach(function () {
     myp5.remove();
   });
+
+  function dispatchKey(type, key, code, options = {}) {
+    window.dispatchEvent(new KeyboardEvent(type, { key, code, ...options }));
+  }
 
   suite('p5.prototype.keyIsPressed', function () {
     test('keyIsPressed should be a boolean', function () {
@@ -34,8 +41,48 @@ suite('Keyboard Events', function () {
     });
 
     test('keyIsPressed should be false on key up', function () {
-      window.dispatchEvent(new KeyboardEvent('keyup'));
+      dispatchKey('keydown', 'a', 'KeyA');
+      dispatchKey('keyup', 'a', 'KeyA');
       assert.strictEqual(myp5.keyIsPressed, false);
+    });
+
+    test.each([false, true])(
+      'clears a key released after Shift (repeat after Shift release: %s)',
+      function (repeat) {
+        dispatchKey('keydown', 'Shift', 'ShiftLeft', { shiftKey: true });
+        dispatchKey('keydown', 'W', 'KeyW', { shiftKey: true });
+        assert.isTrue(myp5.keyIsDown('W'));
+
+        dispatchKey('keyup', 'Shift', 'ShiftLeft');
+        assert.isTrue(myp5.keyIsPressed);
+        assert.isTrue(myp5.keyIsDown('KeyW'));
+
+        if (repeat) {
+          dispatchKey('keydown', 'w', 'KeyW', { repeat: true });
+          assert.isTrue(myp5.keyIsDown('w'));
+        }
+
+        dispatchKey('keyup', 'w', 'KeyW');
+        assert.isFalse(myp5.keyIsPressed);
+        assert.isFalse(myp5.keyIsDown('W'));
+        assert.isFalse(myp5.keyIsDown('w'));
+        assert.isFalse(myp5.keyIsDown('KeyW'));
+      }
+    );
+
+    test('keeps Shift pressed until both Shift keys are released', function () {
+      dispatchKey('keydown', 'Shift', 'ShiftLeft', { shiftKey: true });
+      dispatchKey('keydown', 'Shift', 'ShiftRight', { shiftKey: true });
+
+      dispatchKey('keyup', 'Shift', 'ShiftLeft', { shiftKey: true });
+      assert.isFalse(myp5.keyIsDown('ShiftLeft'));
+      assert.isTrue(myp5.keyIsDown('ShiftRight'));
+      assert.isTrue(myp5.keyIsDown('Shift'));
+      assert.isTrue(myp5.keyIsPressed);
+
+      dispatchKey('keyup', 'Shift', 'ShiftRight');
+      assert.isFalse(myp5.keyIsDown('Shift'));
+      assert.isFalse(myp5.keyIsPressed);
     });
   });
 

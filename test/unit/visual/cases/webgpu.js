@@ -3,6 +3,7 @@ import { visualSuite, visualTest } from '../visualTest';
 import rendererWebGPU from '../../../../src/webgpu/p5.RendererWebGPU';
 
 p5.registerAddon(rendererWebGPU);
+p5.disableWebGLFallback = true;
 
 visualSuite('WebGPU', function () {
   visualSuite('Shaders', function () {
@@ -90,6 +91,39 @@ visualSuite('WebGPU', function () {
       p5.circle(0, 0, 30);
       await screenshot();
     });
+
+    visualTest(
+      'The stroke shouldDiscard hook affects caps and joins',
+      async function (p5, screenshot) {
+        await p5.createCanvas(50, 50, p5.WEBGPU);
+        // Flipped so that every kind of cap and join visibly changes
+        const myStroke = p5.baseStrokeShader().modify({
+          'bool shouldDiscard': '(outside: bool) { return !outside; }'
+        });
+        p5.background(255);
+        p5.strokeShader(myStroke);
+        p5.noFill();
+        p5.stroke('red');
+        p5.strokeWeight(8);
+        const polyline = y => {
+          p5.beginShape();
+          p5.vertex(-18, y + 5);
+          p5.vertex(-4, y - 5);
+          p5.vertex(10, y + 5);
+          p5.endShape();
+        };
+        p5.strokeCap(p5.ROUND);
+        p5.strokeJoin(p5.ROUND);
+        polyline(-14);
+        p5.strokeCap(p5.SQUARE);
+        p5.strokeJoin(p5.BEVEL);
+        polyline(2);
+        p5.strokeCap(p5.PROJECT);
+        p5.strokeJoin(p5.MITER);
+        polyline(18);
+        await screenshot();
+      }
+    );
 
     visualTest(
       'Textures in the material shader work',
@@ -265,6 +299,20 @@ visualSuite('WebGPU', function () {
       await screenshot();
     });
 
+    visualTest('colorField on the main canvas', async function (p5, screenshot) {
+      await p5.createCanvas(50, 50, p5.WEBGPU);
+      const field = p5.buildColorFieldShader(
+        () => {
+          p5.fieldColor.begin();
+          p5.fieldColor.set([p5.fieldColor.texCoord, 0, 1]);
+          p5.fieldColor.end();
+        },
+        { p5 }
+      );
+      p5.colorField(field);
+      await screenshot();
+    });
+
     visualTest('filter shaders with flat API', async function (p5, screenshot) {
       await p5.createCanvas(50, 50, p5.WEBGPU);
       p5.background(255);
@@ -289,7 +337,7 @@ visualSuite('WebGPU', function () {
     });
 
     visualTest(
-      'minifier-style && and || statements act as conditionals',
+      'minifier-style AND and OR statements act as conditionals',
       async function (p5, screenshot) {
         await p5.createCanvas(50, 50, p5.WEBGPU);
         const shader = p5.baseFilterShader().modify(
@@ -1713,6 +1761,308 @@ visualSuite('WebGPU', function () {
 
           await screenshot();
         }
+      }
+    );
+  });
+
+  visualSuite('Immediate Mode Batching', function () {
+    visualTest(
+      'multiple filled and stroked shapes in one frame',
+      async function (p5, screenshot) {
+        await p5.createCanvas(50, 50, p5.WEBGPU);
+        p5.background(255);
+        p5.strokeWeight(2);
+
+        // Immediate mode reuses a single geometry for every shape, and each
+        // shape here has a different vertex count. A draw that's still waiting
+        // to be submitted has to keep its own sizes, or it ends up covering
+        // the next shape's vertices and the whole frame fails to draw.
+        const shapes = [
+          { x: -14, y: -14, sides: 3, fill: 'red', stroke: 'blue' },
+          { x: 12, y: -12, sides: 5, fill: 'yellow', stroke: 'black' },
+          { x: -12, y: 12, sides: 4, fill: 'lime', stroke: 'purple' },
+          { x: 12, y: 12, sides: 8, fill: 'cyan', stroke: 'orange' }
+        ];
+        for (const { x, y, sides, fill, stroke } of shapes) {
+          p5.fill(fill);
+          p5.stroke(stroke);
+          p5.beginShape();
+          for (let i = 0; i < sides; i++) {
+            const angle = (i / sides) * p5.TWO_PI;
+            p5.vertex(x + 9 * p5.cos(angle), y + 9 * p5.sin(angle));
+          }
+          p5.endShape(p5.CLOSE);
+        }
+        await screenshot();
+      }
+    );
+  });
+
+  // Fill and stroke get drawn together so these check that mixing them with
+  // everything else (custom shaders, lights, framebuffers, etc) still works
+  visualSuite('Combined fills and strokes', function () {
+    const flatRow = (p5, y) => {
+      p5.strokeWeight(2);
+      p5.fill('red');
+      p5.stroke('black');
+      p5.circle(-15, y, 10);
+      p5.fill('yellow');
+      p5.stroke('blue');
+      p5.rect(-5, y - 5, 10, 10);
+      p5.fill('lime');
+      p5.stroke('purple');
+      p5.circle(15, y, 10);
+    };
+
+    visualTest(
+      'Overlapping shapes keep their draw order',
+      async function (p5, screenshot) {
+        await p5.createCanvas(50, 50, p5.WEBGPU);
+        p5.background(255);
+        p5.strokeWeight(3);
+        const fills = [
+          [255, 0, 0, 200],
+          [0, 0, 255, 200],
+          [0, 200, 0, 200],
+          [255, 165, 0, 200],
+          [160, 32, 240, 200]
+        ];
+        const strokes = [
+          [0, 0, 0],
+          [255, 255, 0],
+          [0, 0, 0],
+          [255, 255, 255],
+          [0, 0, 0]
+        ];
+        for (let i = 0; i < 5; i++) {
+          p5.fill(...fills[i]);
+          p5.stroke(...strokes[i]);
+          const x = -16 + i * 8;
+          const y = -8 + (i % 2) * 14;
+          if (i % 3 === 0) {
+            p5.circle(x, y, 20);
+          } else if (i % 3 === 1) {
+            p5.rect(x - 8, y - 8, 16, 16);
+          } else {
+            p5.beginShape();
+            p5.vertex(x, y - 10);
+            p5.vertex(x + 10, y + 8);
+            p5.vertex(x - 10, y + 8);
+            p5.endShape(p5.CLOSE);
+          }
+        }
+        await screenshot();
+      }
+    );
+
+    visualTest(
+      'Custom shaders inside push and pop between regular shapes',
+      async function (p5, screenshot) {
+        await p5.createCanvas(50, 50, p5.WEBGPU);
+        const fillShader = p5.baseColorShader().modify(
+          () => {
+            p5.getFinalColor(color => {
+              color = [1, 0, 1, 1];
+              return color;
+            });
+          },
+          { p5 }
+        );
+        const strokeShader = p5.baseStrokeShader().modify({
+          'StrokeVertex getWorldInputs': `(inputs: StrokeVertex) {
+            var result = inputs;
+            result.position.y += 3.0 * sin(inputs.position.x * 0.5);
+            return result;
+          }`
+        });
+        p5.background(255);
+        flatRow(p5, -16);
+
+        p5.push();
+        p5.shader(fillShader);
+        p5.strokeShader(strokeShader);
+        flatRow(p5, 0);
+        p5.pop();
+
+        flatRow(p5, 16);
+        await screenshot();
+      }
+    );
+
+    visualTest(
+      'Lit and textured shapes between regular shapes',
+      async function (p5, screenshot) {
+        await p5.createCanvas(50, 50, p5.WEBGPU);
+        const tex = p5.createImage(10, 10);
+        tex.loadPixels();
+        for (let x = 0; x < tex.width; x++) {
+          for (let y = 0; y < tex.height; y++) {
+            const off = (x + y * tex.width) * 4;
+            tex.pixels[off] = p5.round((x / tex.width) * 255);
+            tex.pixels[off + 1] = p5.round((y / tex.height) * 255);
+            tex.pixels[off + 2] = 0;
+            tex.pixels[off + 3] = 255;
+          }
+        }
+        tex.updatePixels();
+
+        p5.background(255);
+        flatRow(p5, -16);
+
+        p5.push();
+        // Lit from one side so a flat sphere would look very different
+        p5.ambientLight(15);
+        p5.directionalLight(255, 255, 255, 1, 0, 0.2);
+        p5.fill('red');
+        p5.noStroke();
+        p5.translate(-15, 0);
+        p5.sphere(11);
+        p5.pop();
+
+        flatRow(p5, -4);
+
+        p5.push();
+        p5.texture(tex);
+        p5.noStroke();
+        p5.translate(15, 0);
+        p5.plane(16, 16);
+        p5.pop();
+
+        flatRow(p5, 16);
+        await screenshot();
+      }
+    );
+
+    visualTest(
+      'Stroke settings changing between shapes',
+      async function (p5, screenshot) {
+        await p5.createCanvas(50, 50, p5.WEBGPU);
+        p5.background(255);
+        p5.noFill();
+        const polyline = (x, y) => {
+          p5.beginShape();
+          p5.vertex(x - 10, y + 5);
+          p5.vertex(x - 2, y - 5);
+          p5.vertex(x + 6, y + 5);
+          p5.endShape();
+        };
+
+        p5.strokeWeight(5);
+        p5.strokeCap(p5.ROUND);
+        p5.strokeJoin(p5.ROUND);
+        p5.stroke('red');
+        polyline(-12, -15);
+        p5.fill('yellow');
+        p5.circle(15, -15, 12);
+        p5.noFill();
+
+        p5.strokeCap(p5.SQUARE);
+        p5.strokeJoin(p5.MITER);
+        p5.stroke('blue');
+        polyline(-12, 0);
+        p5.noStroke();
+        p5.fill('orange');
+        p5.circle(15, 0, 12);
+        p5.noFill();
+
+        p5.strokeCap(p5.PROJECT);
+        p5.strokeJoin(p5.BEVEL);
+        p5.stroke('green');
+        polyline(-12, 15);
+        p5.strokeWeight(1);
+        p5.fill('cyan');
+        p5.stroke('black');
+        p5.circle(15, 15, 12);
+        await screenshot();
+      }
+    );
+
+    visualTest(
+      'Drawing to a framebuffer and back',
+      async function (p5, screenshot) {
+        await p5.createCanvas(50, 50, p5.WEBGPU);
+        const fbo = p5.createFramebuffer({ width: 20, height: 20 });
+        p5.background(255);
+        p5.strokeWeight(2);
+
+        p5.fill('red');
+        p5.stroke('black');
+        p5.circle(-15, -15, 14);
+
+        fbo.draw(() => {
+          p5.background(200, 255, 200);
+          p5.strokeWeight(2);
+          p5.fill('blue');
+          p5.stroke('black');
+          p5.circle(0, 0, 12);
+          p5.rect(-8, -8, 6, 6);
+        });
+
+        p5.fill('yellow');
+        p5.stroke('black');
+        p5.circle(15, -15, 14);
+
+        p5.push();
+        p5.texture(fbo);
+        p5.noStroke();
+        p5.translate(0, 12);
+        p5.plane(20, 20);
+        p5.pop();
+
+        p5.fill('lime');
+        p5.stroke('purple');
+        p5.circle(-18, 18, 10);
+        await screenshot();
+      }
+    );
+
+    visualTest(
+      'Built-in 2D shapes with fill and stroke',
+      async function (p5, screenshot) {
+        await p5.createCanvas(100, 100, p5.WEBGPU);
+        p5.background(255);
+        p5.translate(-50, -50);
+        p5.strokeWeight(2);
+        p5.stroke('black');
+        p5.fill('orange');
+        p5.ellipse(15, 15, 20, 14);
+        p5.triangle(35, 25, 50, 5, 65, 25);
+        p5.quad(75, 8, 92, 10, 90, 25, 78, 22);
+        p5.rect(8, 35, 24, 18, 6);
+        p5.arc(50, 45, 24, 24, 0, p5.PI * 1.5, p5.PIE);
+        p5.arc(80, 45, 24, 24, 0, p5.PI * 1.5, p5.CHORD);
+        p5.arc(20, 75, 24, 24, 0, p5.PI * 1.5, p5.OPEN);
+        p5.noFill();
+        p5.bezier(40, 85, 50, 60, 65, 110, 80, 80);
+        p5.line(10, 95, 45, 90);
+        p5.strokeWeight(5);
+        p5.point(90, 95);
+        await screenshot();
+      }
+    );
+
+    visualTest(
+      'Clipping stroked shapes',
+      async function (p5, screenshot) {
+        await p5.createCanvas(50, 50, p5.WEBGPU);
+        p5.background(255);
+        p5.strokeWeight(2);
+        flatRow(p5, -18);
+
+        p5.push();
+        p5.clip(() => {
+          p5.circle(0, 2, 30);
+        });
+        p5.fill('red');
+        p5.stroke('black');
+        p5.circle(-10, -4, 24);
+        p5.fill('blue');
+        p5.stroke('yellow');
+        p5.rect(0, 0, 25, 25);
+        p5.pop();
+
+        flatRow(p5, 20);
+        await screenshot();
       }
     );
   });

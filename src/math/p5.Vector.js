@@ -176,7 +176,7 @@ class Vector {
    * @throws Will throw an error if the index is outside the bounds of the vector, meaning if you try to set a value at a position that doesn't exist in the vector.
    */
   setValue(index, value) {
-    if (index < this.values.length) {
+    if (index >= 0 && index < this.values.length) {
       this.values[index] = value;
     } else {
       this._friendlyError(
@@ -3433,6 +3433,9 @@ class Vector {
         );
       }
     } else {
+      if (target === v2) {
+        v2 = v2.copy();
+      }
       target.set(v1);
     }
     target.lerp(v2, amt);
@@ -3784,6 +3787,14 @@ function vector(p5, fn) {
    */
 
   /**
+   * The w component of the vector
+   * @type {Number}
+   * @for p5.Vector
+   * @property w
+   * @name w
+   */
+
+  /**
    * The dimensions of the vector
    * @type {Number}
    * @for p5.Vector
@@ -3796,5 +3807,5 @@ export default vector;
 export { Vector };
 
 if (typeof p5 !== 'undefined') {
-  vector(p5, p5.prototype);
+  p5.registerAddon(vector);
 }

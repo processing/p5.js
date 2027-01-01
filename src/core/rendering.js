@@ -137,6 +137,9 @@ function rendering(p5, fn) {
 
     if (!renderers[renderer] && typeof renderer === 'string') {
       if (renderer === constants.WEBGPU) {
+        if (p5.disableWebGLFallback) {
+          throw new Error('To create a WEBGPU canvas, add the WebGPU add-on to your project.');
+        }
         p5.FES.log`To create a WEBGPU canvas, add the WebGPU add-on to your project.`();
         if (renderers[constants.WEBGL]) {
           p5.FES.log`Falling back to WebGL renderer.`();
@@ -175,6 +178,9 @@ function rendering(p5, fn) {
       return this._renderer.contextReady.then(() => this._renderer).catch((e) => {
         if (selectedRenderer !== constants.WEBGPU) {
           throw new Error('Failed to create canvas.');
+        }
+        if (p5.disableWebGLFallback) {
+          throw e;
         }
         p5.FES.log`${e.message} Falling back to WebGL renderer.`();
         return this.createCanvas(w, h, constants.WEBGL, ...args);
@@ -307,12 +313,11 @@ function rendering(p5, fn) {
    * to a separate graphics buffer can be helpful for performance and for
    * organizing code.
    *
-   * The first two parameters, `width` and `height`, are optional. They set the
-   * dimensions of the <a href="#/p5.Graphics">p5.Graphics</a> object. For
-   * example, calling `createGraphics(900, 500)` creates a graphics buffer
-   * that's 900×500 pixels.
+   * The first two parameters, `width` and `height`, set the dimensions of the
+   * <a href="#/p5.Graphics">p5.Graphics</a> object. For example, calling
+   * `createGraphics(900, 500)` creates a graphics buffer that's 900×500 pixels.
    *
-   * The third parameter is also optional. If either of the constants `P2D` or
+   * The third parameter is optional. If either of the constants `P2D` or
    * `WEBGL` is passed, as in `createGraphics(900, 500, WEBGL)`, then it will set
    * the <a href="#/p5.Graphics">p5.Graphics</a> object's rendering mode. If an
    * existing
@@ -697,5 +702,5 @@ export default rendering;
 export { renderers };
 
 if (typeof p5 !== 'undefined') {
-  rendering(p5, p5.prototype);
+  p5.registerAddon(rendering);
 }
