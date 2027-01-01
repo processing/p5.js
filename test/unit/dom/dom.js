@@ -879,7 +879,7 @@ suite('DOM', function () {
       }
     });
 
-    test('calling disable(false) should disable all the radio inputs', function () {
+    test('calling disable(false) should enable the radio inputs', function () {
       const options = ['Monday', 'Friday', 'Saturday', 'Sunday'];
       const testElement = mockP5Prototype.createRadio();
       for (const option of options) testElement.option(option);
