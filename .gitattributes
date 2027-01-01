@@ -5,6 +5,7 @@
 # Scripts
 *.bash     text eol=lf
 *.js       text eol=lf
+*.csv      text eol=lf
 
 #
 # Exclude files from exporting
