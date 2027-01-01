@@ -410,6 +410,91 @@ class SplineSegment extends Segment {
   }
 }
 
+/*
+An arc segment is a circular arc that starts at the end of the previous
+primitive, passes through its first vertex, and ends at its second vertex.
+*/
+class ArcSegment extends Segment {
+  get vertexCapacity() {
+    return 2;
+  }
+
+  accept(visitor) {
+    visitor.visitArcSegment(this);
+  }
+
+  /*
+  Returns the circle through the start, middle, and end positions, or null
+  if the arc is incomplete or its points are collinear (including repeated
+  points), in which case it should be drawn as straight lines.
+
+  The circle is described by its center, radius, and an orthonormal basis
+  (u, v) of the circle's plane, with u pointing from the center to the start.
+  center, u, and v are [x, y, z] arrays. Angles are measured from u towards v,
+  so the arc always goes from angle 0 through middleAngle to endAngle, with
+  0 < middleAngle < endAngle < 2π. `clockwise` tells 2D renderers which way
+  the arc turns in the xy-plane, where angles increase from the positive
+  x-axis towards the positive y-axis.
+  */
+  getArcGeometry() {
+    if (this.vertices.length < 2) return null;
+
+    const toArray = ({ x, y, z = 0 }) => [x, y, z];
+    const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const cross = (a, b) => [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0]
+    ];
+    const scale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+
+    const start = toArray(this.getStartVertex().position);
+    const middle = toArray(this.vertices[0].position);
+    const end = toArray(this.vertices[1].position);
+
+    const toMiddle = sub(middle, start);
+    const toEnd = sub(end, start);
+    const normal = cross(toMiddle, toEnd);
+    const normalMagSq = dot(normal, normal);
+    const size = Math.max(dot(toMiddle, toMiddle), dot(toEnd, toEnd));
+    if (!(normalMagSq > 1e-12 * size * size)) return null;
+
+    // Circumcenter of the triangle (start, middle, end)
+    const centerOffset = scale(
+      cross(
+        sub(
+          scale(toEnd, dot(toMiddle, toMiddle)),
+          scale(toMiddle, dot(toEnd, toEnd))
+        ),
+        normal
+      ),
+      1 / (2 * normalMagSq)
+    );
+    const center = add(start, centerOffset);
+    const radius = Math.sqrt(dot(centerOffset, centerOffset));
+    const u = scale(centerOffset, -1 / radius);
+    const v = scale(cross(normal, u), 1 / Math.sqrt(normalMagSq));
+
+    const angleOf = position => {
+      const offset = sub(position, center);
+      const angle = Math.atan2(dot(offset, v), dot(offset, u));
+      return angle < 0 ? angle + 2 * Math.PI : angle;
+    };
+
+    return {
+      center,
+      radius,
+      u,
+      v,
+      middleAngle: angleOf(middle),
+      endAngle: angleOf(end),
+      clockwise: normal[2] > 0
+    };
+  }
+}
+
 // ---- ISOLATED PRIMITIVES ----
 
 class Point extends ShapePrimitive {
@@ -451,14 +536,6 @@ class Quad extends ShapePrimitive {
     visitor.visitQuad(this);
   }
 }
-
-/*
- * TODO: Future enhancement — align with arcVertex proposal (#6459)
- * Currently stores start/stop angles and mode (OPEN/CHORD/PIE).
- * For full SVG compatibility and arcs inside beginShape/endShape,
- * we may want to add an arc-to-vertex variant that matches the
- * arcVertex() API discussed in #6459.
- */
 
 class ArcPrimitive extends ShapePrimitive {
   #x;
@@ -674,6 +751,10 @@ const defaultPrimitiveShapeCreators = {
   splineVertex: {
     [constants.EMPTY_PATH]: (...vertices) => new Anchor(...vertices),
     [constants.PATH]: (...vertices) => new SplineSegment(...vertices)
+  },
+  arcVertex: {
+    [constants.EMPTY_PATH]: (...vertices) => new Anchor(...vertices),
+    [constants.PATH]: (...vertices) => new ArcSegment(...vertices)
   }
 };
 
@@ -1349,6 +1430,26 @@ class PrimitiveToPath2DConverter extends PrimitiveVisitor {
       this.path.bezierCurveTo(...points);
     }
   }
+  visitArcSegment(arcSegment) {
+    const arc = arcSegment.getArcGeometry();
+    if (!arc) {
+      for (const vertex of arcSegment.vertices) {
+        this.path.lineTo(vertex.position.x, vertex.position.y);
+      }
+      return;
+    }
+    const { center, radius, u, endAngle, clockwise } = arc;
+    const startAngle = Math.atan2(u[1], u[0]);
+    const sweep = clockwise ? endAngle : -endAngle;
+    this.path.arc(
+      center[0],
+      center[1],
+      radius,
+      startAngle,
+      startAngle + sweep,
+      !clockwise
+    );
+  }
   visitPoint(point) {
     const { x, y } = point.vertices[0].position;
     this.path.moveTo(x, y);
@@ -1635,6 +1736,52 @@ class PrimitiveToVerticesConverter extends PrimitiveVisitor {
         );
       }
       startVertex = array[2];
+    }
+  }
+  visitArcSegment(arcSegment) {
+    const contour = this.lastContour();
+    const arc = arcSegment.getArcGeometry();
+    if (!arc) {
+      contour.push(...arcSegment.vertices);
+      return;
+    }
+
+    // Sample each half of the arc (start to middle, middle to end) separately,
+    // so the middle vertex is hit exactly and the other vertex properties
+    // are interpolated between the vertices on either side.
+    const shape = arcSegment._shape;
+    const { center, radius, u, v, middleAngle, endAngle } = arc;
+    const [startArray, middleArray, endArray] = [
+      arcSegment.getStartVertex(),
+      ...arcSegment.vertices
+    ].map(vertex => shape.vertexToArray(vertex));
+    const halves = [
+      [startArray, middleArray, 0, middleAngle],
+      [middleArray, endArray, middleAngle, endAngle]
+    ];
+    for (const [fromArray, toArray, fromAngle, toAngle] of halves) {
+      const numPoints = Math.max(
+        1,
+        Math.ceil(radius * (toAngle - fromAngle) * this.curveDetail)
+      );
+      for (let i = 1; i <= numPoints; i++) {
+        const t = i / numPoints;
+        const angle = fromAngle + (toAngle - fromAngle) * t;
+        const vertex = shape.arrayToVertex(
+          shape.arraySum(
+            shape.arrayScale(fromArray, 1 - t),
+            shape.arrayScale(toArray, t)
+          )
+        );
+        const cos = radius * Math.cos(angle);
+        const sin = radius * Math.sin(angle);
+        vertex.position = new Vector(
+          center[0] + cos * u[0] + sin * v[0],
+          center[1] + cos * u[1] + sin * v[1],
+          center[2] + cos * u[2] + sin * v[2]
+        );
+        contour.push(vertex);
+      }
     }
   }
   visitPoint(point) {
@@ -2020,6 +2167,13 @@ function customShapes(p5, fn) {
    */
 
   p5.SplineSegment = SplineSegment;
+
+  /**
+   * @private
+   * A class responsible for...
+   */
+
+  p5.ArcSegment = ArcSegment;
 
   // ---- ISOLATED PRIMITIVES ----
 
@@ -2515,6 +2669,170 @@ function customShapes(p5, fn) {
       [x, y, z, u, v] = args;
     }
     this._renderer.splineVertex(x, y, z, u, v);
+  };
+
+  /**
+   * Adds a circular arc to a custom shape.
+   *
+   * `arcVertex()` adds a curved segment to custom shapes, so arcs can be
+   * mixed with straight lines and other curves in a single shape.
+   * `arcVertex()` must be called between the
+   * <a href="#/p5/beginShape">beginShape()</a> and
+   * <a href="#/p5/endShape">endShape()</a> functions.
+   *
+   * Each arc needs two calls to `arcVertex()`. The arc starts at the
+   * previous vertex in the shape, passes through the point given by the first
+   * `arcVertex()` call, and ends at the point given by the second call. The
+   * three points decide the circle the arc is part of, so there's no need
+   * to work out its center, radius, or angles:
+   *
+   * ```js
+   * beginShape();
+   *
+   * // Start the arc at the previous vertex.
+   * vertex(20, 50);
+   *
+   * // Pass through the top of the arc.
+   * arcVertex(50, 20);
+   *
+   * // End the arc.
+   * arcVertex(80, 50);
+   *
+   * endShape();
+   * ```
+   *
+   * The arc is always the part of the circle that goes through the middle
+   * point. If the three points are on a straight line, straight lines are
+   * drawn between them instead.
+   *
+   * Arcs can also be drawn in 3D using WebGL mode. The 3D version of
+   * `arcVertex()` has three arguments because each point has x-, y-, and
+   * z-coordinates. By default, the vertex’s z-coordinate is set to 0.
+   *
+   * Note: `arcVertex()` won’t work when an argument is passed to
+   * <a href="#/p5/beginShape">beginShape()</a>.
+   *
+   * @method arcVertex
+   * @param {Number} x x-coordinate of the vertex.
+   * @param {Number} y y-coordinate of the vertex.
+   * @chainable
+   *
+   * @example
+   * function setup() {
+   *   createCanvas(100, 100);
+   *
+   *   background(200);
+   *
+   *   // Start drawing the shape.
+   *   beginShape();
+   *
+   *   // Draw the left side.
+   *   vertex(20, 85);
+   *   vertex(20, 50);
+   *
+   *   // Draw a rounded top that passes through (50, 20).
+   *   arcVertex(50, 20);
+   *   arcVertex(80, 50);
+   *
+   *   // Draw the right side.
+   *   vertex(80, 85);
+   *
+   *   // Stop drawing the shape.
+   *   endShape(CLOSE);
+   *
+   *   describe('A white arch shape with a rounded top on a gray background.');
+   * }
+   *
+   * @example
+   * function setup() {
+   *   createCanvas(100, 100);
+   *
+   *   background(200);
+   *
+   *   // Style the shape.
+   *   fill('orange');
+   *   strokeWeight(2);
+   *
+   *   // Start drawing the shape.
+   *   beginShape();
+   *
+   *   // Draw the outer edge of the gauge.
+   *   vertex(10, 75);
+   *   arcVertex(50, 35);
+   *   arcVertex(90, 75);
+   *
+   *   // Draw the inner edge of the gauge, going back the other way.
+   *   vertex(70, 75);
+   *   arcVertex(50, 55);
+   *   arcVertex(30, 75);
+   *
+   *   // Stop drawing the shape.
+   *   endShape(CLOSE);
+   *
+   *   describe('An orange half ring with a black outline on a gray background, like a gauge.');
+   * }
+   */
+  /**
+   * @method arcVertex
+   * @param {Number} x
+   * @param {Number} y
+   * @param {Number} [z] z-coordinate of the vertex.
+   * @chainable
+   *
+   * @example
+   * // Click and drag the mouse to view the scene from different angles.
+   *
+   * function setup() {
+   *   createCanvas(100, 100, WEBGL);
+   *
+   *   describe('A white half circle on a blue background. It is tilted so its curved edge leans towards the viewer. When the user drags the mouse, the scene rotates.');
+   * }
+   *
+   * function draw() {
+   *   background('midnightblue');
+   *
+   *   // Enable orbiting with the mouse.
+   *   orbitControl();
+   *
+   *   // Draw a half circle whose top leans out of the xy-plane.
+   *   beginShape();
+   *   vertex(30, 0, 0);
+   *   arcVertex(0, -24, 18);
+   *   arcVertex(-30, 0, 0);
+   *   endShape(CLOSE);
+   * }
+   */
+  /**
+   * @method arcVertex
+   * @param {Number} x
+   * @param {Number} y
+   * @param {Number} [u=0]
+   * @param {Number} [v=0]
+   */
+  /**
+   * @method arcVertex
+   * @param {Number} x
+   * @param {Number} y
+   * @param {Number} z
+   * @param {Number} [u=0]
+   * @param {Number} [v=0]
+   */
+  fn.arcVertex = function (...args) {
+    let x = 0,
+      y = 0,
+      z = 0,
+      u = 0,
+      v = 0;
+    if (args.length === 2) {
+      [x, y] = args;
+    } else if (args.length === 4) {
+      [x, y, u, v] = args;
+    } else if (args.length === 3) {
+      [x, y, z] = args;
+    } else if (args.length === 5) {
+      [x, y, z, u, v] = args;
+    }
+    this._renderer.arcVertex(x, y, z, u, v);
   };
 
   /**
@@ -3331,6 +3649,7 @@ export {
   LineSegment,
   BezierSegment,
   SplineSegment,
+  ArcSegment,
   Point,
   Line,
   Triangle,

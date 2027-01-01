@@ -70,6 +70,105 @@ suite('Vertex', function () {
     });
   });
 
+  suite('p5.prototype.arcVertex', function () {
+    const toVertices = shape => {
+      const converter = new p5.PrimitiveToVerticesConverter({ curveDetail: 1 });
+      shape.accept(converter);
+      return converter.contours;
+    };
+
+    test('should be a function', function () {
+      assert.ok(myp5.arcVertex);
+      assert.typeOf(myp5.arcVertex, 'function');
+    });
+
+    test('two calls build one arc segment after the previous vertex', function () {
+      myp5.createCanvas(100, 100);
+      myp5.beginShape();
+      myp5.vertex(20, 50);
+      myp5.arcVertex(50, 20);
+      myp5.arcVertex(80, 50);
+      myp5.arcVertex(50, 80);
+      myp5.arcVertex(20, 50);
+      myp5.endShape();
+      const primitives = myp5._renderer.currentShape.contours[0].primitives;
+      assert.equal(primitives.length, 3);
+      assert.instanceOf(primitives[1], p5.ArcSegment);
+      assert.instanceOf(primitives[2], p5.ArcSegment);
+      assert.equal(primitives[1].vertexCount, 2);
+    });
+
+    test('samples a circular arc through the three points', function () {
+      myp5.createCanvas(100, 100);
+      myp5.beginShape();
+      myp5.vertex(20, 50);
+      myp5.arcVertex(50, 20);
+      myp5.arcVertex(80, 50);
+      myp5.endShape();
+      const [contour] = toVertices(myp5._renderer.currentShape);
+
+      assert.isAbove(contour.length, 10);
+      for (const { position } of contour) {
+        assert.closeTo(position.dist(myp5.createVector(50, 50)), 30, 1e-9);
+        // The arc goes over the top, through (50, 20)
+        assert.isAtMost(position.y, 50 + 1e-9);
+      }
+      assert.deepEqual(contour[0].position.array(), [20, 50, 0]);
+      assert.isTrue(contour.some(v => v.position.dist(myp5.createVector(50, 20)) < 1e-9));
+      assert.closeTo(contour.at(-1).position.x, 80, 1e-9);
+      assert.closeTo(contour.at(-1).position.y, 50, 1e-9);
+    });
+
+    test('can sweep more than half a circle', function () {
+      myp5.createCanvas(100, 100);
+      myp5.beginShape();
+      myp5.vertex(50, 20);
+      myp5.arcVertex(80, 50);
+      myp5.arcVertex(20, 50);
+      myp5.endShape();
+      const [contour] = toVertices(myp5._renderer.currentShape);
+      // Three quarters of the circle, passing below the center
+      assert.closeTo(contour.at(-1).position.x, 20, 1e-9);
+      assert.isTrue(contour.some(v => v.position.y > 79));
+    });
+
+    test('draws straight lines when the points are collinear', function () {
+      myp5.createCanvas(100, 100);
+      myp5.beginShape();
+      myp5.vertex(10, 10);
+      myp5.arcVertex(20, 20);
+      myp5.arcVertex(40, 40);
+      myp5.endShape();
+      const shape = myp5._renderer.currentShape;
+      assert.isNull(shape.contours[0].primitives[1].getArcGeometry());
+      const [contour] = toVertices(shape);
+      assert.deepEqual(
+        contour.map(v => v.position.array().slice(0, 2)),
+        [[10, 10], [20, 20], [40, 40]]
+      );
+    });
+
+    test('works inside beginContour()', function () {
+      myp5.createCanvas(100, 100);
+      myp5.beginShape();
+      myp5.vertex(0, 0);
+      myp5.vertex(100, 0);
+      myp5.vertex(100, 100);
+      myp5.beginContour();
+      myp5.vertex(40, 50);
+      myp5.arcVertex(50, 40);
+      myp5.arcVertex(60, 50);
+      myp5.endContour(myp5.CLOSE);
+      myp5.endShape(myp5.CLOSE);
+      const contours = myp5._renderer.currentShape.contours;
+      assert.instanceOf(contours[1].primitives[1], p5.ArcSegment);
+      const arc = contours[1].primitives[1].getArcGeometry();
+      assert.closeTo(arc.center[0], 50, 1e-9);
+      assert.closeTo(arc.center[1], 50, 1e-9);
+      assert.closeTo(arc.radius, 10, 1e-9);
+    });
+  });
+
   suite('p5.prototype.endShape', function () {
     test('should be a function', function () {
       assert.ok(myp5.endShape);

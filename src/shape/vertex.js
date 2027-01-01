@@ -26,8 +26,9 @@ function vertex(p5, fn) {
    *
    * After calling `beginShape()`, shapes can be built by calling
    * <a href="#/p5/vertex">vertex()</a>,
-   * <a href="#/p5/bezierVertex">bezierVertex()</a>, and/or
-   * <a href="#/p5/splineVertex">splineVertex()</a>. Calling
+   * <a href="#/p5/bezierVertex">bezierVertex()</a>,
+   * <a href="#/p5/splineVertex">splineVertex()</a>, and/or
+   * <a href="#/p5/arcVertex">arcVertex()</a>. Calling
    * <a href="#/p5/endShape">endShape()</a> will stop adding vertices to the
    * shape. Each shape will be outlined with the current stroke color and filled
    * with the current fill color.
@@ -654,8 +655,9 @@ function vertex(p5, fn) {
    *
    * After calling <a href="#/p5/beginShape">beginShape()</a>, shapes can be
    * built by calling <a href="#/p5/vertex">vertex()</a>,
-   * <a href="#/p5/bezierVertex">bezierVertex()</a> and/or
-   * <a href="#/p5/splineVertex">splineVertex()</a>. Calling
+   * <a href="#/p5/bezierVertex">bezierVertex()</a>,
+   * <a href="#/p5/splineVertex">splineVertex()</a>, and/or
+   * <a href="#/p5/arcVertex">arcVertex()</a>. Calling
    * `endShape()` will stop adding vertices to the
    * shape. Each shape will be outlined with the current stroke color and filled
    * with the current fill color.

@@ -377,6 +377,41 @@ suite('SVGVisitor', function() {
     assert.strictEqual(visitor.currentPathElement.getAttribute('d'), 'M 10 10 C 20 20 30 20 40 10');
   });
 
+  test('visitArcSegment should append an arc command, or lines for collinear points', function() {
+    const pInst = createPInst();
+    const visitor = createVisitor(pInst);
+    visitor.currentState = {
+      fill: null,
+      stroke: createMockColor(0, 0, 0, 255, '#000000'),
+      strokeWeight: 1
+    };
+
+    visitor.visitAnchor({
+      getEndVertex() { return { position: { x: 50, y: 20 } }; }
+    });
+
+    // Three quarters of a circle, turning in the positive angle direction
+    visitor.visitArcSegment({
+      getArcGeometry() {
+        return { radius: 30, endAngle: 1.5 * Math.PI, clockwise: true };
+      },
+      getEndVertex() { return { position: { x: 20, y: 50 } }; }
+    });
+    assert.strictEqual(visitor.currentPathElement.getAttribute('d'), 'M 50 20 A 30 30 0 1 1 20 50');
+
+    visitor.visitArcSegment({
+      getArcGeometry() { return null; },
+      vertices: [
+        { position: { x: 30, y: 50 } },
+        { position: { x: 40, y: 50 } }
+      ]
+    });
+    assert.strictEqual(
+      visitor.currentPathElement.getAttribute('d'),
+      'M 50 20 A 30 30 0 1 1 20 50 L 30 50 L 40 50'
+    );
+  });
+
   test('visitArcPrimitive should generate correct arc paths and elements', function() {
     const pInst = createPInst();
     const visitor = createVisitor(pInst);

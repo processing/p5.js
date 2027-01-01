@@ -212,6 +212,12 @@ class Renderer {
     this.currentShape.splineVertex(position, textureCoordinates);
   }
 
+  arcVertex(x, y, z = 0, u = 0, v = 0) {
+    const position = new Vector(x, y, z);
+    const textureCoordinates = this._individualTextureCoordinates(u, v);
+    this.currentShape.arcVertex(position, textureCoordinates);
+  }
+
   curveDetail(d) {
     if (d === undefined) {
       return this.states.curveDetail;

@@ -215,6 +215,44 @@ visualSuite('Shape drawing', function () {
         screenshot();
       });
 
+      visualTest('Drawing rounded corners with arcs', function (p5, screenshot) {
+        setup(p5);
+        // Each corner is a quarter circle of radius 10 passing through
+        // the point at 45 degrees
+        const d = 10 - 10 * Math.SQRT1_2;
+        p5.beginShape();
+        p5.vertex(20, 5);
+        p5.vertex(35, 5);
+        p5.arcVertex(45 - d, 5 + d);
+        p5.arcVertex(45, 15);
+        p5.vertex(45, 35);
+        p5.arcVertex(45 - d, 45 - d);
+        p5.arcVertex(35, 45);
+        p5.vertex(15, 45);
+        p5.arcVertex(5 + d, 45 - d);
+        p5.arcVertex(5, 35);
+        p5.vertex(5, 15);
+        p5.arcVertex(5 + d, 5 + d);
+        p5.arcVertex(15, 5);
+        p5.endShape(p5.CLOSE);
+        screenshot();
+      });
+
+      visualTest('Drawing arcs mixed with beziers', function (p5, screenshot) {
+        setup(p5);
+        p5.strokeWeight(2);
+        p5.beginShape();
+        p5.vertex(5, 30);
+        // A large arc (more than half a circle) bulging upwards
+        p5.arcVertex(25, 5);
+        p5.arcVertex(40, 30);
+        p5.bezierVertex(40, 45);
+        p5.bezierVertex(10, 45);
+        p5.bezierVertex(5, 30);
+        p5.endShape();
+        screenshot();
+      });
+
       visualTest('Drawing with quadratic beziers', function (p5, screenshot) {
         setup(p5);
         p5.beginShape();
