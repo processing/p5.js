@@ -11,6 +11,8 @@ import {
   processStack,
   getFriendlyStack
 } from './stacktrace.js';
+import { strandsBuiltinFunctions } from '../strands/strands_builtins.js';
+import { BaseType, DataType } from '../strands/ir_types.js';
 
 z.config(z.locales.en());
 let documentationData = dataDoc;
@@ -18,6 +20,7 @@ let documentationData = dataDoc;
 function validateParams(p5, fn, lifecycles) {
   // Cache for Zod schemas
   let schemaRegistry = new Map();
+  let strandsSchemaRegistry = new Map();
 
   // Mapping names of p5 types to their constructor functions.
   // p5Constructors:
@@ -139,6 +142,148 @@ function validateParams(p5, fn, lifecycles) {
   }
 
   /**
+   * Builds Zod parameter schemas for functions running inside an active
+   * `p5.strands` shader context, mapping GLSL overloads and dual-mode APIs
+   * rather than falling back to JS-only parameter documentation.
+   */
+  const isComputeSafeStrandsType = info =>
+    info.baseType !== BaseType.MAT &&
+    info.baseType !== BaseType.SAMPLER2D &&
+    info.baseType !== BaseType.SAMPLER &&
+    info.baseType !== 'storage';
+
+  const makeStrandsNodeSchema = (predicate, label = 'StrandsNode') =>
+    z.custom(
+      val =>
+        Boolean(
+          val &&
+            val.isStrandsNode &&
+            (!predicate ||
+              typeof val.typeInfo !== 'function' ||
+              predicate(val.typeInfo()))
+        ),
+      { message: `Input not instance of ${label}` }
+    );
+
+  const strandsValueNodeSchema = makeStrandsNodeSchema(isComputeSafeStrandsType);
+  const strandsScalarNodeSchema = makeStrandsNodeSchema(
+    info =>
+      isComputeSafeStrandsType(info) &&
+      (info.dimension === 1 || info.dimension === null)
+  );
+  const strandsVec3NodeSchema = makeStrandsNodeSchema(
+    info =>
+      isComputeSafeStrandsType(info) &&
+      (info.dimension === 3 || info.dimension === null)
+  );
+  const strandsMatNodeSchema = dim =>
+    makeStrandsNodeSchema(
+      info =>
+        info.baseType === BaseType.MAT &&
+        (dim == null || info.dimension === dim || info.dimension === null)
+    );
+  const strandsTransformMatNodeSchema = makeStrandsNodeSchema(
+    info =>
+      info.baseType === BaseType.MAT &&
+      (info.dimension === 3 || info.dimension === 4 || info.dimension === null)
+  );
+  const strandsSamplerNodeSchema = makeStrandsNodeSchema(
+    info => info.baseType === BaseType.SAMPLER2D
+  );
+  const strandsStorageBufferSchema = z.custom(
+    val => Boolean(val && (val._isStorageBuffer || val._isStorageList)),
+    { message: 'Input not instance of StorageBuffer' }
+  );
+  const strandsFunctionSchema = z.custom(val => val instanceof Function, {
+    message: 'Input not instance of Function'
+  });
+
+  const strandsScalarNumberSchema = z.union([
+    schemaMap.Number,
+    strandsScalarNodeSchema
+  ]);
+  const strandsIntScalarSchema = z.union([
+    schemaMap.Integer,
+    strandsScalarNodeSchema
+  ]);
+  const strandsBoolScalarSchema = z.union([
+    schemaMap.Boolean,
+    strandsScalarNodeSchema
+  ]);
+
+  const makeVectorArraySchema = (
+    minLen,
+    maxLen,
+    elementSchema = strandsScalarNumberSchema
+  ) =>
+    z.custom(
+      val =>
+        Array.isArray(val) &&
+        val.length >= minLen &&
+        val.length <= maxLen &&
+        val.every(item => z.validate(elementSchema, item)),
+      { message: 'Input not instance of array' }
+    );
+
+  const strandsVecArray1to4 = makeVectorArraySchema(1, 4);
+  const strandsNumberSchema = z.union([
+    schemaMap.Number,
+    strandsValueNodeSchema,
+    strandsVecArray1to4
+  ]);
+  const strandsIntSchema = z.union([
+    schemaMap.Integer,
+    strandsValueNodeSchema,
+    makeVectorArraySchema(1, 4, strandsIntScalarSchema)
+  ]);
+  const strandsBoolSchema = z.union([
+    schemaMap.Boolean,
+    strandsValueNodeSchema,
+    makeVectorArraySchema(1, 4, strandsBoolScalarSchema)
+  ]);
+  const strandsVecOrArraySchema = z.union([
+    strandsValueNodeSchema,
+    strandsVecArray1to4
+  ]);
+
+  const buildOverloadSchema = tuples =>
+    tuples.length === 1 ? tuples[0] : z.union(tuples);
+
+  const expandOptionalTuples = (required, optional = []) => {
+    const tuples = [];
+    for (let i = 0; i <= optional.length; i++) {
+      tuples.push(
+        z.tuple([
+          ...required,
+          ...optional.slice(0, i).map(schema => z.optional(schema))
+        ])
+      );
+    }
+    return tuples;
+  };
+
+  const strandsTypeToZod = paramType => {
+    if (paramType.baseType === BaseType.MAT) {
+      return strandsMatNodeSchema(paramType.dimension);
+    }
+    if (paramType.baseType === BaseType.BOOL) {
+      return strandsBoolSchema;
+    }
+    if (paramType.baseType === BaseType.INT) {
+      return paramType.dimension === 1
+        ? strandsIntScalarSchema
+        : strandsIntSchema;
+    }
+    if (paramType.dimension === 1) {
+      return strandsScalarNumberSchema;
+    }
+    if (paramType.dimension === 3) {
+      return z.union([strandsVec3NodeSchema, makeVectorArraySchema(3, 3)]);
+    }
+    return strandsNumberSchema;
+  };
+
+  /**
    * This is a helper function that generates Zod schemas for a function based on
    * the parameter data from `docs/parameterData.json`.
    *
@@ -159,9 +304,10 @@ function validateParams(p5, fn, lifecycles) {
    * @method generateZodSchemasForFunc
    * @private
    * @param {String} func - Name of the function. Expect global functions like `sin` and class methods like `p5.Vector.add`
+   * @param {Boolean} [allowStrandsNodes=false] - Whether primitive numeric/boolean types also accept StrandsNode values.
    * @returns {z.ZodSchema} Zod schema
    */
-  const generateZodSchemasForFunc = function (func) {
+  const generateZodSchemasForFunc = function (func, allowStrandsNodes = false) {
     const { funcName, funcClass } = extractFuncNameAndClass(func);
     let funcInfo = documentationData[funcClass][funcName];
 
@@ -200,6 +346,12 @@ function validateParams(p5, fn, lifecycles) {
       // For primitive types and web API objects.
       else if (schemaMap[baseType]) {
         typeSchema = schemaMap[baseType];
+        if (
+          allowStrandsNodes &&
+          ['Number', 'Integer', 'Boolean'].includes(baseType)
+        ) {
+          typeSchema = z.union([typeSchema, strandsValueNodeSchema]);
+        }
       }
       // Tuple types
       else if (
@@ -325,6 +477,409 @@ function validateParams(p5, fn, lifecycles) {
     return overloadSchemas.length === 1
       ? overloadSchemas[0]
       : z.union(overloadSchemas);
+  };
+
+  let strandsSpecialSchemas = null;
+  const getStrandsSpecialSchemas = () => {
+    if (strandsSpecialSchemas) return strandsSpecialSchemas;
+
+    const map = new Map();
+
+    for (const [fnName, overloads] of Object.entries(strandsBuiltinFunctions)) {
+      map.set(
+        fnName,
+        buildOverloadSchema(
+          overloads.map(o => z.tuple(o.params.map(strandsTypeToZod)))
+        )
+      );
+    }
+
+    const mixSchema = map.get('mix');
+    map.set('lerp', mixSchema);
+    map.set(
+      'map',
+      buildOverloadSchema(
+        expandOptionalTuples(
+          [
+            strandsNumberSchema,
+            strandsNumberSchema,
+            strandsNumberSchema,
+            strandsNumberSchema,
+            strandsNumberSchema
+          ],
+          [strandsBoolScalarSchema]
+        )
+      )
+    );
+    map.set(
+      'constrain',
+      z.tuple([strandsNumberSchema, strandsNumberSchema, strandsNumberSchema])
+    );
+    map.set(
+      'norm',
+      z.tuple([strandsNumberSchema, strandsNumberSchema, strandsNumberSchema])
+    );
+    map.set('sq', z.tuple([strandsNumberSchema]));
+    map.set(
+      'lerpColor',
+      z.tuple([
+        strandsVecOrArraySchema,
+        strandsVecOrArraySchema,
+        z.union([schemaMap.Number, schemaMap.Boolean, strandsValueNodeSchema])
+      ])
+    );
+    map.set('color', generateZodSchemasForFunc('color', false));
+
+    const colorComponentSchema = z.tuple([strandsVecOrArraySchema]);
+    for (const fnName of [
+      'red',
+      'green',
+      'blue',
+      'alpha',
+      'hue',
+      'saturation',
+      'brightness',
+      'lightness'
+    ]) {
+      map.set(fnName, colorComponentSchema);
+    }
+
+    const textureCoordSchema = z.union([
+      makeStrandsNodeSchema(
+        info =>
+          isComputeSafeStrandsType(info) &&
+          (info.dimension === 2 || info.dimension === null)
+      ),
+      makeVectorArraySchema(2, 2)
+    ]);
+    const textureSchema = z.tuple([strandsSamplerNodeSchema, textureCoordSchema]);
+    map.set('getTexture', textureSchema);
+    map.set('texture', textureSchema);
+
+    const distScalar4 = z.tuple(Array(4).fill(strandsNumberSchema));
+    const distScalar6 = z.tuple(Array(6).fill(strandsNumberSchema));
+    map.set(
+      'dist',
+      buildOverloadSchema([
+        z.tuple([strandsVecOrArraySchema, strandsVecOrArraySchema]),
+        distScalar4,
+        distScalar6
+      ])
+    );
+
+    const noiseVecOrArray = z.union([
+      makeStrandsNodeSchema(
+        info =>
+          isComputeSafeStrandsType(info) &&
+          (info.dimension === null ||
+            (info.dimension >= 1 && info.dimension <= 3))
+      ),
+      makeVectorArraySchema(1, 3)
+    ]);
+    map.set(
+      'noise',
+      buildOverloadSchema([
+        ...expandOptionalTuples(
+          [strandsScalarNumberSchema],
+          [strandsScalarNumberSchema, strandsScalarNumberSchema]
+        ),
+        z.tuple([noiseVecOrArray])
+      ])
+    );
+
+    const vecScalarElementSchema = z.union([
+      schemaMap.Number,
+      schemaMap.Boolean,
+      strandsScalarNodeSchema
+    ]);
+    const scalarCtorSchema = z.tuple([vecScalarElementSchema]);
+    const vecNodeForDim = dim =>
+      makeStrandsNodeSchema(
+        info =>
+          isComputeSafeStrandsType(info) &&
+          (info.dimension === dim || info.dimension === null)
+      );
+
+    // Build exact dimension-sum compositions for vec2/vec3/vec4 constructors
+    // so e.g. vec3(1, 2) or vec3(vec3Node, 1) fail while scalar broadcasts
+    // (vec3(1)) and mixed vectors (vec3(vec2Node, 1)) stay valid.
+    const buildVectorCompositions = dim => {
+      const slotCache = new Map();
+      const getSlot = slotDim => {
+        if (slotCache.has(slotDim)) return slotCache.get(slotDim);
+        let slot;
+        if (slotDim === 1) {
+          slot = vecScalarElementSchema;
+        } else if (slotDim === dim) {
+          slot = z.union([
+            vecScalarElementSchema,
+            vecNodeForDim(dim),
+            makeVectorArraySchema(dim, dim, vecScalarElementSchema)
+          ]);
+        } else {
+          slot = z.union([
+            vecNodeForDim(slotDim),
+            makeVectorArraySchema(slotDim, slotDim, vecScalarElementSchema)
+          ]);
+        }
+        slotCache.set(slotDim, slot);
+        return slot;
+      };
+
+      const tuples = [];
+      const build = (remaining, current) => {
+        if (remaining === 0) {
+          tuples.push(z.tuple(current.map(getSlot)));
+          return;
+        }
+        for (let part = remaining; part >= 1; part--) {
+          build(remaining - part, [...current, part]);
+        }
+      };
+      build(dim, []);
+      return buildOverloadSchema(tuples);
+    };
+
+    const addMatrixSchema = (name, dim) => {
+      const matSingleArg = z.union([
+        schemaMap.Number,
+        makeStrandsNodeSchema(
+          info =>
+            info.baseType === BaseType.MAT ||
+            (isComputeSafeStrandsType(info) &&
+              (info.dimension === 1 || info.dimension === null))
+        )
+      ]);
+      const matColumnVec = z.union([
+        makeStrandsNodeSchema(
+          info =>
+            isComputeSafeStrandsType(info) &&
+            (info.dimension === dim || info.dimension === null)
+        ),
+        makeVectorArraySchema(dim, dim)
+      ]);
+      map.set(
+        name,
+        buildOverloadSchema([
+          z.tuple([]),
+          z.tuple([matSingleArg]),
+          z.tuple(Array(dim).fill(matColumnVec)),
+          z.tuple(Array(dim * dim).fill(strandsScalarNumberSchema))
+        ])
+      );
+    };
+
+    for (const type of Object.values(DataType)) {
+      if (
+        type.baseType === BaseType.DEFER ||
+        type.baseType === BaseType.ASSIGN_ON_USE ||
+        type.baseType === BaseType.SAMPLER
+      ) {
+        continue;
+      }
+
+      const fnName = type.fnName;
+      if (type.baseType === BaseType.MAT) {
+        addMatrixSchema(fnName, type.dimension);
+      } else if (type.dimension === 1 && type.baseType !== BaseType.SAMPLER2D) {
+        map.set(fnName, scalarCtorSchema);
+      } else if (type.dimension > 1) {
+        map.set(fnName, buildVectorCompositions(type.dimension));
+      } else if (type.baseType === BaseType.SAMPLER2D) {
+        map.set(fnName, z.tuple([strandsSamplerNodeSchema]));
+      }
+
+      const typeAliases = [];
+      let pascalTypeName;
+      if (/^[ib]vec/.test(fnName)) {
+        pascalTypeName =
+          fnName.slice(0, 2).toUpperCase() + fnName.slice(2).toLowerCase();
+        typeAliases.push(pascalTypeName.replace('Vec', 'Vector'));
+      } else {
+        pascalTypeName = fnName.charAt(0).toUpperCase() + fnName.slice(1);
+        if (pascalTypeName === 'Sampler2D') {
+          typeAliases.push('Texture');
+        } else if (/^vec/.test(fnName)) {
+          typeAliases.push(pascalTypeName.replace('Vec', 'Vector'));
+        } else if (/^mat\dx\d$/.test(fnName)) {
+          typeAliases.push(pascalTypeName.slice(0, 4));
+        }
+      }
+
+      const uniformSchema = buildOverloadSchema(
+        expandOptionalTuples([schemaMap.String], [schemaMap.Any])
+      );
+      const sharedSchema = z.tuple([schemaMap.String]);
+      for (const suffix of [pascalTypeName, ...typeAliases]) {
+        map.set(`uniform${suffix}`, uniformSchema);
+        map.set(`shared${suffix}`, sharedSchema);
+        map.set(`varying${suffix}`, sharedSchema);
+      }
+    }
+
+    for (const [alias, dim] of [
+      ['mat2', 2],
+      ['transform2D', 3],
+      ['mat3', 3],
+      ['transform3D', 4],
+      ['mat4', 4]
+    ]) {
+      addMatrixSchema(alias, dim);
+    }
+
+    const matNode = strandsTransformMatNodeSchema;
+    const mat4Node = strandsMatNodeSchema(4);
+    map.set(
+      'translate',
+      buildOverloadSchema([
+        ...expandOptionalTuples(
+          [matNode, strandsScalarNumberSchema],
+          [strandsScalarNumberSchema, strandsScalarNumberSchema]
+        ),
+        ...expandOptionalTuples(
+          [strandsScalarNumberSchema, strandsScalarNumberSchema],
+          [strandsScalarNumberSchema]
+        ),
+        ...(p5Constructors.Vector
+          ? [z.tuple([z.instanceof(p5Constructors.Vector)])]
+          : [])
+      ])
+    );
+    map.set(
+      'scale',
+      buildOverloadSchema([
+        ...expandOptionalTuples(
+          [matNode, strandsScalarNumberSchema],
+          [strandsScalarNumberSchema, strandsScalarNumberSchema]
+        ),
+        ...expandOptionalTuples(
+          [
+            z.union([
+              strandsScalarNumberSchema,
+              z.array(strandsScalarNumberSchema),
+              ...(p5Constructors.Vector
+                ? [z.instanceof(p5Constructors.Vector)]
+                : [])
+            ])
+          ],
+          [strandsScalarNumberSchema, strandsScalarNumberSchema]
+        )
+      ])
+    );
+    map.set(
+      'rotate',
+      buildOverloadSchema([
+        z.tuple([matNode, strandsScalarNumberSchema]),
+        ...expandOptionalTuples(
+          [strandsScalarNumberSchema],
+          [
+            z.union([
+              z.array(strandsScalarNumberSchema),
+              ...(p5Constructors.Vector
+                ? [z.instanceof(p5Constructors.Vector)]
+                : [])
+            ])
+          ]
+        )
+      ])
+    );
+    for (const fnName of ['shearX', 'shearY']) {
+      map.set(
+        fnName,
+        buildOverloadSchema([
+          z.tuple([matNode, strandsScalarNumberSchema]),
+          z.tuple([strandsScalarNumberSchema])
+        ])
+      );
+    }
+    for (const fnName of ['rotateX', 'rotateY', 'rotateZ']) {
+      map.set(
+        fnName,
+        buildOverloadSchema([
+          z.tuple([mat4Node, strandsScalarNumberSchema]),
+          z.tuple([strandsScalarNumberSchema])
+        ])
+      );
+    }
+    map.set(
+      'rotateAxisAngle',
+      z.tuple([
+        mat4Node,
+        z.union([strandsVec3NodeSchema, makeVectorArraySchema(3, 3)]),
+        strandsScalarNumberSchema
+      ])
+    );
+    const pointOrNormalSchema = z.union([
+      makeStrandsNodeSchema(
+        info =>
+          isComputeSafeStrandsType(info) &&
+          (info.dimension === 2 ||
+            info.dimension === 3 ||
+            info.dimension === null)
+      ),
+      makeVectorArraySchema(2, 3)
+    ]);
+    const transformArgSchema = z.tuple([matNode, pointOrNormalSchema]);
+    map.set('transformPoint', transformArgSchema);
+    map.set('transformNormal', transformArgSchema);
+
+    map.set(
+      'uniformStorage',
+      buildOverloadSchema([
+        ...expandOptionalTuples(
+          [schemaMap.String],
+          [
+            z.union([
+              strandsStorageBufferSchema,
+              strandsFunctionSchema,
+              schemaMap.Object
+            ])
+          ]
+        ),
+        z.tuple([strandsStorageBufferSchema])
+      ])
+    );
+
+    map.set('discard', z.tuple([]));
+    map.set(
+      'break',
+      buildOverloadSchema(expandOptionalTuples([], [schemaMap.Object]))
+    );
+    map.set('strandsIf', z.tuple([strandsBoolSchema, strandsFunctionSchema]));
+    map.set(
+      'strandsFor',
+      buildOverloadSchema(
+        expandOptionalTuples(
+          [
+            strandsFunctionSchema,
+            strandsFunctionSchema,
+            strandsFunctionSchema,
+            strandsFunctionSchema
+          ],
+          [schemaMap.Object]
+        )
+      )
+    );
+    map.set(
+      'strandsTernary',
+      z.tuple([strandsBoolSchema, schemaMap.Any, schemaMap.Any])
+    );
+    map.set(
+      'strandsEarlyReturn',
+      buildOverloadSchema(expandOptionalTuples([], [schemaMap.Any]))
+    );
+
+    strandsSpecialSchemas = map;
+    return strandsSpecialSchemas;
+  };
+
+  const generateStrandsSchemasForFunc = function (func) {
+    const { funcName, funcClass } = extractFuncNameAndClass(func);
+    if (funcClass === 'p5') {
+      const strandsSchema = getStrandsSpecialSchemas().get(funcName);
+      if (strandsSchema) return strandsSchema;
+    }
+    return generateZodSchemasForFunc(func, true);
   };
 
   /**
@@ -484,7 +1039,7 @@ function validateParams(p5, fn, lifecycles) {
         } else if (issue.code === 'custom') {
           const match = issue.message.match(/Input not instance of (\w+)/);
           if (match) expectedTypes.add(match[1]);
-          actualType = undefined;
+          if (actualType === issue.message) actualType = undefined;
         } else if (issue.code === 'invalid_union') {
           issue.errors.forEach(nestedErr => {
             nestedErr.forEach(nestedIssue => collectIssue(nestedIssue));
@@ -499,6 +1054,23 @@ function validateParams(p5, fn, lifecycles) {
       if (expectedTypes.size > 0) {
         if (error.path?.length > 0 && args[error.path[0]] instanceof Promise) {
           message = FES.log`Did you mean to put \`await\` before a loading function? An unexpected Promise was found. `;
+        }
+
+        // Unions made solely of custom schemas (e.g. StrandsNode | array) clear
+        // actualType without running invalid_type, so derive it from args.
+        if (actualType === undefined && error.path?.length > 0) {
+          const val = error.path.reduce(
+            (acc, key) => (acc != null ? acc[key] : undefined),
+            args
+          );
+          if (val === null) actualType = 'null';
+          else if (val === undefined) actualType = 'undefined';
+          else if (Array.isArray(val)) actualType = 'array';
+          else if (typeof val === 'number' && Number.isNaN(val)) {
+            actualType = 'NaN';
+          } else {
+            actualType = typeof val;
+          }
         }
 
         const expectedTypesStr = Array.from(expectedTypes).join(' or ');
@@ -572,7 +1144,7 @@ function validateParams(p5, fn, lifecycles) {
         errorStackParser.parse(Error()).slice(3)
       );
       const locationStr = getFriendlyStack(stacktrace, true);
-      FES.log`${locationStr} ${message}`();
+      FES.log`${locationStr ? locationStr + ' ' : ''}${message}`();
     }
     return message;
   };
@@ -615,11 +1187,17 @@ function validateParams(p5, fn, lifecycles) {
       };
     }
 
-    let funcSchemas = schemaRegistry.get(func);
+    let activeRegistry = p5._isStrandsContextActive
+      ? strandsSchemaRegistry
+      : schemaRegistry;
+    let funcSchemas = activeRegistry.get(func);
+
     if (!funcSchemas) {
-      funcSchemas = generateZodSchemasForFunc(func);
+      funcSchemas = p5._isStrandsContextActive
+        ? generateStrandsSchemasForFunc(func)
+        : generateZodSchemasForFunc(func);
       if (!funcSchemas) return;
-      schemaRegistry.set(func, funcSchemas);
+      activeRegistry.set(func, funcSchemas);
     }
 
     if (z.validate(funcSchemas, args)) {

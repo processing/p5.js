@@ -1,5 +1,7 @@
+import { vi } from 'vitest';
 import validateParams from '../../../src/friendly_errors/param_validator.js';
 import * as constants from '../../../src/core/constants.js';
+import { FES } from '../../../src/friendly_errors/fes.js';
 
 suite('Validate Params', function () {
   const mockP5 = {
@@ -29,7 +31,8 @@ suite('Validate Params', function () {
       return 'mock p5.Graphics';
     },
     _error: () => {},
-    registerDecorator: () => {}
+    registerDecorator: () => {},
+    _isStrandsContextActive: false
   };
   const mockP5Prototype = {};
 
@@ -499,6 +502,323 @@ suite('Validate Params', function () {
         4
       ]);
       assert.isFalse(result.success);
+    });
+  });
+
+  suite('validateParams: p5.strands context', function () {
+    const makeNode = (baseType = 'float', dimension = 1) => ({
+      isStrandsNode: true,
+      dimension,
+      typeInfo: () => ({ baseType, dimension })
+    });
+
+    const scalarNode = makeNode('float', 1);
+    const vec2Node = makeNode('float', 2);
+    const vec3Node = makeNode('float', 3);
+    const vec4Node = makeNode('float', 4);
+    const mat3Node = makeNode('mat', 3);
+    const mat4Node = makeNode('mat', 4);
+    const samplerNode = makeNode('sampler2D', 1);
+    const storageNode = makeNode('storage', 1);
+    const minimalNode = { isStrandsNode: true };
+
+    const withStrands = fn => {
+      mockP5._isStrandsContextActive = true;
+      try {
+        return fn();
+      } finally {
+        mockP5._isStrandsContextActive = false;
+      }
+    };
+
+    test('dual registry isolates regular validation from strands context', function () {
+      assert.isFalse(mockP5Prototype._validate('p5.map', [scalarNode, 0, 1, 0, 100]).success);
+      assert.isFalse(mockP5Prototype._validate('p5.atan', [1, 2]).success);
+      assert.isFalse(mockP5Prototype._validate('p5.float', [10]).success);
+
+      withStrands(() => {
+        assert.isTrue(mockP5Prototype._validate('p5.map', [scalarNode, 0, 1, 0, 100]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.atan', [scalarNode, scalarNode]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.float', [10]).success);
+      });
+
+      assert.isFalse(mockP5Prototype._validate('p5.map', [scalarNode, 0, 1, 0, 100]).success);
+      assert.isFalse(mockP5Prototype._validate('p5.atan', [1, 2]).success);
+      assert.isFalse(mockP5Prototype._validate('p5.float', [10]).success);
+    });
+
+    test('genuine argument errors and StrandsNode type messages still report inside strands', function () {
+      withStrands(() => {
+        const mapBad = mockP5Prototype._validate('p5.map', ['a', 'b']);
+        assert.isFalse(mapBad.success);
+        assert.isTrue(mapBad.error.toString().includes('Expected at least 5 arguments'));
+
+        const sinBad = mockP5Prototype._validate('p5.sin', ['bad']);
+        assert.isFalse(sinBad.success);
+        assert.equal(
+          sinBad.error.toString(),
+          'Expected number or StrandsNode or array at the first parameter, but received string in p5.sin().'
+        );
+
+        const redBad = mockP5Prototype._validate('p5.red', ['red']);
+        assert.isFalse(redBad.success);
+        assert.equal(
+          redBad.error.toString(),
+          'Expected StrandsNode or array at the first parameter, but received string in p5.red().'
+        );
+
+        const crossStr = mockP5Prototype._validate('p5.cross', ['bad', vec3Node]);
+        assert.isFalse(crossStr.success);
+        assert.equal(
+          crossStr.error.toString(),
+          'Expected StrandsNode or array at the first parameter, but received string in p5.cross().'
+        );
+
+        const crossBadArr = mockP5Prototype._validate('p5.cross', [
+          [1, 2, 3, 4, 5],
+          vec3Node
+        ]);
+        assert.isFalse(crossBadArr.success);
+        assert.equal(
+          crossBadArr.error.toString(),
+          'Expected StrandsNode or array at the first parameter, but received array in p5.cross().'
+        );
+
+        const crossNull = mockP5Prototype._validate('p5.cross', [null, vec3Node]);
+        assert.isFalse(crossNull.success);
+        assert.equal(
+          crossNull.error.toString(),
+          'Expected StrandsNode or array at the first parameter, but received null in p5.cross().'
+        );
+
+        const crossNaN = mockP5Prototype._validate('p5.cross', [NaN, vec3Node]);
+        assert.isFalse(crossNaN.success);
+        assert.equal(
+          crossNaN.error.toString(),
+          'Expected StrandsNode or array at the first parameter, but received NaN in p5.cross().'
+        );
+
+        const rotateBadAxis = mockP5Prototype._validate('p5.rotateAxisAngle', [
+          mat4Node,
+          'bad',
+          0.5
+        ]);
+        assert.isFalse(rotateBadAxis.success);
+        assert.equal(
+          rotateBadAxis.error.toString(),
+          'Expected StrandsNode or array at the second parameter, but received string in p5.rotateAxisAngle().'
+        );
+
+        assert.isFalse(mockP5Prototype._validate('p5.randomSeed', ['abc']).success);
+        assert.isFalse(mockP5Prototype._validate('p5.noiseDetail', ['fast']).success);
+        assert.isFalse(mockP5Prototype._validate('p5.millis', [123]).success);
+      });
+    });
+
+    test('GLSL builtins validate overloads, scoped arrays, and StrandsNode dimensions/baseTypes', function () {
+      withStrands(() => {
+        assert.isTrue(mockP5Prototype._validate('p5.sin', [vec3Node]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.sin', [minimalNode]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.sin', [mat3Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.sin', [samplerNode]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.sin', [storageNode]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.min', [vec3Node, 0.5]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.min', [1, 2, 3]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.min', [[1, 2]]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.clamp', [vec3Node, 0, 1]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.clamp', [[0.2, 0.8], 0, 1]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.mix', [[1, 0, 0, 1], [0, 0, 1, 1], 0.5]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.mix', [vec3Node, vec3Node, true]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.mix', [vec4Node, vec4Node, [true, false, true, false]]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.mix', [[], [0, 0, 1, 1], 0.5]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.dot', [[1, 2, 3], [4, 5, 6]]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.smoothstep', [0, 1, vec2Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.refract', [vec3Node, vec3Node, [1, 2]]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.cross', [vec3Node, vec3Node]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.cross', [[1, 0, 0], [0, 1, 0]]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.cross', [vec2Node, vec2Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.cross', [[1, 0], [0, 1, 0]]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.inverse', [mat3Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.inverse', [vec3Node]).success);
+      });
+    });
+
+    test('dual-mode color, texture, constructor, transform, and uniform APIs validate inside strands', function () {
+      withStrands(() => {
+        assert.isTrue(mockP5Prototype._validate('p5.map', [[0.2, 0.5], 0, 1, [1, 0], [0, 1]]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.constrain', [[0.2, 1.5], 0, 1]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.dist', [vec2Node, vec2Node]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.dist', [0, 0, 1, 1]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.color', ['#ff0000']).success);
+        assert.isFalse(mockP5Prototype._validate('p5.color', [scalarNode]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.lerpColor', [vec4Node, vec4Node, scalarNode]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.lerpColor', [[1, 0, 0, 1], [0, 0, 1, 1], 0.5]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.red', [vec4Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.red', ['red']).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.texture', [samplerNode, vec2Node]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.texture', [samplerNode, [0.5, 0.5]]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.texture', [samplerNode]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.texture', [samplerNode, vec3Node]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.noise', [[10]]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.noise', [[10, 20, 30]]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.noise', [vec3Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.noise', [[]]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.noise', [[1, 2, 3, 4]]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.noise', [vec4Node]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.vec2', [1]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec2', [1, 2]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec2', [[1, 2]]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec2', [vec2Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec2', [vec3Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec2', [[1, 2, 3]]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec2', [vec2Node, 1]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec2', [1, 2, 3]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.vec3', [1]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec3', [scalarNode]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec3', [minimalNode]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec3', [vec3Node]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec3', [vec2Node, 1]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec3', [1, vec2Node]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec3', [[1, 2], 3]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec3', [1, [2, 3]]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec3', [1, 2, 3]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec3', []).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec3', [1, 2]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec3', [vec2Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec3', [[1, 2]]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec3', [vec3Node, 1]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec3', [vec2Node, vec2Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec3', [[1, 2], [3, 4]]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec3', [1, 2, 3, 4]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.vec4', [[1, 2], [3, 4]]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec4', [1, vec2Node, 4]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.vec4', [vec3Node, 1]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec4', [1, 2, 3]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec4', [vec2Node, vec3Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.vec4', [[1, 2], [3, 4], 5]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.bvec2', [true, false]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.bvec2', [[true, false]]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.bvec3', [[true, false], true]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.bvec2', [true, false, true]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.ivec3', [1, 2]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.mat3', []).success);
+        assert.isTrue(mockP5Prototype._validate('p5.mat3', [mat4Node]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.mat3', [vec3Node, vec3Node, vec3Node]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.mat3', [[1, 0, 0], [0, 1, 0], [0, 0, 1]]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.mat3', [vec3Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.mat3', [[1, 2]]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.mat3', [1, 2]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.translate', [mat3Node, 10, 20]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.translate', [mat3Node, 'bad', 20]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.rotateX', [mat4Node, 0.5]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.rotateX', [mat3Node, 0.5]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.rotateAxisAngle', [mat4Node, vec3Node, 0.5]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.rotateAxisAngle', [mat3Node, vec3Node, 0.5]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.rotateAxisAngle', [mat4Node, vec2Node, 0.5]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.transformPoint', [mat3Node, vec2Node]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.transformPoint', [mat3Node, vec4Node]).success);
+
+        assert.isTrue(mockP5Prototype._validate('p5.uniformFloat', ['u']).success);
+        assert.isTrue(mockP5Prototype._validate('p5.uniformFloat', ['u', () => 0.5]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.uniformFloat', [123]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.sharedVec3', ['v']).success);
+        assert.isTrue(mockP5Prototype._validate('p5.uniformStorage', ['buf', { _isStorageBuffer: true }]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.uniformStorage', ['buf', { pos: 'vec2' }]).success);
+        assert.isFalse(mockP5Prototype._validate('p5.uniformStorage', ['buf', 123]).success);
+
+        assert.isTrue(
+          mockP5Prototype._validate('p5.paletteLerp', [
+            [[vec4Node, 0], [vec4Node, 1]],
+            scalarNode
+          ]).success
+        );
+        assert.isTrue(mockP5Prototype._validate('p5.discard', []).success);
+        assert.isFalse(mockP5Prototype._validate('p5.discard', [1]).success);
+        assert.isTrue(mockP5Prototype._validate('p5.break', [{ a: scalarNode }]).success);
+      });
+    });
+
+    test('disableFriendlyErrors and _isUserCall decorator gating inside strands', function () {
+      withStrands(() => {
+        mockP5.disableFriendlyErrors = true;
+        try {
+          assert.isUndefined(mockP5Prototype._validate('p5.sin', ['bad']));
+        } finally {
+          mockP5.disableFriendlyErrors = false;
+        }
+      });
+
+      const decorators = [];
+      const localP5 = {
+        disableFriendlyErrors: false,
+        _isStrandsContextActive: false,
+        _error: () => {},
+        registerDecorator: (matcher, decorator) => {
+          decorators.push({ matcher, decorator });
+        }
+      };
+      const localProto = {
+        sin: () => 'ok',
+        internalHelper: function () {
+          return this.sin('bad');
+        },
+        userShaderWrapper: function (cb) {
+          const wasInternal = this._isUserCall;
+          this._isUserCall = false;
+          try {
+            localP5._isStrandsContextActive = true;
+            return cb();
+          } finally {
+            localP5._isStrandsContextActive = false;
+            this._isUserCall = wasInternal;
+          }
+        }
+      };
+      validateParams(localP5, localProto, {});
+
+      const { decorator } = decorators[0];
+      const wrapped = {};
+      for (const name of ['sin', 'internalHelper', 'userShaderWrapper']) {
+        wrapped[name] = decorator(localProto[name], { kind: 'method', name });
+      }
+      const instance = Object.create(wrapped);
+
+      const logSpy = vi.spyOn(FES, 'log');
+      try {
+        instance.internalHelper();
+        expect(logSpy).not.toHaveBeenCalled();
+
+        instance.userShaderWrapper(() => instance.sin('bad'));
+        expect(logSpy).toHaveBeenCalled();
+        const callsAfterShader = logSpy.mock.calls.length;
+
+        assert.throws(() => {
+          instance.userShaderWrapper(() => {
+            throw new Error('boom');
+          });
+        }, 'boom');
+        assert.isFalse(localP5._isStrandsContextActive);
+        assert.isUndefined(instance._isUserCall);
+
+        instance.sin('bad');
+        expect(logSpy.mock.calls.length).toBeGreaterThan(callsAfterShader);
+      } finally {
+        logSpy.mockRestore();
+      }
     });
   });
 });

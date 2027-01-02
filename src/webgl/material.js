@@ -26,6 +26,17 @@ function withGlobalStrands(p5, cb) {
   }
 }
 
+// Temporarily un-suppress FES so calls inside user shader callbacks are validated.
+function withUserShaderValidation(pInst, cb) {
+  const wasInternal = pInst._isUserCall;
+  pInst._isUserCall = false;
+  try {
+    return cb();
+  } finally {
+    pInst._isUserCall = wasInternal;
+  }
+}
+
 function material(p5, fn) {
   /**
    * Loads vertex and fragment shaders to create a
@@ -526,8 +537,10 @@ function material(p5, fn) {
       const build = /void\s+main/.exec(fragString)
         ? () => this.createFilterShader(fragString, true)
         : () =>
-            withGlobalStrands(this, () =>
-              this.baseFilterShader().modify(new Function(fragString))
+            withUserShaderValidation(this, () =>
+              withGlobalStrands(this, () =>
+                this.baseFilterShader().modify(new Function(fragString))
+              )
             );
 
       // _internal() is provided by FES, which is not included in p5.min.js
@@ -651,7 +664,9 @@ function material(p5, fn) {
    * @returns {p5.Shader} The material shader
    */
   fn.buildFilterShader = function (callback, scope) {
-    return this.baseFilterShader().modify(callback, scope);
+    return withUserShaderValidation(this, () =>
+      this.baseFilterShader().modify(callback, scope)
+    );
   };
   p5.registerDecorator(
     'p5.prototype.buildFilterShader',
@@ -782,7 +797,9 @@ function material(p5, fn) {
    */
   fn.buildColorFieldShader = function (callback, scope) {
     this._assert3d('buildColorFieldShader');
-    return this._renderer.baseColorFieldShader().modify(callback, scope);
+    return withUserShaderValidation(this, () =>
+      this._renderer.baseColorFieldShader().modify(callback, scope)
+    );
   };
   p5.registerDecorator('p5.prototype.buildColorFieldShader', markExperimental('p5.strands', p5));
 
@@ -1650,7 +1667,9 @@ function material(p5, fn) {
    * @returns {p5.Shader} The material shader.
    */
   fn.buildMaterialShader = function (cb, scope) {
-    return this.baseMaterialShader().modify(cb, scope);
+    return withUserShaderValidation(this, () =>
+      this.baseMaterialShader().modify(cb, scope)
+    );
   };
   p5.registerDecorator(
     'p5.prototype.buildMaterialShader',
@@ -1872,7 +1891,9 @@ function material(p5, fn) {
    * @returns {p5.Shader} The normal shader.
    */
   fn.buildNormalShader = function (cb, scope) {
-    return this.baseNormalShader().modify(cb, scope);
+    return withUserShaderValidation(this, () =>
+      this.baseNormalShader().modify(cb, scope)
+    );
   };
   p5.registerDecorator(
     'p5.prototype.buildNormalShader',
@@ -2040,7 +2061,9 @@ function material(p5, fn) {
    * @returns {p5.Shader} The color shader.
    */
   fn.buildColorShader = function (cb, scope) {
-    return this.baseColorShader().modify(cb, scope);
+    return withUserShaderValidation(this, () =>
+      this.baseColorShader().modify(cb, scope)
+    );
   };
   p5.registerDecorator(
     'p5.prototype.buildColorShader',
@@ -2301,7 +2324,9 @@ function material(p5, fn) {
    * @returns {p5.Shader} The stroke shader.
    */
   fn.buildStrokeShader = function (cb, scope) {
-    return this.baseStrokeShader().modify(cb, scope);
+    return withUserShaderValidation(this, () =>
+      this.baseStrokeShader().modify(cb, scope)
+    );
   };
   p5.registerDecorator(
     'p5.prototype.buildStrokeShader',
