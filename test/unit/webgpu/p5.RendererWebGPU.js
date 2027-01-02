@@ -1115,7 +1115,10 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
 
     test('throws on out-of-bounds index for float buffer', function () {
       const buf = myp5.createStorage(new Float32Array([1, 2, 3]));
-      expect(() => buf.set(10, 5.0)).to.throw();
+      expect(() => buf.set(10, 5.0)).to.throw(/out of bounds/);
+      expect(() => buf.set(-1, 5.0)).to.throw(/out of bounds/);
+      expect(() => buf.set(1.5, 5.0)).to.throw(/out of bounds/);
+      expect(() => buf.set(NaN, 5.0)).to.throw(/out of bounds/);
     });
 
     test('throws on out-of-bounds index for struct buffer', function () {
