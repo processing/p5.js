@@ -48,7 +48,10 @@ class DataArray {
    */
   push(...values) {
     this.ensureLength(this.length + values.length);
-    this.data.set(values, this.length);
+    // A loop is faster than `.set()` for the small batches used by strokes
+    for (let i = 0; i < values.length; i++) {
+      this.data[this.length + i] = values[i];
+    }
     this.length += values.length;
   }
 
