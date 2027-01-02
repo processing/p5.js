@@ -306,6 +306,57 @@ suite('Environment', function () {
     });
   });
 
+  suite('p5.prototype.getURLParams', function () {
+    let originalURL;
+
+    beforeEach(function () {
+      originalURL = window.location.href;
+    });
+
+    afterEach(function () {
+      window.history.replaceState(null, '', originalURL);
+    });
+
+    function paramsFor(search) {
+      window.history.replaceState(null, '', search);
+      return myp5.getURLParams();
+    }
+
+    test('returns an empty object without a query string', function () {
+      assert.deepEqual(paramsFor('?'), {});
+    });
+
+    test('parses key/value pairs as strings', function () {
+      assert.deepEqual(paramsFor('?year=2014&month=May&day=15'), {
+        year: '2014',
+        month: 'May',
+        day: '15'
+      });
+    });
+
+    test('valueless parameter does not absorb the next one', function () {
+      assert.deepEqual(paramsFor('?debug&x=1'), { debug: '', x: '1' });
+    });
+
+    test('valueless parameter at the end is kept', function () {
+      assert.deepEqual(paramsFor('?a=1&b'), { a: '1', b: '' });
+    });
+
+    test('percent-decodes values', function () {
+      assert.deepEqual(paramsFor('?name=Hello%20World'), {
+        name: 'Hello World'
+      });
+    });
+
+    test('decodes + as a space', function () {
+      assert.deepEqual(paramsFor('?q=a+b'), { q: 'a b' });
+    });
+
+    test('repeated key keeps the last value', function () {
+      assert.deepEqual(paramsFor('?a=1&a=2'), { a: '2' });
+    });
+  });
+
   suite('p5.prototype.displayDensity', function () {
     test('returns the pixel density of the display', function () {
       assert.isNumber(myp5.displayDensity());

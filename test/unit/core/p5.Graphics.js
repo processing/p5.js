@@ -204,4 +204,19 @@ suite('Graphics', function () {
       assert.isUndefined(graph.elt);
     });
   });
+
+  suite('p5.Graphics.noise()', function () {
+    afterEach(function () {
+      // restore defaults so noise state doesn't leak into other tests
+      myp5.noiseDetail(4, 0.5);
+    });
+
+    test('it uses the noise settings of its parent sketch', function () {
+      const graph = myp5.createGraphics(10, 10);
+      myp5.noiseSeed(1);
+      myp5.noiseDetail(8, 0.7);
+      assert.strictEqual(graph.noise(0.5), myp5.noise(0.5));
+      graph.remove();
+    });
+  });
 });
