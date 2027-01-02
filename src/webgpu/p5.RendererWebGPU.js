@@ -196,9 +196,12 @@ function rendererWebGPU(p5, fn) {
         }
 
         const packed = this._renderer._packStructArray(data, this._schema);
-        if (packed.byteLength > this.size) {
+        if (
+          (this.length !== null && data.length > this.length) ||
+          packed.byteLength > this.size
+        ) {
           throw new Error(
-            `update() data (${packed.byteLength} bytes) exceeds buffer size (${this.size} bytes)`
+            `update() data (${data.length} elements, ${packed.byteLength} bytes) exceeds buffer size (${this.length ?? Math.floor(this.size / this._schema.stride)} elements, ${this.size} bytes)`
           );
         }
         device.queue.writeBuffer(this.buffer, 0, packed);
@@ -308,6 +311,7 @@ function rendererWebGPU(p5, fn) {
       const device = this._renderer.device;
       this._renderer.flushDraw();
 
+      const expectedLength = this.length;
       const stagingBuffer = device.createBuffer({
         size: this.size,
         usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ
@@ -337,7 +341,11 @@ function rendererWebGPU(p5, fn) {
       stagingBuffer.destroy();
 
       if (this._schema !== null) {
-        return this._renderer._unpackStructArray(rawCopy, this._schema);
+        return this._renderer._unpackStructArray(
+          rawCopy,
+          this._schema,
+          expectedLength
+        );
       }
       return rawCopy;
     }
@@ -422,14 +430,13 @@ function rendererWebGPU(p5, fn) {
         }
 
         const { stride } = this._schema;
-        const byteOffset = index * stride;
-
-        if (byteOffset + stride > this.size) {
+        if (!Number.isInteger(index) || index < 0 || index >= this.length) {
           throw new Error(
             `set() index ${index} is out of bounds for this buffer ` +
-              `(buffer holds ${Math.floor(this.size / stride)} elements)`
+              `(buffer holds ${this.length} elements)`
           );
         }
+        const byteOffset = index * stride;
 
         // pack just this one element using the same logic as update()
         const packed = this._renderer._packStructArray([value], this._schema);
@@ -447,14 +454,13 @@ function rendererWebGPU(p5, fn) {
           throw new Error('set() expects a number for this float buffer');
         }
 
-        const byteOffset = index * 4;
-
-        if (byteOffset + 4 > this.size) {
+        if (!Number.isInteger(index) || index < 0 || index >= this.length) {
           throw new Error(
             `set() index ${index} is out of bounds for this buffer ` +
-              `(buffer holds ${Math.floor(this.size / 4)} floats)`
+              `(buffer holds ${this.length} floats)`
           );
         }
+        const byteOffset = index * 4;
 
         device.queue.writeBuffer(
           this.buffer,
@@ -5099,10 +5105,12 @@ ${hookUniformFields}}
 
     // Inverse of _packStructArray reads packed buffer back into plain JS objects
     // using the same schema layout - fields, stride and offsets
-    _unpackStructArray(floatView, schema) {
+    _unpackStructArray(floatView, schema, expectedCount = null) {
       const { fields, stride } = schema;
       const dataView = new DataView(floatView.buffer);
-      const count = Math.floor(floatView.byteLength / stride);
+      const maxCount = Math.floor(floatView.byteLength / stride);
+      const count =
+        expectedCount !== null ? Math.min(expectedCount, maxCount) : maxCount;
       const result = [];
 
       for (let i = 0; i < count; i++) {

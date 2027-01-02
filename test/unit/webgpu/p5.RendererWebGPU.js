@@ -907,6 +907,76 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
       }
     });
 
+    test('reads back single scalar-field struct array without padding records', async function () {
+      const input = [{ x: 1 }];
+      const buf = myp5.createStorage(input);
+
+      const result = await buf.read();
+
+      expect(result).to.be.an('array');
+      expect(result).to.deep.equal([{ x: 1 }]);
+    });
+
+    test('reads back unaligned scalar-field struct array without padding records', async function () {
+      const input = [{ x: 1 }, { x: 2 }, { x: 3 }];
+      const buf = myp5.createStorage(input);
+
+      const result = await buf.read();
+
+      expect(result).to.be.an('array');
+      expect(result).to.deep.equal([{ x: 1 }, { x: 2 }, { x: 3 }]);
+    });
+
+    test('read after struct update() preserves logical length without padding records', async function () {
+      const buf = myp5.createStorage([{ x: 1 }]);
+      buf.update([{ x: 9 }]);
+
+      const result = await buf.read();
+
+      expect(result).to.deep.equal([{ x: 9 }]);
+    });
+
+    test('shorter struct update() keeps fixed buffer length for set() and read()', async function () {
+      const buf = myp5.createStorage([
+        { x: 1 },
+        { x: 2 },
+        { x: 3 },
+        { x: 4 }
+      ]);
+      buf.update([{ x: 9 }]);
+      buf.set(3, { x: 7 });
+
+      const result = await buf.read();
+
+      expect(result).to.deep.equal([{ x: 9 }, { x: 0 }, { x: 0 }, { x: 7 }]);
+    });
+
+    test('struct set() rejects indices at or beyond logical length in padded buffers', function () {
+      const buf = myp5.createStorage([{ x: 1 }]);
+
+      expect(() => buf.set(1, { x: 9 })).to.throw(/out of bounds/);
+      expect(() => buf.set(-1, { x: 9 })).to.throw(/out of bounds/);
+      expect(() => buf.set(0.5, { x: 9 })).to.throw(/out of bounds/);
+      expect(() => buf.set(NaN, { x: 9 })).to.throw(/out of bounds/);
+    });
+
+    test('struct update() rejects arrays longer than the buffer length', function () {
+      const buf = myp5.createStorage([{ x: 1 }]);
+
+      expect(() => buf.update([{ x: 9 }, { x: 10 }, { x: 11 }])).to.throw();
+    });
+
+    test('concurrent update() during pending read() does not affect in-flight read', async function () {
+      const initial = [{ x: 1 }, { x: 2 }, { x: 3 }];
+      const buf = myp5.createStorage(initial);
+
+      const pending = buf.read();
+      buf.update([{ x: 9 }]);
+
+      expect(await pending).to.deep.equal(initial);
+      expect(await buf.read()).to.deep.equal([{ x: 9 }, { x: 0 }, { x: 0 }]);
+    });
+
     test('read after update returns new data', async function () {
       const buf = myp5.createStorage(new Float32Array([10, 20, 30]));
       const updated = new Float32Array([100, 200, 300]);
@@ -1045,7 +1115,10 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
 
     test('throws on out-of-bounds index for float buffer', function () {
       const buf = myp5.createStorage(new Float32Array([1, 2, 3]));
-      expect(() => buf.set(10, 5.0)).to.throw();
+      expect(() => buf.set(10, 5.0)).to.throw(/out of bounds/);
+      expect(() => buf.set(-1, 5.0)).to.throw(/out of bounds/);
+      expect(() => buf.set(1.5, 5.0)).to.throw(/out of bounds/);
+      expect(() => buf.set(NaN, 5.0)).to.throw(/out of bounds/);
     });
 
     test('throws on out-of-bounds index for struct buffer', function () {
