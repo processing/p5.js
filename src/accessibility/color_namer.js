@@ -697,8 +697,34 @@ function colorNamer(p5, fn) {
           break;
         }
       }
+      if (colortext === undefined) {
+        colortext = _closestColorName(hsb);
+      }
     }
     return colortext;
+  }
+
+  function _closestColorName([hue, saturation, brightness]) {
+    if (brightness === 0) {
+      return 'black';
+    }
+    if (saturation === 0) {
+      return brightness === 0.5 ? 'gray' : 'white';
+    }
+    let closest;
+    let smallest = Infinity;
+    for (const color of colorLookUp) {
+      const hueGap = Math.abs(color.h - hue);
+      const distance =
+        Math.min(hueGap, 100 - hueGap) ** 2 +
+        ((color.s - saturation) * 10) ** 2 +
+        ((color.b - brightness) * 10) ** 2;
+      if (distance < smallest) {
+        smallest = distance;
+        closest = color.name;
+      }
+    }
+    return closest;
   }
 
   //gets rgba and returs a color name
