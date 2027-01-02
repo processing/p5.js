@@ -1671,6 +1671,14 @@ suite('p5.Vector', function () {
       res = Vector.lerp(v1, v2, 0.5);
     });
 
+    test('should interpolate when target is v2', function () {
+      const a = new Vector(2, 4);
+      const b = new Vector(10, 20);
+      Vector.lerp(a, b, 0.5, b);
+      expect(b.x).to.eql(6);
+      expect(b.y).to.eql(12);
+    });
+
     test('should not be undefined', function () {
       expect(res).to.not.eql(undefined);
     });
@@ -2295,6 +2303,17 @@ suite('p5.Vector', function () {
       vect.setValue(100, 7);
       assert.equal(FESCalled, true);
     });
+
+    test('should throw friendly error if attempting to set element at negative index', function () {
+      let vect = new Vector(1, 2, 3, 4);
+      FESCalled = false;
+      vect.setValue(-1, 7);
+      assert.equal(FESCalled, true);
+      assert.equal(
+        Object.prototype.hasOwnProperty.call(vect.values, '-1'),
+        false
+      );
+    });
   });
 
   describe('get w', () => {
@@ -2371,6 +2390,14 @@ suite('p5.Vector', function () {
       expect(target.values).toEqual([
         -4.10759023698152e-16, -2.23606797749979, 2
       ]);
+    });
+  });
+
+  suite('p5.Vector.equals() [CLASS]', function () {
+    it('should trigger friendly error if first parameter is not a vector or array', function () {
+      FESCalled = false;
+      Vector.equals(1, new Vector(1, 2));
+      assert.isTrue(FESCalled, 'Friendly error should have been triggered');
     });
   });
 });

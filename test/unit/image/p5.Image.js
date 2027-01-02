@@ -118,6 +118,29 @@ suite('p5.Image', function () {
     });
   });
 
+  suite('p5.Image.prototype.set', function () {
+    test('throws for out-of-bounds pixel coordinates without changing pixels', function () {
+      const img = myp5.createImage(2, 2);
+      img.pixelDensity(1);
+      img.loadPixels();
+      img.pixels.fill(0);
+      const originalPixels = Array.from(img.pixels);
+
+      for (const [x, y] of [
+        [2, 0],
+        [0, 2],
+        [-1, 0],
+        [0, -1]
+      ]) {
+        assert.throws(
+          () => img.set(x, y, 255),
+          /outside the image bounds/
+        );
+        assert.deepEqual(Array.from(img.pixels), originalPixels);
+      }
+    });
+  });
+
   suite.todo('p5.Image.prototype.mask', function () {
     for (const density of [1, 2]) {
       test(`it should mask the image at pixel density ${density}`, function () {

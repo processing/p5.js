@@ -176,7 +176,7 @@ class Vector {
    * @throws Will throw an error if the index is outside the bounds of the vector, meaning if you try to set a value at a position that doesn't exist in the vector.
    */
   setValue(index, value) {
-    if (index < this.values.length) {
+    if (index >= 0 && index < this.values.length) {
       this.values[index] = value;
     } else {
       this._friendlyError(
@@ -2019,12 +2019,10 @@ class Vector {
    * }
    */
   setHeading(a) {
-    if (
-      this.dimensions < 2 ||
-      (this._values instanceof Array &&
-        this._values.slice(2).some(v => v !== 0))
+    if (this.dimensions < 2 || (
+      this.values instanceof Array && this.values.slice(2).some(v => v !== 0))
     ) {
-      p5._friendlyError(
+      this._friendlyError(
         'p5.Vector.setHeading() only supports 2D vectors (z === 0). ' +
           'For 3D or higher-dimensional vectors, use rotate() or another ' +
           'appropriate method instead.',
@@ -3435,6 +3433,9 @@ class Vector {
         );
       }
     } else {
+      if (target === v2) {
+        v2 = v2.copy();
+      }
       target.set(v1);
     }
     target.lerp(v2, amt);
@@ -3666,6 +3667,7 @@ class Vector {
         'The v1 parameter should be of type Array or p5.Vector',
         'p5.Vector.equals'
       );
+      return false;
     }
     return v.equals(v2);
   }
@@ -3755,6 +3757,11 @@ function vector(p5, fn) {
     return p5.disableFriendlyErrors;
   };
 
+  Vector._friendlyError = p5._friendlyError;
+  Vector.friendlyErrorsDisabled = function() {
+    return p5.disableFriendlyErrors;
+  };
+
   /**
    * The x component of the vector
    * @type {Number}
@@ -3780,6 +3787,14 @@ function vector(p5, fn) {
    */
 
   /**
+   * The w component of the vector
+   * @type {Number}
+   * @for p5.Vector
+   * @property w
+   * @name w
+   */
+
+  /**
    * The dimensions of the vector
    * @type {Number}
    * @for p5.Vector
@@ -3792,5 +3807,5 @@ export default vector;
 export { Vector };
 
 if (typeof p5 !== 'undefined') {
-  vector(p5, p5.prototype);
+  p5.registerAddon(vector);
 }

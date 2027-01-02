@@ -13,7 +13,7 @@ import { Renderer3D } from '../core/p5.Renderer3D';
 import { getStrokeDefs } from './enums';
 import { Shader } from './p5.Shader';
 import { MipmapTexture } from './p5.Texture';
-import { RGB, RGBA } from '../color/creating_reading';
+import { RGB, RGBA } from '../color/color_constants';
 import { Image } from '../image/p5.Image';
 import { glslBackend } from './strands_glslBackend';
 import { getShaderHookTypes } from './shaderHookUtils';
@@ -38,6 +38,7 @@ import imageLightVert from './shaders/imageLight.vert';
 import imageLightDiffusedFrag from './shaders/imageLightDiffused.frag';
 import imageLightSpecularFrag from './shaders/imageLightSpecular.frag';
 import filterBaseFrag from './shaders/filters/base.frag';
+import colorFieldBaseFrag from './shaders/field/base.frag';
 
 const { lineDefs } = getStrokeDefs((n, v) => `#define ${n} ${v}\n`);
 
@@ -57,10 +58,11 @@ const defaultShaders = {
   imageLightDiffusedFrag,
   imageLightSpecularFrag,
   filterBaseVert,
-  filterBaseFrag
+  filterBaseFrag,
+  colorFieldBaseFrag
 };
 for (const key in defaultShaders) {
-  defaultShaders[key] = webgl2CompatibilityShader + defaultShaders[key];
+  defaultShaders[key] = webgl2CompatibilityShader + '\n' + defaultShaders[key];
 }
 
 function cpuFieldKind(value) {
@@ -940,6 +942,14 @@ class RendererGL extends Renderer3D {
     return true;
   }
 
+  supportsVideoUpload() {
+    return true;
+  }
+
+  textureNeedsRecreating(_texture) {
+    return false;
+  }
+
   viewport(w, h) {
     this._viewport = [0, 0, w, h];
     this.GL.viewport(0, 0, w, h);
@@ -1238,6 +1248,32 @@ class RendererGL extends Renderer3D {
       });
     }
     return this._baseComputeShader;
+  }
+
+  baseColorFieldShader() {
+    if (!this._baseColorFieldShader) {
+      // Reuses the filter vertex shader so that a field is drawn through the
+      // same (default) camera setup as filter()
+      this._baseColorFieldShader = new Shader(
+        this,
+        this._webGL2CompatibilityPrefix('vert', 'highp') +
+          defaultShaders.filterBaseVert,
+        this._webGL2CompatibilityPrefix('frag', 'highp') +
+          defaultShaders.colorFieldBaseFrag,
+        {
+          vertex: {},
+          fragment: {
+            'vec4 getColor': `(FieldInputs inputs) {
+              return vec4(0.0, 0.0, 0.0, 1.0);
+            }`
+          },
+          hookAliases: {
+            getColor: ['fieldColor']
+          }
+        }
+      );
+    }
+    return this._baseColorFieldShader;
   }
 
   _webGL2CompatibilityPrefix(shaderType, floatPrecision) {
@@ -2745,5 +2781,5 @@ export default rendererGL;
 export { RendererGL };
 
 if (typeof p5 !== 'undefined') {
-  rendererGL(p5, p5.prototype);
+  p5.registerAddon(rendererGL);
 }

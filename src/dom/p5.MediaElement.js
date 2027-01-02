@@ -435,7 +435,11 @@ class MediaElement extends Element {
    */
   autoplay(val) {
     const oldVal = this.elt.getAttribute('autoplay');
-    this.elt.setAttribute('autoplay', val);
+    if (val === false) {
+      this.elt.removeAttribute('autoplay');
+    } else {
+      this.elt.setAttribute('autoplay', '');
+    }
     // if we turned on autoplay
     if (val && !oldVal) {
       // bind method to this scope
@@ -891,7 +895,7 @@ class MediaElement extends Element {
    *
    * // Set isDone when playback ends.
    * function handleEnd() {
-   *   isDone = false;
+   *   isDone = true;
    * }
    */
   onended(callback) {
@@ -1762,5 +1766,5 @@ export default media;
 export { MediaElement };
 
 if (typeof p5 !== 'undefined') {
-  media(p5, p5.prototype);
+  p5.registerAddon(media);
 }

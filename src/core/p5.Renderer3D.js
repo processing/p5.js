@@ -571,13 +571,17 @@ export class Renderer3D extends Renderer {
 
   model(model, count) {
     count = count ?? this._instanceCountForDraw();
-    if (model.vertices.length > 0) {
+    if (model.vertices.length > 0 ||  model.parts.some(part => part.vertices.length > 0)) {
       if (this.geometryBuilder) {
         this.geometryBuilder.addRetained(model);
       } else {
-        if (!this.geometryInHash(model.gid)) {
-          model._edgesToVertices();
-          this._getOrMakeCachedBuffers(model);
+        for (const part of model.parts) {
+          if (!this.geometryInHash(part.gid)) {
+            if (part.edges.length > 0) {
+              part._edgesToVertices(this);
+            }
+            this._getOrMakeCachedBuffers(part);
+          }
         }
 
         this._drawGeometry(model, { count });
@@ -609,7 +613,6 @@ export class Renderer3D extends Renderer {
 
     if (
       this.states.fillColor &&
-      geometry.vertices.length >= 3 &&
       ![constants.LINES, constants.POINTS].includes(mode)
     ) {
       // draw every part. a geometry always has at least one part (the
@@ -617,6 +620,7 @@ export class Renderer3D extends Renderer {
       // fallback is needed. a part with no material state draws straight;
       // multi-material parts apply their own material around the draw.
       for (const part of geometry.parts) {
+        if (part.vertices.length < 3) continue;
         const state = part.partState;
         // fill/ambientColor/specularColor are arrays and texture is a p5.Image,
         // so they're truthy when set; shininess is a number where 0 is valid.
@@ -642,8 +646,12 @@ export class Renderer3D extends Renderer {
       }
     }
 
-    if (this.states.strokeColor && geometry.lineVertices.length >= 1) {
-      this._drawStrokes(geometry, { count });
+    if (this.states.strokeColor) {
+      for (const part of geometry.parts) {
+        if (part.lineVertices.length > 0) {
+          this._drawStrokes(part, { count });
+        }
+      }
     }
 
     this.buffers.user = [];
@@ -1161,6 +1169,27 @@ export class Renderer3D extends Renderer {
     this._drawingFilter = false;
     this.clearDepth();
     this.pop();
+    this.pop();
+  }
+
+  colorField(fieldShader) {
+    // Draws into whatever is currently being drawn to (the canvas, or the
+    // active framebuffer). Unlike filter(), nothing is read back from the
+    // target, so no intermediate framebuffer is needed.
+    const target = this.activeFramebuffer() || this;
+    this.push();
+    this.states.setValue('strokeColor', null);
+    // The plane is skipped when there's no fill color (e.g. after noFill())
+    this.fill(0);
+    target.filterCamera._resize();
+    this.setCamera(target.filterCamera);
+    this.resetMatrix();
+    this.clearDepth();
+    this.noLights();
+    this.shader(fieldShader);
+    this.plane(target.width, target.height);
+    // Don't let the full-screen plane affect geometry drawn afterwards
+    this.clearDepth();
     this.pop();
   }
 
@@ -1800,14 +1829,44 @@ export class Renderer3D extends Renderer {
     }
 
     const texture = this.textures.get(src);
-    if (texture) {
+    if (texture && !this.textureNeedsRecreating(texture)) {
       return texture;
+    }
+    if (texture) {
+      texture.remove();
+      this.textures.delete(src);
     }
 
     const tex = new Texture(this, src);
     this.textures.set(src, tex);
     return tex;
   }
+  
+  freeTexture(input){
+    if(!input) return;
+    if(input instanceof Framebuffer){
+      return;
+    }
+    const texture = this.textures.get(input);
+    if(texture){
+      texture.remove();
+      this.textures.delete(input);
+    }
+
+    // Also clean up derived environments
+    const diffused = this.diffusedTextures.get(input);
+    if(diffused){
+      diffused.remove()
+      this.diffusedTextures.delete(input);
+    }
+
+    const specular = this.specularTextures.get(input);
+    if(specular){
+      specular.remove()
+      this.specularTextures.delete(input)
+    }
+  }
+
 
   //////////////////////////////////////////////
   // Buffers
@@ -2718,6 +2777,13 @@ function renderer3D(p5, fn) {
    * @webgpu
    * @webgpuOnly
    * @param {Function} callback A function building a p5.strands compute shader.
+   * @param {Object} [scope] An optional scope object passed to .modify().
+   * @returns {p5.Shader} The compute shader.
+   */
+  /**
+   * @method buildComputeShader
+   * @param {Object} hooks An object specifying p5.strands hooks in WGSL.
+   * @param {Object} [scope] An optional scope object passed to .modify().
    * @returns {p5.Shader} The compute shader.
    */
   fn.buildComputeShader = function (cb, context) {
@@ -2960,5 +3026,5 @@ function renderer3D(p5, fn) {
 export default renderer3D;
 
 if (typeof p5 !== 'undefined') {
-  renderer3D(p5, p5.prototype);
+  p5.registerAddon(renderer3D);
 }

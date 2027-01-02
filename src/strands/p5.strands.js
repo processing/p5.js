@@ -18,7 +18,9 @@ import {
 import { generateShaderCode } from './strands_codegen';
 import {
   initGlobalStrandsAPI,
-  createShaderHooksFunctions
+  createShaderHooksFunctions,
+  installTemporaryProperty,
+  restoreTemporaryProperties
 } from './strands_api';
 import {
   createStrandsShaderNameMap,
@@ -55,16 +57,20 @@ function strands(p5, fn) {
    * @property {Object} renderer Renderer whose shader is being modified.
    * @property {Object} baseShader Base shader being modified in the current pass.
    * @property {Boolean} previousFES Previous value of `p5.disableFriendlyErrors`, restored after the pass.
-   * @property {Object} windowOverrides Original temporary hook targets saved from `window`.
-   * @property {Object} fnOverrides Original temporary hook targets saved from `p5.prototype`.
-   * @property {Object} graphicsOverrides Original temporary hook targets saved from `p5.Graphics.prototype`.
+   * @property {Array} tempProps Temporary property descriptors, restored newest first.
    * @property {Number} _noiseOctaves Noise octave override captured by `noiseDetail()`.
    * @property {Number} _noiseAmpFalloff Noise falloff override captured by `noiseDetail()`.
    * @property {Number} _randomSeed Random seed override captured by `randomSeed()`.
    * @property {Object} _builtinGlobals Cache of builtin-global uniform nodes for the current DAG.
    * @property {Map} sharedVariables Shared variable metadata that tracks vertex/fragment usage to decide whether each variable becomes a local declaration or a varying.
    * @property {Object} activeHook Hook currently being recorded, if any.
-   * @property {Boolean} _instanceIDUsedInFragment Whether fragment-stage code referenced `instanceID`, requiring it to be passed from the vertex shader to the fragment shader.
+   * @property {Object} stateScope Helper records and stack for the active hook, or `null`.
+   * @property {Number} conditionalDepth Current if/else nesting depth.
+   * @property {String} loopPhase Current loop phase: `'header'`, `'body'` or `null`.
+   * @property {Object} activeLoop Innermost `StrandsFor` whose body is being recorded, or `null`.
+   * @property {String} expressionOperand Current guarded expression operator, or `null`.
+   * @property {Object} failedHook First hook failure, `{ hookName, thrown }`, or `null`.
+   * @property {Boolean} _instanceIDUsedInFragment Whether fragment code needs `instanceID` from the vertex shader.
    * @property {Set} experimentalFeaturesUsed Experimental subject areas used inside the callback, warned about once FES is restored after the pass.
    */
 
@@ -122,15 +128,19 @@ function strands(p5, fn) {
     ctx.renderer = renderer;
     ctx.baseShader = baseShader;
     ctx.previousFES = p5.disableFriendlyErrors;
-    ctx.windowOverrides = {};
-    ctx.fnOverrides = {};
-    ctx.graphicsOverrides = {};
+    ctx.tempProps = [];
     ctx._noiseOctaves = null;
     ctx._noiseAmpFalloff = null;
     ctx._randomSeed = null;
     ctx._builtinGlobals = createBuiltinGlobalsCache(ctx.dag);
     ctx.sharedVariables = new Map();
     ctx.activeHook = undefined;
+    ctx.stateScope = null;
+    ctx.failedHook = null;
+    ctx.conditionalDepth = 0;
+    ctx.loopPhase = null;
+    ctx.activeLoop = null;
+    ctx.expressionOperand = null;
     ctx._instanceIDUsedInFragment = false;
     // Experimental subject areas used inside the callback, warned about once
     // the pass is done since FES is switched off while it runs (see below).
@@ -161,15 +171,19 @@ function strands(p5, fn) {
     ctx.renderer = null;
     ctx.baseShader = null;
     ctx.previousFES = p5.disableFriendlyErrors;
-    ctx.windowOverrides = {};
-    ctx.fnOverrides = {};
-    ctx.graphicsOverrides = {};
+    ctx.tempProps = [];
     ctx._noiseOctaves = null;
     ctx._noiseAmpFalloff = null;
     ctx._randomSeed = null;
     ctx._builtinGlobals = createBuiltinGlobalsCache(ctx.dag);
     ctx.sharedVariables = new Map();
     ctx.activeHook = undefined;
+    ctx.stateScope = null;
+    ctx.failedHook = null;
+    ctx.conditionalDepth = 0;
+    ctx.loopPhase = null;
+    ctx.activeLoop = null;
+    ctx.expressionOperand = null;
     ctx._instanceIDUsedInFragment = false;
     ctx.experimentalFeaturesUsed = new Set();
   }
@@ -179,27 +193,15 @@ function strands(p5, fn) {
    *
    * @private
    * @param {StrandsContext} ctx The strands context object.
+   * @return {Error[]} Errors from temporary writes that could not be undone.
    */
   function deinitStrandsContext(ctx) {
     p5.disableFriendlyErrors = ctx.previousFES;
-    for (const key in ctx.windowOverrides) {
-      window[key] = ctx.windowOverrides[key];
-    }
-    for (const key in ctx.fnOverrides) {
-      fn[key] = ctx.fnOverrides[key];
-    }
-    // Clean up the hooks temporarily installed on p5.Graphics.prototype (#8549)
-    const GraphicsProto = p5.Graphics?.prototype;
-    if (GraphicsProto) {
-      for (const key in ctx.graphicsOverrides) {
-        if (ctx.graphicsOverrides[key] === undefined) {
-          delete GraphicsProto[key];
-        } else {
-          GraphicsProto[key] = ctx.graphicsOverrides[key];
-        }
-      }
-    }
+    // Undo hooks, hook aliases and options.hook properties (incl. #8549's
+    // p5.Graphics.prototype entries) exactly, newest first.
+    const restoreErrors = restoreTemporaryProperties(ctx);
     resetTransientStrandsContext(ctx);
+    return restoreErrors;
   }
 
   const strandsContext = {};
@@ -237,9 +239,16 @@ function strands(p5, fn) {
     scope = {},
     options = {}
   ) {
-    const fnOverrides = {};
-    const windowOverrides = {};
-    const graphicsOverrides = {};
+    // Builds share one context, so reject a nested call before it touches it.
+    if (strandsContext.active) {
+      FES.userError(
+        'scope error',
+        "modify() can't be called while a p5.strands shader is being built."
+      );
+    }
+    // Report restore failures only after a successful build.
+    let modified;
+    let restoreErrors = [];
     try {
       if (
         shaderModifier instanceof Function ||
@@ -291,18 +300,38 @@ function strands(p5, fn) {
           for (const key of strandsContext.renderer._pInst[options.hook]
             ._properties) {
             const hookProp = strandsContext.renderer._pInst[options.hook][key];
-            fnOverrides[key] = fn[key];
-            fn[key] = hookProp;
-            windowOverrides[key] = window[key];
-            window[key] = hookProp;
-            graphicsOverrides[key] = p5.Graphics.prototype[key];
-            p5.Graphics.prototype[key] = hookProp;
+            installTemporaryProperty(strandsContext, fn, key, hookProp);
+            installTemporaryProperty(strandsContext, window, key, hookProp);
+            installTemporaryProperty(strandsContext, p5.Graphics.prototype, key, hookProp);
           }
+          // An optional shared instance of a registered Strands helper,
+          // created inside options.hook and installed for the callback.
+          if (options.globalInstance !== undefined) {
+            const instance =
+              typeof options.globalInstance === 'function'
+                ? options.globalInstance.call(strandsContext.renderer._pInst)
+                : undefined;
+            if (typeof instance?._installGlobal !== 'function') {
+              FES.userError(
+                'type error',
+                'options.globalInstance must be a function that returns a helper made by a registerStrandsState() factory.'
+              );
+            }
+            instance._installGlobal();
+          }
+        } else if (options.globalInstance !== undefined) {
+          FES.userError(
+            'type error',
+            'options.globalInstance needs options.hook, the hook its shared instance is created in.'
+          );
         }
         if (strandsContext.renderer?._pInst?._runStrandsInGlobalMode) {
           withTempGlobalMode(strandsContext.renderer._pInst, strandsCallback);
         } else {
           strandsCallback();
+        }
+        if (strandsContext.failedHook !== null) {
+          throw strandsContext.failedHook.thrown;
         }
         if (options.hook) strandsContext.renderer._pInst[options.hook].end();
         if (strandsContext.activeHook) {
@@ -329,22 +358,12 @@ function strands(p5, fn) {
             : undefined;
 
         // Call modify with the generated hooks object
-        const modified = oldModify.call(this, hooksObject);
+        modified = oldModify.call(this, hooksObject);
         if (cpuIR) modified._cpuIR = cpuIR;
-        return modified;
       } else {
-        return oldModify.call(this, shaderModifier);
+        modified = oldModify.call(this, shaderModifier);
       }
     } finally {
-      for (const key in fnOverrides) {
-        fn[key] = fnOverrides[key];
-      }
-      for (const key in windowOverrides) {
-        window[key] = windowOverrides[key];
-      }
-      for (const key in graphicsOverrides) {
-        p5.Graphics[key] = graphicsOverrides[key];
-      }
       // FES is switched off while the callback runs, so experimental features
       // used inside it can't warn on the spot. They record their subject area
       // instead, and we warn once FES has been restored by deinit below.
@@ -352,11 +371,15 @@ function strands(p5, fn) {
         ...strandsContext.experimentalFeaturesUsed
       ];
       // Reset the strands runtime context
-      deinitStrandsContext(strandsContext);
+      restoreErrors = deinitStrandsContext(strandsContext);
       for (const subjectArea of experimentalFeaturesUsed) {
         warnExperimental(p5, this._renderer?._pInst, subjectArea);
       }
     }
+    if (restoreErrors.length > 0) {
+      throw restoreErrors[0];
+    }
+    return modified;
   };
 }
 
@@ -1039,6 +1062,46 @@ if (typeof p5 !== 'undefined') {
  *   fill('yellow');
  *   circle(0, 0, 150);
  *   filter(myShader);
+ * }
+ */
+
+/**
+ * @typedef {Object} FieldColorHook
+ * @property {any} texCoord
+ * @property {function(): undefined} begin
+ * @property {function(): undefined} end
+ * @property {function(color: any): void} set
+ */
+
+/**
+ * @property {FieldColorHook} fieldColor
+ * @description
+ * A shader hook block that sets the color for each pixel in a color field shader. This hook can be used inside <a href="#/p5/buildColorFieldShader">`buildColorFieldShader()`</a> to control the output color for each pixel.
+ *
+ * `fieldColor` has the following property:
+ * - `texCoord`: a two-component vector representing the position of the pixel on the canvas, with `x` and `y` each between 0 and 1.
+ *
+ * Call `.set()` on the hook with a vector with four components (red, green, blue, alpha) to update the final color.
+ *
+ * This hook is available in:
+ * - <a href="#/p5/buildColorFieldShader">`buildColorFieldShader()`</a>
+ *
+ * @example
+ * let myField;
+ * function setup() {
+ *   createCanvas(200, 200, WEBGL);
+ *   myField = buildColorFieldShader(stripes);
+ * }
+ *
+ * function stripes() {
+ *   fieldColor.begin();
+ *   let x = fieldColor.texCoord.x;
+ *   fieldColor.set(mix([1, 0.8, 0, 1], [0.2, 0, 0.6, 1], sin(x * 20) / 2 + 0.5));
+ *   fieldColor.end();
+ * }
+ *
+ * function draw() {
+ *   colorField(myField);
  * }
  */
 
