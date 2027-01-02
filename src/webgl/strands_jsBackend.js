@@ -17,6 +17,7 @@ function shouldCreateTemp(dag, nodeID) {
   const nodeType = dag.nodeTypes[nodeID];
   if (nodeType !== NodeType.OPERATION) return false;
   if (dag.baseTypes[nodeID] === BaseType.SAMPLER2D) return false;
+  if (dag.opCodes[nodeID] === OpCode.Unary.SNAPSHOT) return true;
   const uses = dag.usedBy[nodeID] || [];
   return uses.length > 1;
 }
@@ -1060,6 +1061,9 @@ function emitExpression(g, dag, nodeID, borrowVector = false) {
         throw new Error(
           'Unsupported member access in the CPU compute fallback.'
         );
+      }
+      if (node.opCode === OpCode.Unary.SNAPSHOT) {
+        return emitExpression(g, dag, node.dependsOn[0]);
       }
       if (node.opCode === OpCode.Unary.SWIZZLE) {
         const parent = emitExpression(g, dag, node.dependsOn[0], true);
