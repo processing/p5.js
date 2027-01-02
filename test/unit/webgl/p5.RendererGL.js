@@ -2298,6 +2298,348 @@ void main() {
     });
   });
 
+  suite('fill() and stroke() with p5.Color objects', function () {
+    // fill() and stroke() save the RGBA array for each color's values and
+    // reuse it for any color with the same values. These tests check that the
+    // reused values always match the color's current values, that arrays are
+    // never shared, and that the number of saved results stays limited.
+    // _getRGBA() does the conversion, so spying on it shows when a color is
+    // converted again and when the saved result is reused.
+    //
+    // setRed(), setGreen() and setBlue() always use the sketch's RGB ranges
+    // (0 to 255 by default). setAlpha() uses the range of the color's own
+    // mode, which is 0 to 1 for HSB colors.
+    const setters = [
+      ['setRed', 10],
+      ['setGreen', 200],
+      ['setBlue', 30],
+      ['setAlpha', 0.4]
+    ];
+
+    afterEach(function () {
+      vi.restoreAllMocks();
+    });
+
+    for (const [method, state] of [
+      ['fill', 'curFillColor'],
+      ['stroke', 'curStrokeColor']
+    ]) {
+      suite(`${method}()`, function () {
+        const current = () => myp5._renderer.states[state];
+
+        beforeEach(function () {
+          myp5.createCanvas(10, 10, myp5.WEBGL);
+        });
+
+        test('the same color again gives equal values in a new array', function () {
+          myp5.colorMode(myp5.HSB);
+          const c = myp5.color(200, 80, 90);
+          const convert = vi.spyOn(c, '_getRGBA');
+          myp5[method](c);
+          const first = current();
+          myp5[method](c);
+          // Converted once, then reused
+          expect(convert).toHaveBeenCalledTimes(1);
+          assert.deepEqual(current(), first);
+          assert.deepEqual(current(), c._array);
+          assert.notStrictEqual(current(), first);
+        });
+
+        for (const [setter, value] of setters) {
+          test(`a color changed with ${setter}() is converted again`, function () {
+            myp5.colorMode(myp5.HSB);
+            const c = myp5.color(200, 80, 90);
+            myp5[method](c);
+            const before = current().slice();
+            c[setter](value);
+            const convert = vi.spyOn(c, '_getRGBA');
+            myp5[method](c);
+            expect(convert).toHaveBeenCalledTimes(1);
+            assert.deepEqual(current(), c._array);
+            assert.notDeepEqual(current(), before);
+          });
+        }
+
+        test('changing the state array does not change later calls', function () {
+          myp5.colorMode(myp5.HSB);
+          const c = myp5.color(200, 80, 90);
+          myp5[method](c);
+          current()[0] = 0.123;
+          myp5[method](c);
+          assert.deepEqual(current(), c._array);
+        });
+
+        test('push() and pop() restore the earlier values', function () {
+          myp5.colorMode(myp5.HSB);
+          const a = myp5.color(200, 80, 90);
+          const b = myp5.color(20, 50, 50);
+          myp5[method](a);
+          const aBefore = current().slice();
+          myp5.push();
+          myp5[method](b);
+          assert.deepEqual(current(), b._array);
+          a.setAlpha(0.5);
+          myp5.pop();
+          // pop() restores the values from when fill()/stroke() was called
+          assert.deepEqual(current(), aBefore);
+          myp5[method](a);
+          assert.deepEqual(current(), a._array);
+          assert.equal(current()[3], 0.5);
+        });
+
+        test('works with custom color ranges', function () {
+          myp5.colorMode(myp5.HSB, 1);
+          const c = myp5.color(0.5, 0.8, 0.9, 0.5);
+          myp5[method](c);
+          assert.deepEqual(current(), c._array);
+          // Changing the mode after the color is made doesn't change it
+          myp5.colorMode(myp5.RGB);
+          myp5[method](c);
+          assert.deepEqual(current(), c._array);
+          myp5.colorMode(myp5.HSB, 1);
+          c.setAlpha(0.25);
+          myp5[method](c);
+          assert.closeTo(current()[3], 0.25, 1e-9);
+        });
+
+        test('a gray color is reused when a setter keeps its values', function () {
+          myp5.colorMode(myp5.HSB);
+          const c = myp5.color(0, 0, 50);
+          const convert = vi.spyOn(c, '_getRGBA');
+          myp5[method](c);
+          // Setting red to the value it already has (half of 255) converts
+          // the color to RGB and back. That replaces its internal color object
+          // but leaves the same values, so the saved result is still valid.
+          const internalBefore = c._color;
+          c.setRed(127.5);
+          assert.notStrictEqual(c._color, internalBefore);
+          assert.deepEqual(c._color.coords, [0, 0, 50]);
+          myp5[method](c);
+          expect(convert).toHaveBeenCalledTimes(1);
+          assert.deepEqual(current(), c._array);
+        });
+
+        test('a color with a NaN value is reused', function () {
+          myp5.colorMode(myp5.HSB);
+          const c = myp5.color(NaN, 0, 50);
+          assert.isTrue(Number.isNaN(c._color.coords[0]));
+          const convert = vi.spyOn(c, '_getRGBA');
+          myp5[method](c);
+          myp5[method](c);
+          // NaN never equals itself, but a Map still finds a NaN key, and the
+          // saved values are compared with Object.is(), which treats NaN as
+          // equal to NaN, so it still matches
+          expect(convert).toHaveBeenCalledTimes(1);
+          assert.deepEqual(current(), c._array);
+        });
+
+        test('new colors with the same values reuse the conversion', function () {
+          const convert = vi.spyOn(p5.Color.prototype, '_getRGBA');
+          myp5.colorMode(myp5.HSB);
+          // All of these make a new p5.Color with the same values
+          myp5[method](200, 80, 90);
+          myp5[method](200, 80, 90);
+          myp5[method]([200, 80, 90]);
+          myp5[method](myp5.color(200, 80, 90));
+          // Different values
+          myp5[method]('hsl(30, 100%, 50%)');
+          myp5[method]('hsl(30, 100%, 50%)');
+          expect(convert).toHaveBeenCalledTimes(2);
+          convert.mockRestore();
+          assert.deepEqual(current(), myp5.color('hsl(30, 100%, 50%)')._array);
+          myp5[method](200, 80, 90);
+          assert.deepEqual(current(), myp5.color(200, 80, 90)._array);
+        });
+
+        test('RGB colors skip the cache', function () {
+          // Their RGBA array is a copy of their values, which is cheaper
+          // than a lookup
+          const cache = myp5._renderer._colorRGBACache;
+          cache.clear();
+          const c = myp5.color(10, 20, 30);
+          for (const args of [[10, 20, 30], ['#ff8800'], [c], [c]]) {
+            myp5[method](...args);
+            assert.deepEqual(current(), myp5.color(...args)._array);
+          }
+          assert.equal(cache.size, 0);
+        });
+
+        test('colors that share a cache key stay separate', function () {
+          // The key adds the values together with different weights, so two
+          // colors can share it when more than one value differs, or when a
+          // value differs by less than the key's rounding. Each pair here
+          // shares a key.
+          myp5.colorMode(myp5.HSB);
+          const pairs = [
+            [[1, 0, 50], [0, 0.001, 50]],
+            [[100, 50, 50], [100.00000001, 50, 50]],
+            [[100, 50, 50], [100, 50.00000000001, 50]],
+            [[100, 50, 50], [100, 50, 50.00000000000001]],
+            [[100, 50, 100, 1], [100, 50, 100, 1 - 2 ** -53]]
+          ];
+          const cache = myp5._renderer._colorRGBACache;
+          for (const [aArgs, bArgs] of pairs) {
+            cache.clear();
+            const a = myp5.color(...aArgs);
+            const b = myp5.color(...bArgs);
+            assert.notDeepEqual(a._array, b._array);
+            for (const c of [a, b, a, b]) {
+              myp5[method](c);
+              assert.deepEqual(current(), c._array);
+            }
+            // Both used the same entry
+            assert.equal(cache.size, 1);
+          }
+        });
+
+        test('the same numbers in different color modes do not match', function () {
+          myp5.colorMode(myp5.HSB);
+          myp5[method](200, 80, 90);
+          const hsb = current().slice();
+          myp5.colorMode(myp5.HSL);
+          myp5[method](200, 80, 90);
+          assert.deepEqual(current(), myp5.color(200, 80, 90)._array);
+          assert.notDeepEqual(current(), hsb);
+        });
+
+        test('keeps at most 1000 results and drops the least recently used', function () {
+          const cache = myp5._renderer._colorRGBACache;
+          cache.clear();
+          myp5.colorMode(myp5.HSB);
+          const hue = i => i * 0.25;
+          // Fill the cache. Color 0 is the oldest.
+          for (let i = 0; i < 1000; i++) myp5[method](hue(i), 50, 50);
+          assert.equal(cache.size, 1000);
+          // Using color 0 again makes color 1 the oldest instead
+          myp5[method](hue(0), 50, 50);
+          // A new color then drops the 100 oldest, colors 1 to 100
+          myp5[method](hue(1000), 50, 50);
+          assert.equal(cache.size, 901);
+          const convert = vi.spyOn(p5.Color.prototype, '_getRGBA');
+          myp5[method](hue(0), 50, 50);
+          expect(convert).toHaveBeenCalledTimes(0);
+          myp5[method](hue(1), 50, 50);
+          expect(convert).toHaveBeenCalledTimes(1);
+          convert.mockRestore();
+          assert.deepEqual(current(), myp5.color(hue(1), 50, 50)._array);
+          for (let i = 0; i < 2000; i++) {
+            myp5[method](hue(2000 + i), 50, 50);
+            assert.isAtMost(cache.size, 1000);
+          }
+        });
+
+        test('separate sketches using the same color stay correct', async function () {
+          let other;
+          new p5(function (p) {
+            p.setup = function () {
+              p.createCanvas(10, 10, p.WEBGL);
+              other = p;
+            };
+          });
+          await vi.waitFor(() => {
+            if (other === undefined) throw new Error('not ready');
+          });
+          try {
+            myp5.colorMode(myp5.HSB);
+            const c = myp5.color(200, 80, 90);
+            myp5[method](c);
+            other[method](c);
+            const otherBefore = other._renderer.states[state].slice();
+            c.setAlpha(0.5);
+            myp5[method](c);
+            assert.deepEqual(current(), c._array);
+            // The other sketch keeps its values until it is called again
+            assert.deepEqual(other._renderer.states[state], otherBefore);
+            other[method](c);
+            assert.deepEqual(other._renderer.states[state], c._array);
+          } finally {
+            other.remove();
+          }
+        });
+      });
+    }
+
+    suite('vertex colors', function () {
+      beforeEach(function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        myp5.colorMode(myp5.HSB);
+      });
+
+      test('built geometry keeps the colors it was made with', function () {
+        const c = myp5.color(200, 80, 90);
+        const first = myp5.buildGeometry(() => {
+          myp5.fill(c);
+          myp5.plane(10, 10);
+        });
+        const firstColors = first.vertexColors.slice();
+        c.setAlpha(0.5);
+        const second = myp5.buildGeometry(() => {
+          myp5.fill(c);
+          myp5.plane(10, 10);
+        });
+        assert.deepEqual(first.vertexColors, firstColors);
+        assert.equal(second.vertexColors[3], 0.5);
+        assert.equal(first.vertexColors[3], 1);
+      });
+
+      test('a color changed between shapes in one geometry', function () {
+        const c = myp5.color(200, 80, 90);
+        const geom = myp5.buildGeometry(() => {
+          myp5.fill(c);
+          myp5.plane(10, 10);
+          c.setAlpha(0.5);
+          myp5.fill(c);
+          myp5.translate(20, 0);
+          myp5.plane(10, 10);
+        });
+        const half = geom.vertexColors.length / 2;
+        const alphas = [];
+        for (let i = 3; i < geom.vertexColors.length; i += 4) {
+          alphas.push(geom.vertexColors[i]);
+        }
+        assert.deepEqual(alphas, [
+          ...new Array(half / 4).fill(1),
+          ...new Array(half / 4).fill(0.5)
+        ]);
+      });
+
+      test('strokes keep the color they were drawn with', function () {
+        // rect() draws stored geometry with no stroke colors of its own, so
+        // its outline uses curStrokeColor, the array stroke() sets.
+        // (Shapes like line() store the p5.Color on each vertex instead.)
+        myp5.createCanvas(20, 20, myp5.WEBGL);
+        // A new canvas resets colorMode()
+        myp5.colorMode(myp5.HSB);
+        myp5.background(255);
+        myp5.noFill();
+        myp5.strokeWeight(2);
+        myp5.rectMode(myp5.CENTER);
+        const c = myp5.color(0, 100, 100); // red
+        myp5.stroke(c);
+        myp5.rect(0, -5, 16, 6);
+        assert.isFalse(myp5._renderer._useLineColor);
+        c.setRed(0);
+        c.setBlue(255); // now blue
+        myp5.stroke(c);
+        myp5.rect(0, 5, 16, 6);
+        // Top edges of the two rectangles
+        assert.deepEqual(myp5.get(10, 2), [255, 0, 0, 255]);
+        assert.deepEqual(myp5.get(10, 12), [0, 0, 255, 255]);
+      });
+
+      test('fill is restored correctly after buildGeometry()', function () {
+        const c = myp5.color(200, 80, 90);
+        myp5.fill(c);
+        myp5.buildGeometry(() => {
+          c.setAlpha(0.5);
+          myp5.plane(10, 10);
+        });
+        assert.deepEqual(myp5._renderer.states.curFillColor, c._array);
+        assert.equal(myp5._renderer.states.curFillColor[3], 0.5);
+      });
+    });
+  });
+
   suite('color interpolation', function () {
     test('strokes should interpolate colors between vertices', function () {
       myp5.createCanvas(512, 4, myp5.WEBGL);

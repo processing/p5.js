@@ -15,6 +15,7 @@ import { GeometryBufferCache } from '../webgl/GeometryBufferCache';
 import { filterParamDefaults } from '../image/const';
 import { PrimitiveToVerticesConverter } from '../shape/custom_shapes';
 import { Color } from '../color/p5.Color';
+import { RGB } from '../color/color_constants';
 import { Element } from '../dom/p5.Element';
 import { Framebuffer } from '../webgl/p5.Framebuffer';
 import { DataArray } from '../webgl/p5.DataArray';
@@ -27,6 +28,11 @@ import { getStrokeDefs } from '../webgl/enums';
 import { markExperimental } from '../core/experimental';
 
 const { STROKE_CAP_ENUM, STROKE_JOIN_ENUM } = getStrokeDefs(() => '');
+
+// The most RGBA conversions each renderer keeps, and how many of the least
+// recently used ones are removed together once it is full. See _colorToRGBA().
+const COLOR_CACHE_SIZE = 1000;
+const COLOR_CACHE_EVICT = 100;
 
 export class Renderer3D extends Renderer {
   constructor(pInst, w, h, isMainCanvas, elt) {
@@ -128,6 +134,10 @@ export class Renderer3D extends Renderer {
     this.states.curSpecularColor = [0, 0, 0, 0];
     this.states.curEmissiveColor = [0, 0, 0, 0];
     this.states.curStrokeColor = [0, 0, 0, 1];
+
+    // RGBA arrays for colors passed to fill() and stroke(). See
+    // _colorToRGBA().
+    this._colorRGBACache = new Map();
 
     this.states.curBlendMode = constants.BLEND;
 
@@ -946,7 +956,7 @@ export class Renderer3D extends Renderer {
     //see material.js for more info on color blending in webgl
     // const color = fn.color.apply(this._pInst, arguments);
     const color = this.states.fillColor;
-    this.states.setValue('curFillColor', color._array);
+    this.states.setValue('curFillColor', this._colorToRGBA(color));
     this.states.setValue('drawMode', constants.FILL);
     this.states.setValue('_useNormalMaterial', false);
     this.states.setValue('_tex', null);
@@ -980,7 +990,60 @@ export class Renderer3D extends Renderer {
   stroke(...args) {
     super.stroke(...args);
     // const color = fn.color.apply(this._pInst, arguments);
-    this.states.setValue('curStrokeColor', this.states.strokeColor._array);
+    const color = this.states.strokeColor;
+    this.states.setValue('curStrokeColor', this._colorToRGBA(color));
+  }
+
+  // Returns the color as an RGBA array with values from 0 to 1. Converting a
+  // color that isn't in RGB mode is slow, so results are saved by the color's
+  // values, which also lets new p5.Color objects with the same values reuse
+  // them. RGB colors only need a copy of their values, which is cheaper than
+  // looking up a saved result, so they skip this. Changing a color with
+  // setRed(), setAlpha() etc. changes its values, so it never matches an
+  // outdated result. Once there are COLOR_CACHE_SIZE results, the
+  // COLOR_CACHE_EVICT least recently used ones are removed. A copy is
+  // returned each time so no two states share the same array.
+  _colorToRGBA(color) {
+    if (color.mode === RGB) {
+      return color._array;
+    }
+    const { space, coords, alpha } = color._color;
+    const [c0, c1, c2] = coords;
+    // A number is much faster to look up than a string of the values. Two
+    // colors can give the same number, so the values are compared below too.
+    const key = c0 + c1 * 1e3 + c2 * 1e6 + alpha * 1e9;
+    const cache = this._colorRGBACache;
+    let entry = cache.get(key);
+    if (entry === undefined) {
+      if (cache.size >= COLOR_CACHE_SIZE) {
+        // A Map keeps keys in the order they were added, so the first ones
+        // are the least recently used. Removing several at once is much
+        // faster than removing one on every call.
+        let count = COLOR_CACHE_EVICT;
+        for (const oldKey of cache.keys()) {
+          cache.delete(oldKey);
+          if (--count === 0) break;
+        }
+      }
+    } else {
+      // Remove it so it is added again at the end, as the most recently used
+      cache.delete(key);
+    }
+    // Object.is() is used instead of === because a value can be NaN, which
+    // is never === to itself
+    if (
+      entry === undefined ||
+      entry.space !== space ||
+      !Object.is(entry.c0, c0) ||
+      !Object.is(entry.c1, c1) ||
+      !Object.is(entry.c2, c2) ||
+      !Object.is(entry.alpha, alpha)
+    ) {
+      // Not saved yet, or a different color that gave the same number
+      entry = { space, c0, c1, c2, alpha, rgba: color._array };
+    }
+    cache.set(key, entry);
+    return entry.rgba.slice();
   }
 
   getCommonVertexProperties() {
