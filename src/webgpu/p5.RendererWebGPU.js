@@ -430,7 +430,7 @@ function rendererWebGPU(p5, fn) {
         }
 
         const { stride } = this._schema;
-        if (index < 0 || index >= this.length) {
+        if (!Number.isInteger(index) || index < 0 || index >= this.length) {
           throw new Error(
             `set() index ${index} is out of bounds for this buffer ` +
               `(buffer holds ${this.length} elements)`
@@ -454,7 +454,7 @@ function rendererWebGPU(p5, fn) {
           throw new Error('set() expects a number for this float buffer');
         }
 
-        if (index < 0 || index >= this.length) {
+        if (!Number.isInteger(index) || index < 0 || index >= this.length) {
           throw new Error(
             `set() index ${index} is out of bounds for this buffer ` +
               `(buffer holds ${this.length} floats)`

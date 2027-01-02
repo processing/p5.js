@@ -956,6 +956,8 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
 
       expect(() => buf.set(1, { x: 9 })).to.throw(/out of bounds/);
       expect(() => buf.set(-1, { x: 9 })).to.throw(/out of bounds/);
+      expect(() => buf.set(0.5, { x: 9 })).to.throw(/out of bounds/);
+      expect(() => buf.set(NaN, { x: 9 })).to.throw(/out of bounds/);
     });
 
     test('struct update() rejects arrays longer than the buffer length', function () {
