@@ -17,6 +17,8 @@ import { RGB, RGBA } from '../color/color_constants';
 import { Image } from '../image/p5.Image';
 import { glslBackend } from './strands_glslBackend';
 import { getShaderHookTypes } from './shaderHookUtils';
+import { cpuStorageTextureFor } from './cpuStorageTexture';
+import { runCpuCompute } from './strands_jsBackend';
 
 import filterBaseVert from './shaders/filters/base.vert';
 import lightingShader from './shaders/lighting.glsl';
@@ -61,6 +63,302 @@ const defaultShaders = {
 };
 for (const key in defaultShaders) {
   defaultShaders[key] = webgl2CompatibilityShader + '\n' + defaultShaders[key];
+}
+
+function cpuFieldKind(value) {
+  if (typeof value === 'number') return 'number';
+  if (Array.isArray(value)) return 'array';
+  if (value?.isVector) return 'vector';
+  if (value?.isColor) return 'color';
+  return null;
+}
+
+function cpuFieldKindLabel(kind) {
+  if (kind === 'vector') return 'a p5.Vector';
+  if (kind === 'color') return 'a p5.Color';
+  if (kind === 'array') return 'an array';
+  if (kind === 'number') return 'a number';
+  return 'a missing or unsupported value';
+}
+
+function checkCpuStructKinds(schema, data, method) {
+  data.forEach((item, i) => {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) {
+      throw new Error(`${method}() element ${i} must be a plain object.`);
+    }
+    for (const field of schema.fields) {
+      const actualKind = cpuFieldKind(item[field.name]);
+      if (actualKind === field.kind) continue;
+      let message =
+        `${method}() element ${i} field "${field.name}": expected ` +
+        `${cpuFieldKindLabel(field.kind)}, got ${cpuFieldKindLabel(actualKind)}.`;
+      if (field.kind === 'vector' && actualKind === 'array') {
+        message +=
+          ' Pass the array to createVector() first, e.g. createVector(array).';
+      }
+      throw new Error(message);
+    }
+  });
+}
+
+function checkCpuStructShape(schema, data, method) {
+  data.forEach((item, i) => {
+    const keys = Object.keys(item);
+    if (keys.length !== schema.fields.length) {
+      throw new Error(`${method}() element ${i} has ${keys.length} fields, expected ${schema.fields.length}.`);
+    }
+  });
+  checkCpuStructKinds(schema, data, method);
+  data.forEach((item, i) => {
+    for (const field of schema.fields) {
+      const value = item[field.name];
+      const dim = Array.isArray(value) ? value.length
+        : value?.isVector ? (value.dimensions ?? 3)
+        : value?.isColor ? 4 : 1;
+      if (dim !== field.dim) {
+        throw new Error(`${method}() element ${i} field "${field.name}": expected dim ${field.dim}, got ${dim}.`);
+      }
+    }
+  });
+}
+
+// Copies one struct element, cloning vector fields because the shader helpers
+// write to vector components in place. When a schema is given, vector fields
+// are padded/truncated to the schema dimension so the CPU compute helpers can
+// assume every stored vector has exactly field.dim components.
+function cloneCpuStructElement(item, schema = null) {
+  if (item === null || typeof item !== 'object') return item;
+  const out = { ...item };
+  for (const [key, value] of Object.entries(out)) {
+    if (value?.isVector) {
+      out[key] = value.copy();
+      const field = schema?.fields.find(f => f.name === key);
+      if (field) {
+        const values = out[key].values;
+        while (values.length < field.dim) values.push(0);
+        values.length = field.dim;
+      }
+    }
+  }
+  return out;
+}
+
+function cloneCpuStructArray(items, schema = null) {
+  return items.map(item => cloneCpuStructElement(item, schema));
+}
+
+// CPU counterpart of the WebGPU `StorageBuffer`: holds data as plain JS
+// values (typed arrays for number lists, arrays of objects for structs) so
+// compute shaders can run without a GPU.
+class CpuStorageBuffer {
+  constructor(
+    data,
+    renderer,
+    schema = null,
+    arrayType = Float32Array,
+    length = null
+  ) {
+    this._isStorageBuffer = true;
+    this.data = data;
+    this.length = length ?? data.length;
+    this._renderer = renderer;
+    this._schema = schema;
+    // Struct buffers are always packed as floats
+    this._arrayType = schema !== null ? Float32Array : arrayType;
+
+    // Bumped on every mutation so data textures re-upload.
+    this._cpuVersion = 0;
+  }
+
+  update(data) {
+    if (this._schema !== null) {
+      // Buffer was created with a struct array
+      if (
+        !Array.isArray(data) ||
+        data.length === 0 ||
+        typeof data[0] !== 'object' ||
+        Array.isArray(data[0])
+      ) {
+        throw new Error(
+          'update() expects an array of objects matching the original struct format'
+        );
+      }
+
+      const newSchema = this._renderer._inferStructSchema(data[0]);
+      checkCpuStructKinds(this._schema, data, 'update');
+      const sameShape =
+        newSchema.fields.length === this._schema.fields.length &&
+        newSchema.fields.every((f, i) => {
+          const o = this._schema.fields[i];
+          return f.name === o.name && f.dim === o.dim && f.kind === o.kind;
+        });
+
+      if (!sameShape) {
+        throw new Error(
+          `update() data structure doesn't match the original.\n` +
+            `  Expected: ${JSON.stringify(this._schema, null, 2)}\n` +
+            `  Got:      ${JSON.stringify(newSchema, null, 2)}`
+        );
+      }
+
+      if (data.length > this.length) {
+        throw new Error(
+          `update() data length (${data.length}) exceeds buffer length (${this.length})`
+        );
+      }
+      this.data = cloneCpuStructArray(data, this._schema);
+      this._cpuVersion += 1;
+    } else {
+      // Buffer was created with a number array
+      const ArrayType = this._arrayType;
+      let typedData;
+      if (data instanceof ArrayType) {
+        typedData = data.slice();
+      } else if (Array.isArray(data)) {
+        typedData = new ArrayType(data);
+      } else {
+        throw new Error(
+          `update() expects a ${ArrayType.name} or array of numbers for this buffer`
+        );
+      }
+
+      if (typedData.length > this.length) {
+        throw new Error(
+          `update() data (${typedData.length}) exceeds buffer length (${this.length})`
+        );
+      }
+      this.data = typedData;
+      this._cpuVersion += 1;
+    }
+  }
+
+  async read() {
+    if (this._schema !== null) {
+      return this.data.map(item => cloneCpuStructElement(item));
+    }
+    return this.data.slice();
+  }
+
+  set(index, value) {
+    if (index < 0 || index >= this.length) {
+      throw new Error(
+        `set() index ${index} is out of bounds for this buffer (length ${this.length})`
+      );
+    }
+    if (this._schema !== null) {
+      // buffer was created with an array of structs
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+        throw new Error(
+          'set() expects a plain object matching the original struct format for this buffer'
+        );
+      }
+      checkCpuStructShape(this._schema, [value], 'set');
+      this.data[index] = cloneCpuStructElement(value);
+      this._cpuVersion += 1;
+    } else {
+      // buffer was created with a float array
+      if (typeof value !== 'number') {
+        throw new Error('set() expects a number for this float buffer');
+      }
+      this.data[index] = value;
+      this._cpuVersion += 1;
+    }
+  }
+}
+
+// CPU counterpart of the WebGPU `StorageList`: a variable-length list that
+// compute shaders can `push()` to. Backed by a plain JS array.
+class CpuStorageList {
+  constructor(maxCapacity, schema = null, initialItems = []) {
+    this._isStorageList = true;
+    this._isCpuStorage = true;
+    this.maxCapacity = maxCapacity;
+    this._schema = schema;
+    if (schema) {
+      checkCpuStructKinds(schema, initialItems, 'createStorageList');
+    }
+    this.items = initialItems.map(item =>
+      cloneCpuStructElement(item, schema)
+    );
+    this._cpuVersion = 0;
+  }
+
+  get data() {
+    return this.items;
+  }
+
+  get length() {
+    return this.items.length;
+  }
+
+  clear() {
+    this.items.length = 0;
+    this._cpuVersion += 1;
+  }
+
+  push(element) {
+    if (this.items.length >= this.maxCapacity) {
+      throw new Error(`StorageList is full (maxCapacity: ${this.maxCapacity})`);
+    }
+    if (this._schema) {
+      if (
+        typeof element !== 'object' ||
+        element === null ||
+        Array.isArray(element)
+      ) {
+        throw new Error(
+          'StorageList.push() expects a plain object matching the list schema.'
+        );
+      }
+      checkCpuStructShape(this._schema, [element], 'push');
+      this.items.push(cloneCpuStructElement(element));
+      this._cpuVersion += 1;
+    } else {
+      if (typeof element !== 'number') {
+        throw new Error('Float StorageList.push() expects a number');
+      }
+      this.items.push(element);
+      this._cpuVersion += 1;
+    }
+  }
+
+  update(data) {
+    if (this._schema) {
+      if (
+        !Array.isArray(data) ||
+        data.length === 0 ||
+        typeof data[0] !== 'object'
+      ) {
+        throw new Error(
+          'update() expects an array of objects matching the list schema'
+        );
+      }
+      if (data.length > this.maxCapacity) {
+        throw new Error(
+          `update() data length ${data.length} exceeds maxCapacity ${this.maxCapacity}`
+        );
+      }
+      checkCpuStructShape(this._schema, data, 'update');
+      this.items = data.map(item => cloneCpuStructElement(item, this._schema));
+      this._cpuVersion += 1;
+    } else {
+      const items = Array.from(data);
+      if (items.length > this.maxCapacity) {
+        throw new Error(
+          `update() data length ${items.length} exceeds maxCapacity ${this.maxCapacity}`
+        );
+      }
+      this.items = items;
+      this._cpuVersion += 1;
+    }
+  }
+
+  async read() {
+    if (this._schema) {
+      return this.items.map(item => cloneCpuStructElement(item));
+    }
+    return new Float32Array(this.items);
+  }
 }
 
 /**
@@ -109,6 +407,10 @@ class RendererGL extends Renderer3D {
 
     this._cachedBlendMode = undefined;
     this.strandsBackend = glslBackend;
+
+    // Storage buffers for compute shaders
+    this._storageBuffers = new Set();
+    this._warnedCpuFallback = false;
   }
 
   setupContext() {
@@ -360,9 +662,11 @@ class RendererGL extends Renderer3D {
 
   _beforeDrawText() {
     this.GL.pixelStorei(this.GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    this._unpackPremultiplyAlpha = false;
   }
   _afterDrawText() {
     this.GL.pixelStorei(this.GL.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    this._unpackPremultiplyAlpha = true;
   }
 
   //////////////////////////////////////////////
@@ -468,6 +772,7 @@ class RendererGL extends Renderer3D {
       // they match the way we render colors. This will make framebuffer textures
       // be encoded the same way as textures from everything else.
       gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      this._unpackPremultiplyAlpha = true;
       this._viewport = this.drawingContext.getParameter(
         this.drawingContext.VIEWPORT
       );
@@ -934,6 +1239,17 @@ class RendererGL extends Renderer3D {
     return this._baseFilterShader;
   }
 
+  baseComputeShader() {
+    if (!this._baseComputeShader) {
+      this._baseComputeShader = new Shader(this, 'void main() {}', {
+        compute: {
+          'void iteration': '(ivec3 index) {}'
+        }
+      });
+    }
+    return this._baseComputeShader;
+  }
+
   baseColorFieldShader() {
     if (!this._baseColorFieldShader) {
       // Reuses the filter vertex shader so that a field is drawn through the
@@ -1279,6 +1595,36 @@ class RendererGL extends Renderer3D {
     tex.bindTexture();
     tex.update();
     gl.uniform1i(uniform.location, uniform.samplerIndex);
+
+    if (tex._isCpuStorageTexture) {
+      this._setCpuStorageLayoutUniforms(uniform, tex);
+    }
+  }
+  // Sets the `stride` (and `count`, for lists) uniforms that accompany a CPU
+  // storage data texture.
+  _setCpuStorageLayoutUniforms(uniform, tex) {
+    const gl = this.GL;
+    const program = this._curShader?._glProgram;
+    if (!program || !tex._layout) return;
+    let locs = tex._programLocs.get(program);
+    if (!locs) {
+      locs = {
+        stride: gl.getUniformLocation(program, `${uniform.name}_stride`),
+        count: gl.getUniformLocation(program, `${uniform.name}_count`)
+      };
+      tex._programLocs.set(program, locs);
+    }
+    if (locs.stride) gl.uniform1i(locs.stride, tex._layout.stride);
+    if (locs.count) gl.uniform1i(locs.count, tex._layout.count);
+  }
+
+  // Routes CPU storage buffers to data textures so render shaders can read
+  // `uniformStorage()` data on WebGL.
+  getTexture(input) {
+    if (input?._isStorageBuffer) {
+      return cpuStorageTextureFor(this, input);
+    }
+    return super.getTexture(input);
   }
 
   bindTexture(tex) {
@@ -2066,6 +2412,204 @@ class RendererGL extends Renderer3D {
       }
       this.bindFramebuffer(prevFramebuffer);
     }
+  }
+
+  // Maps a plain JS value to the WGSL type string that represents it in a struct.
+  _jsValueToWgslType(value) {
+    if (typeof value === 'number') return 'f32';
+    // Duck typing instead of instanceof to avoid importing a separate
+    // copy of the Color/Vector classes
+    if (value?.isVector) {
+      if (value.dimensions === 2) return 'vec2f';
+      if (value.dimensions === 3) return 'vec3f';
+      if (value.dimensions === 4) return 'vec4f';
+      throw new Error(
+        `Unsupported vector dimension ${value.dimensions} for struct storage field`
+      );
+    }
+    if (value?.isColor) {
+      return 'vec4f';
+    }
+    if (Array.isArray(value)) {
+      if (value.length === 2) return 'vec2f';
+      if (value.length === 3) return 'vec3f';
+      if (value.length === 4) return 'vec4f';
+      throw new Error(
+        `Unsupported array length ${value.length} for struct storage field`
+      );
+    }
+    throw new Error(
+      `Unsupported value type ${typeof value} for struct storage field`
+    );
+  }
+
+  // Infers a minimal struct schema for CPU storage from one example element.
+  //
+  // Returns { name, dim, kind } where:
+  //    name: string - JS property name
+  //    dim:  number - float component count, used when creating StrandsNodes
+  // TODO: ADD KIND COMMENT
+  _inferStructSchema(firstElement) {
+    const fields = Object.entries(firstElement).map(([name, value]) => {
+      if (typeof value === 'number') {
+        return { name, dim: 1, kind: 'number' };
+      }
+      if (Array.isArray(value)) {
+        return { name, dim: value.length, kind: 'array' };
+      }
+      if (value?.isVector) {
+        return { name, dim: value.dimensions ?? 3, kind: 'vector' };
+      }
+      if (value?.isColor) {
+        return { name, dim: 4, kind: 'color' };
+      }
+      throw new Error(
+        `createStorage() field "${name}" must be a number, an array of numbers, ` +
+          'a p5.Vector or a p5.Color.'
+      );
+    });
+    return { fields };
+  }
+  // Creates CPU-backed storage for the compute fallback: a number creates a
+  // zero-filled list of that length, otherwise data is copied in. Struct
+  // data (arrays of objects) keeps plain JS values, so no GPU packing
+  // happens here. Mirrors `RendererWebGPU.createStorage` validation.
+  createStorage(dataOrCount) {
+    // Struct array: an array of plain objects
+    if (
+      Array.isArray(dataOrCount) &&
+      dataOrCount.length > 0 &&
+      typeof dataOrCount[0] === 'object' &&
+      !Array.isArray(dataOrCount[0])
+    ) {
+      if (
+        !this._pInst.constructor.disableFriendlyErrors &&
+        dataOrCount.length > 1
+      ) {
+        const firstKeys = Object.keys(dataOrCount[0]);
+        let warned = false;
+        for (let i = 1; i < dataOrCount.length; i++) {
+          const el = dataOrCount[i];
+          const elKeys = Object.keys(el);
+          const sameKeys =
+            firstKeys.length === elKeys.length &&
+            firstKeys.every((k, j) => k === elKeys[j]);
+          if (!sameKeys) {
+            this._pInst.constructor._friendlyError(
+              `Element ${i} has different fields than element 0. ` +
+                `All elements should have the same properties.`,
+              'createStorage'
+            );
+            break;
+          }
+          for (const key of firstKeys) {
+            const firstType = this._jsValueToWgslType(dataOrCount[0][key]);
+            const elType = this._jsValueToWgslType(el[key]);
+            if (firstType !== elType) {
+              this._pInst.constructor._friendlyError(
+                `The "${key}" property of element ${i} has type ${elType} ` +
+                  `but element 0 has type ${firstType}. Properties should have the same type across all elements.`,
+                'createStorage'
+              );
+              warned = true;
+              break;
+            }
+          }
+          if (warned) break;
+        }
+      }
+      const schema = this._inferStructSchema(dataOrCount[0]);
+      checkCpuStructKinds(schema, dataOrCount, 'createStorage');
+      const storageBuffer = new CpuStorageBuffer(
+        cloneCpuStructArray(dataOrCount, schema),
+        this,
+        schema,
+        Float32Array,
+        dataOrCount.length
+      );
+      this._storageBuffers.add(storageBuffer);
+      return storageBuffer;
+    }
+
+    // Determine buffer initial data
+    let initialData;
+    if (typeof dataOrCount === 'number') {
+      // createStorage(count) - zero-initialized, nothing to infer a type from
+      initialData = new Float32Array(dataOrCount);
+    } else {
+      // createStorage(array) - from data
+      if (
+        ArrayBuffer.isView(dataOrCount) &&
+        !(dataOrCount instanceof DataView)
+      ) {
+        initialData = dataOrCount;
+      } else if (Array.isArray(dataOrCount)) {
+        // Plain arrays default to floats for back compat
+        initialData = new Float32Array(dataOrCount);
+      } else {
+        throw new Error('createStorage expects a number or array/TypedArray');
+      }
+    }
+    const ArrayType = initialData.constructor;
+    const storageBuffer = new CpuStorageBuffer(
+      initialData.slice(),
+      this,
+      null,
+      ArrayType,
+      initialData.length
+    );
+
+    // Track for cleanup
+    this._storageBuffers.add(storageBuffer);
+
+    return storageBuffer;
+  }
+  // Creates a CPU-backed variable-length list for the compute fallback.
+  // Mirrors `RendererWebGPU.createStorageList` without any GPU buffers.
+  createStorageList(maxCapacity, schemaOrData) {
+    let schema = null;
+    let initialData = [];
+    if (
+      Array.isArray(schemaOrData) &&
+      schemaOrData.length > 0 &&
+      typeof schemaOrData[0] === 'object' &&
+      !Array.isArray(schemaOrData[0])
+    ) {
+      schema = this._inferStructSchema(schemaOrData[0]);
+      initialData = schemaOrData;
+    } else if (
+      schemaOrData !== undefined &&
+      typeof schemaOrData === 'object' &&
+      !Array.isArray(schemaOrData)
+    ) {
+      // Plain schema template object -- only used to infer layout
+      schema = this._inferStructSchema(schemaOrData);
+    }
+    return new CpuStorageList(maxCapacity, schema, initialData);
+  }
+
+  // Runs a compute shader on the CPU fallback path.
+  compute(shader, x, y = 1, z = 1) {
+    if (shader.shaderType !== 'compute') {
+      throw new Error('compute() can only be called with a compute shader');
+    }
+
+    if (x?._isStorageList) {
+      x = x.items.length;
+    }
+
+    if (
+      !this._pInst.constructor.disableFriendlyErrors &&
+      !this._pInst._webglFallbackEnabled &&
+      !this._warnedCpuFallback
+    ) {
+      this._warnedCpuFallback = true;
+      this._pInst.constructor._friendlyError(
+        'Compute is running on CPU (slower than GPU). Use WEBGPU for real GPU compute.',
+        'compute'
+      );
+    }
+    runCpuCompute(shader, x, y, z);
   }
 }
 

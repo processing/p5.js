@@ -3,6 +3,7 @@ import p5 from '../../../src/app.js';
 import '../../js/chai_helpers';
 const toArray = typedArray => Array.from(typedArray);
 import { FES } from '../../../src/friendly_errors/fes';
+import { createCpuHelpers } from '../../../src/webgl/strands_jsBackend.js';
 
 suite('p5.RendererGL', function () {
   var myp5;
@@ -2744,6 +2745,46 @@ void main() {
 
       assert.isUndefined(myp5._renderer._instanceCount);
     });
+
+     test('instances(storageList).model(geom) uses _instanceList.length as fallback', function () {
+      const geom = new p5.Geometry();
+      geom.gid = 'instances_list_fallback_test';
+      geom.vertices.push(myp5.createVector(0, 0, 0));
+      geom.vertices.push(myp5.createVector(1, 0, 0));
+      geom.vertices.push(myp5.createVector(1, 1, 0));
+
+      // Create a StorageList with 3 items - this sets _instanceList in instances()
+      const storageList = myp5.createStorageList(10, [
+        { x: 1 }, { x: 2 }, { x: 3 }
+      ]);
+
+      myp5.instances(storageList).model(geom);
+
+      expect(drawSpy).toHaveBeenCalled();
+      const lastCall = drawSpy.mock.calls[drawSpy.mock.calls.length - 1];
+      // Should use _instanceList.length (3) as the count
+      assert.equal(lastCall[1].count, 3);
+
+      assert.isUndefined(myp5._renderer._instanceCount);
+      assert.isUndefined(myp5._renderer._instanceList);
+    });
+
+    test('instances(storageList).sphere() uses _instanceList.length as fallback', function () {
+      // Create a StorageList with 5 items
+      const storageList = myp5.createStorageList(10, [
+        { x: 1 }, { x: 2 }, { x: 3 }, { x: 4 }, { x: 5 }
+      ]);
+
+      myp5.instances(storageList).sphere(10);
+
+      expect(drawSpy).toHaveBeenCalled();
+      const lastCall = drawSpy.mock.calls[drawSpy.mock.calls.length - 1];
+      // Should use _instanceList.length (5) as the count
+      assert.equal(lastCall[1].count, 5);
+
+      assert.isUndefined(myp5._renderer._instanceCount);
+      assert.isUndefined(myp5._renderer._instanceList);
+    });
   });
 
   suite('clip()', function () {
@@ -3444,4 +3485,1238 @@ void main() {
       expect(myp5._renderer.states._shininessTex).toBeNull();
     });
   });
+  suite('CPU compute fallback', function () {
+    suite('createStorage', function () {
+      test('creates a zero-filled buffer from a count', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const buf = myp5.createStorage(4);
+        expect(buf.length).to.equal(4);
+        const result = await buf.read();
+        expect(Array.from(result)).to.deep.equal([0, 0, 0, 0]);
+      });
+
+      test('copies float arrays instead of aliasing them', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const input = [1, 2, 3];
+        const buf = myp5.createStorage(input);
+        input[0] = 99;
+        const result = await buf.read();
+        expect(Array.from(result)).to.deep.equal([1, 2, 3]);
+      });
+
+      test('keeps the typed array type', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const buf = myp5.createStorage(new Float32Array([1, 2]));
+        const result = await buf.read();
+        expect(result).to.be.instanceOf(Float32Array);
+      });
+
+      test('update replaces contents and set writes one element', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const buf = myp5.createStorage(new Float32Array([1, 2, 3]));
+        buf.update(new Float32Array([4, 5, 6]));
+        buf.set(0, 7);
+        expect(Array.from(await buf.read())).to.deep.equal([7, 5, 6]);
+      });
+
+      test('set out of bounds throws', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const buf = myp5.createStorage(2);
+        expect(() => buf.set(2, 1)).to.throw();
+      });
+
+      test('struct arrays keep objects and vector fields', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const buf = myp5.createStorage([
+          { position: myp5.createVector(1, 2), speed: 5 }
+        ]);
+        expect(buf.length).to.equal(1);
+        const result = await buf.read();
+        expect(result[0].position.isVector).to.be.true;
+        expect(result[0].position.x).to.be.closeTo(1, 0.001);
+        expect(result[0].speed).to.be.closeTo(5, 0.001);
+      });
+
+      test('pads and truncates vectors to the schema dimension', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const padded = myp5.createStorage([
+          { position: myp5.createVector(1, 2, 3) },
+          { position: myp5.createVector(4, 5) }
+        ]);
+        const paddedResult = await padded.read();
+        expect(paddedResult[1].position.values).to.deep.equal([4, 5, 0]);
+
+        const truncated = myp5.createStorage([
+          { position: myp5.createVector(1, 2) },
+          { position: myp5.createVector(4, 5, 6) }
+        ]);
+        const truncatedResult = await truncated.read();
+        expect(truncatedResult[1].position.values).to.deep.equal([4, 5]);
+      });
+
+      test('throws when an element field kind differs from element 0', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        expect(() =>
+          myp5.createStorage([
+            { position: myp5.createVector(1, 2) },
+            { position: [3, 4] }
+          ])
+        ).to.throw(
+          /element 1 field "position": expected a p5\.Vector, got an array.*createVector/
+        );
+      });
+
+      test('rejects kind mismatches even with friendly errors disabled', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const previous = p5.disableFriendlyErrors;
+        p5.disableFriendlyErrors = true;
+        try {
+          expect(() =>
+            myp5.createStorage([
+              { position: myp5.createVector(1, 2) },
+              { position: [3, 4] }
+            ])
+          ).to.throw(/createVector/);
+        } finally {
+          p5.disableFriendlyErrors = previous;
+        }
+      });
+
+      test('rejects kind mismatches in set and update', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const buf = myp5.createStorage([
+          { position: myp5.createVector(1, 2) },
+          { position: myp5.createVector(3, 4) }
+        ]);
+        expect(() => buf.set(0, { position: [5, 6] })).to.throw(
+          /set\(\) element 0 field "position".*createVector/
+        );
+        expect(() => buf.update([{ position: [5, 6] }])).to.throw(
+          /update\(\) element 0 field "position".*createVector/
+        );
+        expect(() =>
+          buf.update([
+            { position: myp5.createVector(1, 2) },
+            { position: [3, 4] }
+          ])
+        ).to.throw(/update\(\) element 1 field "position".*createVector/);
+      });
+    });
+
+    suite('createStorageList', function () {
+      test('float lists push, read and clear', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const list = myp5.createStorageList(4);
+        list.push(1);
+        list.push(2);
+        expect(list.length).to.equal(2);
+        expect(Array.from(await list.read())).to.deep.equal([1, 2]);
+        list.clear();
+        expect(list.length).to.equal(0);
+      });
+
+      test('pushing past maxCapacity throws', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const list = myp5.createStorageList(1);
+        list.push(1);
+        expect(() => list.push(2)).to.throw();
+      });
+
+      test('struct lists keep a schema from a template object', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const list = myp5.createStorageList(4, {
+          position: myp5.createVector(0, 0),
+          life: 0
+        });
+        list.push({ position: myp5.createVector(1, 2), life: 0.5 });
+        const result = await list.read();
+        expect(result.length).to.equal(1);
+        expect(result[0].life).to.be.closeTo(0.5, 0.001);
+      });
+
+      test('rejects kind mismatches in initial data, push and update', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        expect(() =>
+          myp5.createStorageList(4, [
+            { position: myp5.createVector(0, 0) },
+            { position: [1, 2] }
+          ])
+        ).to.throw(
+          /createStorageList\(\) element 1 field "position".*createVector/
+        );
+
+        const list = myp5.createStorageList(4, {
+          position: myp5.createVector(0, 0)
+        });
+        expect(() => list.push({ position: [1, 2] })).to.throw(
+          /push\(\) element 0 field "position".*createVector/
+        );
+        expect(() =>
+          list.update([
+            { position: myp5.createVector(0, 0) },
+            { position: [1, 2] }
+          ])
+        ).to.throw(/update\(\) element 1 field "position".*createVector/);
+      });
+    });
+
+    suite('compute', function () {
+      test('runs the same doubling example as the docs', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const buf = myp5.createStorage(new Float32Array([1, 2, 3, 4]));
+        const shader = myp5.buildComputeShader(
+          () => {
+          const d = myp5.uniformStorage(buf);
+          const idx = myp5.index.x;
+          d[idx] = d[idx] * 2;
+        }, { myp5, buf });
+        myp5.compute(shader, 4);
+        expect(Array.from(await buf.read())).to.deep.equal([2, 4, 6, 8]);
+      });
+
+      test('sees the invocation index', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const buf = myp5.createStorage(new Float32Array(3));
+        const shader = myp5.buildComputeShader(
+          () => {
+          const d = myp5.uniformStorage(buf);
+          d[myp5.index.x] = myp5.index.x;
+        }, { myp5, buf });
+        myp5.compute(shader, 3);
+        expect(Array.from(await buf.read())).to.deep.equal([0, 1, 2]);
+      });
+
+      test('supports function uniforms and 2D dispatches', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const cells = myp5.createStorage(new Float32Array([0, 1, 0, 1]));
+        const next = myp5.createStorage(4);
+        const W = 2;
+        const H = 2;
+        const shader = myp5.buildComputeShader(
+          () => {
+          const current = myp5.uniformStorage(() => cells);
+          const following = myp5.uniformStorage(() => next);
+          const w = myp5.uniformInt(() => W);
+          const h = myp5.uniformInt(() => H);
+          const x = myp5.index.x;
+          const y = myp5.index.y;
+          following[y * w + x] = current[y * w + x] + w + h;
+        }, { myp5, cells, next, W, H });
+        myp5.compute(shader, W, H);
+        expect(Array.from(await next.read())).to.deep.equal([4, 5, 4, 5]);
+      });
+
+      test('runs branches', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const src = myp5.createStorage(new Float32Array([0, 0.8, 0.2]));
+        const dst = myp5.createStorage(3);
+        const shader = myp5.buildComputeShader(
+          () => {
+          const cur = myp5.uniformStorage(() => src);
+          const nxt = myp5.uniformStorage(() => dst);
+          const i = myp5.index.x;
+          if (cur[i] > 0.5) {
+            nxt[i] = 1;
+          } else {
+            nxt[i] = 0;
+          }
+        }, { myp5, src, dst });
+        myp5.compute(shader, 3);
+        expect(Array.from(await dst.read())).to.deep.equal([0, 1, 0]);
+      });
+
+      test('runs loops with a Game of Life blinker step', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const W = 4;
+        const H = 4;
+        const initial = new Float32Array(W * H);
+        // Horizontal blinker on row 1.
+        initial[1 * W + 0] = 1;
+        initial[1 * W + 1] = 1;
+        initial[1 * W + 2] = 1;
+        const cells = myp5.createStorage(initial);
+        const following = myp5.createStorage(W * H);
+        const shader = myp5.buildComputeShader(
+          () => {
+          const current = myp5.uniformStorage(() => cells);
+          const next = myp5.uniformStorage(() => following);
+          const w = myp5.uniformInt(() => W);
+          const h = myp5.uniformInt(() => H);
+          const x = myp5.index.x;
+          const y = myp5.index.y;
+          let n = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (dx !== 0 || dy !== 0) {
+                const nx = (x + dx + w) % w;
+                const ny = (y + dy + h) % h;
+                n += current[ny * w + nx];
+              }
+            }
+          }
+          const alive = current[y * w + x];
+          let out = 0;
+          if (alive === 1) {
+            if (n === 2 || n === 3) out = 1;
+          } else {
+            if (n === 3) out = 1;
+          }
+          next[y * w + x] = out;
+        }, { myp5, cells, following, W, H });
+        myp5.compute(shader, W, H);
+        const result = await following.read();
+        // Vertical blinker in column 1.
+        const expected = new Float32Array(W * H);
+        expected[0 * W + 1] = 1;
+        expected[1 * W + 1] = 1;
+        expected[2 * W + 1] = 1;
+        expect(Array.from(result)).to.deep.equal(Array.from(expected));
+      });
+
+      test('keeps a value saved before a loop separate from the loop variable', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(1));
+        const shader = myp5.buildComputeShader(
+          () => {
+          const dst = myp5.uniformStorage(out);
+          // `start` is read three times: as the loop's starting value, inside
+          // the loop, and after it. That makes the backend give it a temporary,
+          // which the phi must not reuse as its own storage.
+          const start = myp5.index.x + 10;
+          let acc = start;
+          for (let i = 0; i < 3; i++) {
+            acc = acc + start;
+          }
+          dst[0] = acc + start;
+        }, { myp5, out });
+        myp5.compute(shader, 1);
+        // start = 10, acc climbs 20, 30, 40, then 40 + 10.
+        expect(Array.from(await out.read())).to.deep.equal([50]);
+      });
+
+      test('updates struct fields like the particle example', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const particles = myp5.createStorage([
+          { position: myp5.createVector(0, 0), velocity: myp5.createVector(1, 2) }
+        ]);
+        const shader = myp5.buildComputeShader(
+          () => {
+          const d = myp5.uniformStorage(particles);
+          const i = myp5.index.x;
+          d[i].position = d[i].position + d[i].velocity;
+        }, { myp5, particles });
+        myp5.compute(shader, 1);
+        const result = await particles.read();
+        expect(result[0].position.x).to.be.closeTo(1, 0.001);
+        expect(result[0].position.y).to.be.closeTo(2, 0.001);
+      });
+
+      test('emits kind-specific helpers for field reads and writes', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage([
+          {
+            count: 1,
+            position: myp5.createVector(2, 3),
+            tint: myp5.color(255, 0, 0),
+            weights: [1, 2, 3]
+          }
+        ]);
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const i = myp5.index.x;
+            const w = d[i].weights.x;
+            const r = d[i].tint.r;
+            d[i].count = d[i].count + 1 + w + r;
+            d[i].position = d[i].position + myp5.vec2(2, 2);
+            d[i].position.x = 9;
+            d[i].tint = myp5.vec4(0, 1, 0, 1);
+            d[i].tint.g = 0.5;
+            d[i].weights = myp5.vec3(6, 7, 8);
+            d[i].weights.y = 9;
+          },
+          { myp5, data }
+        );
+        myp5.compute(shader, 1);
+        const result = await data.read();
+        expect(result[0].count).to.equal(4);
+        expect(result[0].position.values).to.deep.equal([9, 5]);
+        expect(result[0].tint.isColor).to.equal(true);
+        const tint = result[0].tint._getRGBA();
+        expect(tint[0]).to.be.closeTo(0, 0.001);
+        expect(tint[1]).to.be.closeTo(0.5, 0.001);
+        expect(tint[2]).to.be.closeTo(0, 0.001);
+        expect(tint[3]).to.be.closeTo(1, 0.001);
+        expect(result[0].weights).to.deep.equal([6, 9, 8]);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of [
+          'readNumberField',
+          'readVectorField',
+          'readColorField',
+          'readArrayField',
+          'writeNumberField',
+          'writeVectorField',
+          'writeColorField',
+          'writeArrayField'
+        ]) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        expect(emitted).to.include('__fields["d"]["count"]');
+        expect(emitted).not.to.include('H.readFieldValue(');
+        expect(emitted).not.to.include('H.writeFieldValue(');
+        expect(emitted).not.to.include('{"name":');
+      });
+
+      test('borrows direct vector field reads into operations', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage([
+          {
+            position: myp5.createVector(1, 2),
+            velocity: myp5.createVector(3, 4)
+          }
+        ]);
+        const out = myp5.createStorage(new Float32Array(2));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const dst = myp5.uniformStorage(out);
+            const i = myp5.index.x;
+            d[i].position = d[i].position + d[i].velocity;
+            dst[0] = d[i].position.y;
+            dst[1] = myp5.abs(d[i].position).x;
+          },
+          { myp5, data, out }
+        );
+        myp5.compute(shader, 1);
+        const result = await data.read();
+        expect(result[0].position.values).to.deep.equal([4, 6]);
+        expect(Array.from(await out.read())).to.deep.equal([6, 4]);
+        const emitted = shader._cpuComputeFn.toString();
+        expect(emitted).to.include('H.readVectorFieldRef(');
+        expect(emitted).not.to.include('H.readVectorField(');
+      });
+
+      test('copies vector field reads that outlive an operation', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage([
+          { position: myp5.createVector(1, 2) }
+        ]);
+        const out = myp5.createStorage(new Float32Array(4));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const dst = myp5.uniformStorage(out);
+            const i = myp5.index.x;
+            const p = d[i].position;
+            const q = +d[i].position;
+            d[i].position.x = 9;
+            dst[0] = p.x;
+            dst[1] = p.y;
+            dst[2] = q.x;
+            dst[3] = q.y;
+          },
+          { myp5, data, out }
+        );
+        myp5.compute(shader, 1);
+        const result = await data.read();
+        expect(result[0].position.values).to.deep.equal([9, 2]);
+        expect(Array.from(await out.read())).to.deep.equal([1, 2, 1, 2]);
+        expect(shader._cpuComputeFn.toString()).to.include(
+          'H.readVectorField('
+        );
+        expect(shader._cpuComputeFn.toString()).not.to.include(
+          'H.readVectorFieldRef('
+        );
+      });
+
+      test('keeps a copy for vector field reads passed to mix', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage([
+          { position: myp5.createVector(1, 2) }
+        ]);
+        const out = myp5.createStorage(new Float32Array(1));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const dst = myp5.uniformStorage(out);
+            const i = myp5.index.x;
+            dst[0] = myp5.mix(d[i].position, myp5.vec2(3, 4), true).x;
+          },
+          { myp5, data, out }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([3]);
+        const emitted = shader._cpuComputeFn.toString();
+        expect(emitted).to.include('H.call("mix", [H.readVectorField(');
+        expect(emitted).not.to.include('H.readVectorFieldRef(');
+      });
+
+      test('borrows vector field reads for pushes without aliasing list items', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage([
+          { position: myp5.createVector(1, 2) }
+        ]);
+        const list = myp5.createStorageList(4, {
+          position: myp5.createVector(0, 0)
+        });
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const dst = myp5.uniformStorage(list);
+            const i = myp5.index.x;
+            dst.push({ position: d[i].position });
+            dst.push({ position: d[i].position + myp5.vec2(1, 1) });
+            d[i].position.x = 9;
+          },
+          { myp5, data, list }
+        );
+        myp5.compute(shader, 1);
+        const result = await list.read();
+        expect(result.map(item => item.position.values)).to.deep.equal([
+          [1, 2],
+          [2, 3]
+        ]);
+        expect(shader._cpuComputeFn.toString()).to.include(
+          'H.makeStruct(["position"], [H.readVectorFieldRef('
+        );
+      });
+
+      test('reports an out-of-bounds struct index', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const particles = myp5.createStorage([
+          { position: myp5.createVector(0, 0), velocity: myp5.createVector(1, 2) }
+        ]);
+        const shader = myp5.buildComputeShader(
+          () => {
+          const d = myp5.uniformStorage(particles);
+          const i = myp5.index.x + 5;
+          d[i].position = d[i].position + d[i].velocity;
+        }, { myp5, particles });
+        expect(() => myp5.compute(shader, 1)).to.throw(/out of bounds/);
+      });
+
+      test('pushes to storage lists from the shader', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const list = myp5.createStorageList(4);
+        const shader = myp5.buildComputeShader(
+          () => {
+          const dst = myp5.uniformStorage(list);
+          dst.push(myp5.index.x * 10);
+        }, { myp5, list });
+        myp5.compute(shader, 3);
+        expect(Array.from(await list.read())).to.deep.equal([0, 10, 20]);
+      });
+
+      test('random() returns values in [0, 1) and follows randomSeed()', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(8));
+        const shader = myp5.buildComputeShader(
+          () => {
+          myp5.randomSeed(1234);
+          const dst = myp5.uniformStorage(out);
+          dst[myp5.index.x] = myp5.random();
+        }, { myp5, out });
+        myp5.compute(shader, 8);
+        const first = Array.from(await out.read());
+        for (const value of first) {
+          expect(value).to.be.at.least(0);
+          expect(value).to.be.below(1);
+        }
+        // Each invocation gets its own value, not one shared constant.
+        expect(new Set(first).size).to.be.greaterThan(1);
+        myp5.compute(shader, 8);
+        expect(Array.from(await out.read())).to.deep.equal(first);
+      });
+
+      test('step, smoothstep and mod broadcast over vectors', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(8));
+        const shader = myp5.buildComputeShader(
+          () => {
+          const dst = myp5.uniformStorage(out);
+          const v = myp5.vec2(0.25, 0.75);
+          const stepped = myp5.step(myp5.vec2(0.5, 0.5), v);
+          const smooth = myp5.smoothstep(0.0, 1.0, v);
+          const wrapped = myp5.mod(v, 0.5);
+          dst[0] = stepped.x;
+          dst[1] = stepped.y;
+          dst[2] = smooth.x;
+          dst[3] = smooth.y;
+          dst[4] = wrapped.x;
+          dst[5] = wrapped.y;
+          // Scalar forms keep working.
+          dst[6] = myp5.step(0.5, 0.25);
+          dst[7] = myp5.mod(0.75, 0.5);
+        }, { myp5, out });
+        myp5.compute(shader, 1);
+        const result = Array.from(await out.read());
+        expect(result[0]).to.equal(0);
+        expect(result[1]).to.equal(1);
+        expect(result[2]).to.be.closeTo(0.15625, 0.0001);
+        expect(result[3]).to.be.closeTo(0.84375, 0.0001);
+        expect(result[4]).to.be.closeTo(0.25, 0.0001);
+        expect(result[5]).to.be.closeTo(0.25, 0.0001);
+        expect(result[6]).to.equal(0);
+        expect(result[7]).to.be.closeTo(0.25, 0.0001);
+      });
+
+      test('rejects non-compute shaders', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const material = myp5.baseMaterialShader();
+        expect(() => myp5.compute(material, 4)).to.throw();
+      });
+
+      test('accepts a StorageBuffer as the iteration count', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage(new Float32Array(4));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            d[myp5.index.x] = myp5.index.x + 1;
+          },
+          { myp5, data }
+        );
+        myp5.compute(shader, data);
+        expect(Array.from(await data.read())).to.deep.equal([1, 2, 3, 4]);
+      });
+
+      test('accepts a StorageList as the iteration count', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const list = myp5.createStorageList(8);
+        list.push(1);
+        list.push(2);
+        list.push(3);
+        const out = myp5.createStorage(new Float32Array(3));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const src = myp5.uniformStorage(list);
+            const dst = myp5.uniformStorage(out);
+            dst[myp5.index.x] = src[myp5.index.x] * 2;
+          },
+          { myp5, list, out }
+        );
+        myp5.compute(shader, list);
+        expect(Array.from(await out.read())).to.deep.equal([2, 4, 6]);
+      });
+
+      test('rejects a storage count with y or z', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage(new Float32Array(2));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            d[myp5.index.x] = 1;
+          },
+          { myp5, data }
+        );
+        expect(() => myp5.compute(shader, data, 2)).to.throw();
+      });
+
+      test('reports an out-of-bounds scalar read', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage(new Float32Array(2));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const i = myp5.index.x + 5;
+            d[i] = d[i] + 1;
+          },
+          { myp5, data }
+        );
+        expect(() => myp5.compute(shader, 1)).to.throw(/out of bounds/);
+      });
+
+      test('reports an out-of-bounds scalar write', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const data = myp5.createStorage(new Float32Array(2));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            const i = myp5.index.x + 5;
+            d[i] = 1;
+          },
+          { myp5, data }
+        );
+        expect(() => myp5.compute(shader, 1)).to.throw(/out of bounds/);
+      });
+
+      test('evaluates every binary operation with a dedicated helper', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(16));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const a = 7;
+            const b = 2;
+            dst[0] = a + b;
+            dst[1] = a - b;
+            dst[2] = a * b;
+            dst[3] = a / b;
+            dst[4] = a % b;
+            dst[5] = a > b ? 1 : 0;
+            dst[6] = a >= b ? 1 : 0;
+            dst[7] = a < b ? 1 : 0;
+            dst[8] = a <= b ? 1 : 0;
+            dst[9] = a === b ? 1 : 0;
+            dst[10] = a !== b ? 1 : 0;
+            dst[11] = a > b && b > 0 ? 1 : 0;
+            dst[12] = a < b || b > 0 ? 1 : 0;
+            dst[13] = a < b && b > 0 ? 1 : 0;
+            dst[14] = a < b || b < 0 ? 1 : 0;
+            dst[15] = -7.5 % 2;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([
+          9, 5, 14, 3.5, 1, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 0.5
+        ]);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of [
+          'addScalar',
+          'subtractScalar',
+          'multiplyScalar',
+          'divideFloatScalar',
+          'moduloFloatScalar',
+          'equalScalar',
+          'notEqualScalar',
+          'greaterThanScalar',
+          'greaterEqualScalar',
+          'lessThanScalar',
+          'lessEqualScalar',
+          'logicalAndScalar',
+          'logicalOrScalar'
+        ]) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        expect(emitted).not.to.include('H.binop(');
+      });
+
+      test('broadcasts binary operations over vectors', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(20));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const v = myp5.vec2(3, 4);
+            const w = myp5.vec2(2, 5);
+            const sum = v + w;
+            const diff = 10 - v;
+            const prod = 2 * v;
+            const quot = w / 2;
+            const scalarQuot = 2 / myp5.vec2(2, 4);
+            const rem = w % 2;
+            const vectorDiff = w - v;
+            dst[0] = sum.x;
+            dst[1] = sum.y;
+            dst[2] = diff.x;
+            dst[3] = diff.y;
+            dst[4] = prod.x;
+            dst[5] = prod.y;
+            dst[6] = quot.x;
+            dst[7] = quot.y;
+            dst[8] = scalarQuot.x;
+            dst[9] = scalarQuot.y;
+            dst[10] = rem.x;
+            dst[11] = rem.y;
+            dst[12] = vectorDiff.x;
+            dst[13] = vectorDiff.y;
+            dst[14] = v === w ? 1 : 0;
+            dst[15] = v !== w ? 1 : 0;
+            dst[16] = v === myp5.vec2(3, 4) ? 1 : 0;
+            dst[17] = v !== myp5.vec2(3, 4) ? 1 : 0;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        const result = Array.from(await out.read());
+        expect(result.slice(0, 2)).to.deep.equal([5, 9]);
+        expect(result.slice(2, 4)).to.deep.equal([7, 6]);
+        expect(result.slice(4, 6)).to.deep.equal([6, 8]);
+        expect(result.slice(6, 8)).to.deep.equal([1, 2.5]);
+        expect(result[8]).to.be.closeTo(1, 0.0001);
+        expect(result[9]).to.be.closeTo(0.5, 0.0001);
+        expect(result.slice(10, 12)).to.deep.equal([0, 1]);
+        expect(result.slice(12, 14)).to.deep.equal([-1, 1]);
+        expect(result.slice(14, 18)).to.deep.equal([0, 1, 1, 0]);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of [
+          'add2',
+          'subtract2',
+          'multiply2',
+          'divideFloat2',
+          'moduloFloat2',
+          'equal2',
+          'notEqual2'
+        ]) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        for (const helper of [
+          'add',
+          'subtract',
+          'multiply',
+          'divide',
+          'modulo',
+          'equal',
+          'notEqual'
+        ]) {
+          expect(emitted).not.to.include(`H.${helper}(`);
+        }
+      });
+
+      test('emits fixed-dimension helpers for 3D and 4D vectors', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(16));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const a3 = myp5.vec3(2.5, 4.5, 6.5);
+            const b3 = myp5.vec3(1, 2, 4);
+            const sum3 = a3 + b3;
+            const diff3 = a3 - b3;
+            const prod3 = a3 * b3;
+            const quot3 = a3 / b3;
+            const rem3 = a3 % b3;
+            const a4 = myp5.vec4(2, 4, 6, 8);
+            const b4 = myp5.vec4(1, 2, 3, 4);
+            const sum4 = a4 + b4;
+            const diff4 = a4 - b4;
+            const same4 = a4 === b4 ? 1 : 0;
+            const same3 = a3 === myp5.vec3(2.5, 4.5, 6.5) ? 1 : 0;
+            dst[0] = sum3.x;
+            dst[1] = sum3.y;
+            dst[2] = sum3.z;
+            dst[3] = diff3.x;
+            dst[4] = prod3.y;
+            dst[5] = quot3.z;
+            dst[6] = rem3.x;
+            dst[7] = rem3.z;
+            dst[8] = sum4.x;
+            dst[9] = sum4.w;
+            dst[10] = diff4.z;
+            dst[11] = diff4.w;
+            dst[12] = same4;
+            dst[13] = same3;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        const result = Array.from(await out.read());
+        expect(result.slice(0, 3)).to.deep.equal([3.5, 6.5, 10.5]);
+        expect(result[3]).to.equal(1.5);
+        expect(result[4]).to.equal(9);
+        expect(result[5]).to.be.closeTo(1.625, 0.0001);
+        expect(result[6]).to.equal(0.5);
+        expect(result[7]).to.equal(2.5);
+        expect(result[8]).to.equal(3);
+        expect(result[9]).to.equal(12);
+        expect(result[10]).to.equal(3);
+        expect(result[11]).to.equal(4);
+        expect(result[12]).to.equal(0);
+        expect(result[13]).to.equal(1);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of [
+          'add3',
+          'subtract3',
+          'multiply3',
+          'divideFloat3',
+          'moduloFloat3',
+          'equal3',
+          'add4',
+          'subtract4',
+          'equal4'
+        ]) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        expect(emitted).not.to.include('H.add(');
+      });
+
+      test('fixed-dimension helpers match the generic helpers', function () {
+        const helpers = createCpuHelpers(myp5);
+        const dims = [1, 2, 3, 4];
+        const valuesFor = (dim, offset) =>
+          dim === 1
+            ? 7 + offset
+            : Array.from({ length: dim }, (_, i) => 2 + i + offset);
+        const operandCases = dim => {
+          const left = valuesFor(dim, 0);
+          const right = valuesFor(dim, 3);
+          if (dim === 1) {
+            return [
+              [left, right],
+              [[left], [right]],
+              [left, [right]],
+              [[left], right]
+            ];
+          }
+          return [
+            [left, right],
+            [left, 2],
+            [2, left],
+            [2, 3]
+          ];
+        };
+        const checkSame = (name, expected, actual) => {
+          expect(actual, name).to.deep.equal(expected);
+        };
+
+        for (const dim of dims) {
+          const suffix = dim === 1 ? 'Scalar' : String(dim);
+          for (const [left, right] of operandCases(dim)) {
+            const label = `dim ${dim} (${JSON.stringify(left)}, ${JSON.stringify(right)})`;
+            for (const [genericName, fixedRoot] of [
+              ['add', 'add'],
+              ['subtract', 'subtract'],
+              ['multiply', 'multiply']
+            ]) {
+              checkSame(
+                `${fixedRoot}${suffix} ${label}`,
+                helpers[genericName](left, right, dim),
+                helpers[`${fixedRoot}${suffix}`](left, right)
+              );
+            }
+            const negativeLeft = Array.isArray(left)
+              ? left.map(v => -v)
+              : -left;
+            for (const [genericName, fixedRoot, base] of [
+              ['divide', 'divideInt', 'int'],
+              ['divide', 'divideFloat', 'float'],
+              ['modulo', 'moduloInt', 'int'],
+              ['modulo', 'moduloFloat', 'float']
+            ]) {
+              checkSame(
+                `${fixedRoot}${suffix} ${label}`,
+                helpers[genericName](negativeLeft, right, base, dim),
+                helpers[`${fixedRoot}${suffix}`](negativeLeft, right)
+              );
+            }
+            checkSame(
+              `equal${suffix} ${label}`,
+              helpers.equal(left, right, dim),
+              helpers[`equal${suffix}`](left, right)
+            );
+            checkSame(
+              `notEqual${suffix} ${label}`,
+              helpers.notEqual(left, right, dim),
+              helpers[`notEqual${suffix}`](left, right)
+            );
+
+            if (dim > 1) {
+              const values = valuesFor(dim, 0);
+              const matchCases = [
+                [values, values.slice()],
+                [values[0], values],
+                [values, values[0]]
+              ];
+              for (const [a, b] of matchCases) {
+                checkSame(
+                  `equal${suffix} match`,
+                  helpers.equal(a, b, dim),
+                  helpers[`equal${suffix}`](a, b)
+                );
+                checkSame(
+                  `notEqual${suffix} match`,
+                  helpers.notEqual(a, b, dim),
+                  helpers[`notEqual${suffix}`](a, b)
+                );
+              }
+            }
+          }
+        }
+
+        for (const name of [
+          'greaterThan',
+          'greaterEqual',
+          'lessThan',
+          'lessEqual'
+        ]) {
+          for (const [left, right] of [
+            [7, 2],
+            [2, 7],
+            [7, 7],
+            [[7], 2],
+            [7, [2]],
+            [[7], [2]]
+          ]) {
+            checkSame(
+              `${name}Scalar`,
+              helpers[name](left, right, 1),
+              helpers[`${name}Scalar`](left, right)
+            );
+          }
+        }
+        for (const name of ['logicalAnd', 'logicalOr']) {
+          for (const [left, right] of [
+            [true, false],
+            [false, false],
+            [[true], false],
+            [true, [false]]
+          ]) {
+            checkSame(
+              `${name}Scalar`,
+              helpers[name](left, right, 1),
+              helpers[`${name}Scalar`](left, right)
+            );
+          }
+        }
+      });
+
+      test('keeps generic equality for matrix operands', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(2));
+        const a = [1, 2, 3, 4];
+        const b = [1, 2, 9, 9];
+        const c = [1, 2, 3, 4];
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const ma = myp5.uniformMat2('ma', () => a);
+            const mb = myp5.uniformMat2('mb', () => b);
+            const mc = myp5.uniformMat2('mc', () => c);
+            dst[0] = ma === mb ? 1 : 0;
+            dst[1] = ma === mc ? 1 : 0;
+          },
+          { myp5, out, a, b, c }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([0, 1]);
+        const emitted = shader._cpuComputeFn.toString();
+        expect(emitted).to.include('H.equal(');
+        expect(emitted).not.to.include('H.equal2(');
+      });
+
+      test('emits specialized helpers for single-channel swizzles', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(12));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const v = myp5.vec4(1, 2, 3, 4);
+            dst[0] = v.x;
+            dst[1] = v.y;
+            dst[2] = v.z;
+            dst[3] = v.w;
+            dst[4] = v.r;
+            dst[5] = v.g;
+            dst[6] = v.b;
+            dst[7] = v.a;
+            dst[8] = v.s;
+            dst[9] = v.t;
+            dst[10] = v.p;
+            dst[11] = v.q;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([
+          1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4
+        ]);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of ['swizX', 'swizY', 'swizZ', 'swizW']) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        expect(emitted).not.to.include('H.swiz(');
+      });
+
+      test('keeps multi-channel swizzles on the generic helper', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(4));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const sw = myp5.vec4(1, 2, 3, 4).wzyx;
+            dst[0] = sw.x;
+            dst[1] = sw.y;
+            dst[2] = sw.z;
+            dst[3] = sw.w;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([4, 3, 2, 1]);
+        expect(shader._cpuComputeFn.toString()).to.include('H.swiz(');
+      });
+
+      test('single-channel swizzle helpers preserve scalar inputs', function () {
+        const helpers = createCpuHelpers(myp5);
+        expect(helpers.swizX(5)).to.equal(5);
+        expect(helpers.swizY(5)).to.be.undefined;
+        expect(helpers.swizZ(5)).to.be.undefined;
+        expect(helpers.swizW(5)).to.be.undefined;
+        expect(helpers.swizX([1, 2, 3, 4])).to.equal(1);
+        expect(helpers.swizY([1, 2, 3, 4])).to.equal(2);
+        expect(helpers.swizZ([1, 2, 3, 4])).to.equal(3);
+        expect(helpers.swizW([1, 2, 3, 4])).to.equal(4);
+      });
+
+      test('uses truncating integer division and remainder', async function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const out = myp5.createStorage(new Float32Array(6));
+        const shader = myp5.buildComputeShader(
+          () => {
+            const dst = myp5.uniformStorage(out);
+            const a = myp5.uniformInt(() => -7);
+            const b = myp5.uniformInt(() => 2);
+            dst[0] = a / b;
+            dst[1] = a % b;
+            dst[2] = 7 / 2;
+            dst[3] = 7 % 2;
+            dst[4] = -7.5 % 2;
+            dst[5] = 7.5 % -2;
+          },
+          { myp5, out }
+        );
+        myp5.compute(shader, 1);
+        expect(Array.from(await out.read())).to.deep.equal([
+          -3, -1, 3.5, 1, 0.5, -0.5
+        ]);
+        const emitted = shader._cpuComputeFn.toString();
+        for (const helper of [
+          'divideIntScalar',
+          'moduloIntScalar',
+          'divideFloatScalar',
+          'moduloFloatScalar'
+        ]) {
+          expect(emitted).to.include(`H.${helper}(`);
+        }
+        expect(emitted).not.to.include('H.divide(');
+        expect(emitted).not.to.include('H.modulo(');
+      });
+    });
+
+    suite('CPU fallback warning', function () {
+      let friendlySpy;
+
+      function makeComputeShader() {
+        const data = myp5.createStorage(new Float32Array(1));
+        return myp5.buildComputeShader(
+          () => {
+            const d = myp5.uniformStorage(data);
+            d[myp5.index.x] = 1;
+          },
+          { myp5, data }
+        );
+      }
+
+      beforeEach(function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+      });
+
+      afterEach(function () {
+        if (friendlySpy) friendlySpy.mockRestore();
+        friendlySpy = null;
+      });
+
+      test('logs once across dispatches', function () {
+        const shader = makeComputeShader();
+        friendlySpy = vi.spyOn(p5, '_friendlyError');
+        myp5.compute(shader, 1);
+        myp5.compute(shader, 1);
+        expect(friendlySpy).toHaveBeenCalledTimes(1);
+      });
+
+      test('is skipped when FES is disabled', function () {
+        const shader = makeComputeShader();
+        const previous = p5.disableFriendlyErrors;
+        p5.disableFriendlyErrors = true;
+        friendlySpy = vi.spyOn(p5, '_friendlyError');
+        try {
+          myp5.compute(shader, 1);
+          expect(friendlySpy).not.toHaveBeenCalled();
+        } finally {
+          p5.disableFriendlyErrors = previous;
+        }
+      });
+
+      test('is skipped when WebGL fallback was explicitly enabled', function () {
+        const shader = makeComputeShader();
+        myp5.enableWebGLFallback();
+        friendlySpy = vi.spyOn(p5, '_friendlyError');
+        myp5.compute(shader, 1);
+        expect(friendlySpy).not.toHaveBeenCalled();
+      });
+    });
+
+    suite('render shaders reading CPU storage', function () {
+      test('filter shaders read storage (Game of Life display pattern)', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        myp5.pixelDensity(1);
+        const W = 4;
+        const H = 4;
+        const initial = new Float32Array(W * H);
+        initial[5] = 1;
+        const cells = myp5.createStorage(initial);
+        const display = myp5.buildFilterShader(
+          () => {
+            const data = myp5.uniformStorage(() => cells);
+            const w = myp5.uniformInt(() => W);
+            const h = myp5.uniformInt(() => H);
+            myp5.filterColor.begin();
+            const x = myp5.floor(myp5.filterColor.texCoord.x * w);
+            const y = myp5.floor(myp5.filterColor.texCoord.y * h);
+            const alive = data[y * w + x];
+            myp5.filterColor.set([alive, alive, alive, 1]);
+            myp5.filterColor.end();
+          },
+          { myp5, cells, W, H }
+        );
+        myp5.background(0);
+        myp5.filter(display);
+        myp5.loadPixels();
+        let white = 0;
+        let black = 0;
+        for (let i = 0; i < myp5.pixels.length; i += 4) {
+          if (myp5.pixels[i] > 200) white += 1;
+          else if (myp5.pixels[i] < 50) black += 1;
+        }
+        expect(white).to.be.greaterThan(0);
+        expect(black).to.be.greaterThan(0);
+      });
+
+      test('material shaders read struct storage per instance', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        myp5.pixelDensity(1);
+        const particles = myp5.createStorage([
+          { position: myp5.createVector(2, 0), velocity: myp5.createVector(0, 0) },
+          { position: myp5.createVector(-2, 0), velocity: myp5.createVector(0, 0) }
+        ]);
+        const display = myp5.buildMaterialShader(
+          () => {
+            const data = myp5.uniformStorage(particles);
+            myp5.worldInputs.begin();
+            const pos = data[myp5.instanceIndex].position;
+            myp5.worldInputs.position.xy += pos;
+            myp5.worldInputs.end();
+            myp5.finalColor.begin();
+            myp5.finalColor.set([1, 0, 0, 1]);
+            myp5.finalColor.end();
+          },
+          { myp5, particles }
+        );
+        myp5.background(30);
+        myp5.noStroke();
+        myp5.shader(display);
+        myp5.instances(2).sphere(3);
+        myp5.loadPixels();
+        let red = 0;
+        for (let i = 0; i < myp5.pixels.length; i += 4) {
+          if (myp5.pixels[i] > 200 && myp5.pixels[i + 1] < 50) red += 1;
+        }
+        expect(red).to.be.greaterThan(0);
+      });
+
+      test('instances() accepts CPU storage lists', function () {
+        myp5.createCanvas(10, 10, myp5.WEBGL);
+        const list = myp5.createStorageList(4, {
+          position: myp5.createVector(0, 0)
+        });
+        list.push({ position: myp5.createVector(0, 0) });
+        myp5.background(30);
+        myp5.noStroke();
+        expect(() => myp5.instances(list).sphere(2)).to.not.throw();
+      });
+
+    });
+  });
+
 });

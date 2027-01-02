@@ -5235,7 +5235,7 @@ ${hookUniformFields}}
               if (firstType !== elType) {
                 p5._friendlyError(
                   `The "${key}" property of element ${i} has type ${elType} ` +
-                    `but element 0 has type ${firstType}. Proporties should have the same type across all elements.`,
+                    `but element 0 has type ${firstType}. Properties should have the same type across all elements.`,
                   'createStorage'
                 );
                 warned = true;
@@ -5863,9 +5863,49 @@ ${hookUniformFields}}
       };
     }
 
+    // Copies a StorageList's GPU-side length into the uTotalCount uniform so
+    // that the compute shader's bounds check stops at the live item count.
+    // The returned command buffer must be submitted before the dispatch.
+    _copyListLengthToUniform(shader, list) {
+      const group = shader._uniformBufferGroups.find(group =>
+        group.uniforms.some(uniform => uniform.name === 'uTotalCount')
+      );
+      const field = group?.uniforms.find(
+        uniform => uniform.name === 'uTotalCount'
+      );
+      const uniformBuffer = group?.currentBuffer?.buffer;
+      if (!field || !uniformBuffer) {
+        throw new Error(
+          'compute() could not find the uTotalCount uniform to use a StorageList count.'
+        );
+      }
+
+      const encoder = this.device.createCommandEncoder();
+      encoder.copyBufferToBuffer(
+        list.buffer,
+        list._lengthOffset,
+        uniformBuffer,
+        field.offset,
+        4
+      );
+
+      // The uniform's bytes no longer match the CPU-side value, so make the
+      // next dispatch repack it instead of reusing this buffer as-is.
+      shader.buffersDirty.add(group.group * 1000 + group.binding);
+      return encoder.finish();
+    }
+
     compute(shader, x, y = 1, z = 1) {
       if (shader.shaderType !== 'compute') {
         throw new Error('compute() can only be called with a compute shader');
+      }
+
+      // A StorageList's length only exists on the GPU. Dispatch for the full
+      // capacity and let the shader's uTotalCount bounds check clamp to the
+      // live length, which gets copied into the uniform before the dispatch.
+      const list = x?._isStorageList ? x : null;
+      if (list) {
+        x = list.maxCapacity;
       }
 
       this._finishActiveRenderPass();
@@ -5936,6 +5976,15 @@ ${hookUniformFields}}
       );
 
       passEncoder.end();
+
+      // Copy the list length before the dispatch; command encoders run in
+      // the order they are submitted.
+      if (list) {
+        this._pendingCommandEncoders.push(
+          this._copyListLengthToUniform(shader, list)
+        );
+      }
+
       // Queue alongside pending draws so the copy and render in flushDraw()
       // are guaranteed to execute after the compute in the same submit batch.
       this._pendingCommandEncoders.push(commandEncoder.finish());

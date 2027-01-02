@@ -24,6 +24,8 @@ WebGPU mode is currently experimental, so it is not in the standard build of p5.
 </html>
 ```
 
+WebGPU isn't available in every browser or device, and the WebGPU add-on may not be loaded. By default, calling `createCanvas()` with `WEBGPU` in that situation stops with an error. A sketch that can also run in WebGL can call `enableWebGLFallback()` in `setup()` before `createCanvas()`; p5.js then switches to the WebGL renderer and sets `rendererType` to `WEBGL` so the sketch can adjust its workload. In WebGL mode, compute shaders run on the CPU through the JavaScript fallback described under [Compute shaders](#compute-shaders).
+
 In WebGPU, some more things are asynchronous than before. Creating the WebGPU canvas is `async`, and must now be `await`ed:
 
 ```js
@@ -105,3 +107,5 @@ This sharing only works when you are using the same shader. While normally we ha
 This is the main area where WebGPU as a technology diverges from WebGL. Compute shaders let you do arbitrary computation on the GPU (not just moving vertices or shading pixels), such as updating the state of a particle system, so that you can take advantage of the parallel computation of the GPU and also avoid slow data transfer from the CPU to the GPU when you do eventually need to draw to the screen.
 
 In p5.js, this is integrated into p5.strands via the `buildComputeShader` function to create a compute shader, and `compute(function, count)` to run it. We are still figuring out the specifics of how best to expose this functionality. Should we create higher level abstractions around compute shaders so they feel more familiar to previous p5 paradigms? Should we provide more small functions and data structures to use in compute shaders to make them easier to write? Should we make p5.strands wrappers for every new part of WGSL shader functionality? We're still figuring that out incrementally. We would love for you to be part of that conversation!
+
+When a WEBGPU sketch calls `enableWebGLFallback()`, p5.js can switch to the WebGL renderer, and compute shaders then run on the CPU instead of the GPU. `strands_jsBackend.js` lowers the same p5.strands IR to JavaScript and runs it over plain arrays created by `RendererGL.createStorage()`, while `cpuStorageTexture.js` uploads that data as a texture so material and filter shaders can still read it through `uniformStorage()`. The CPU path is much slower, cannot sample textures inside compute, and supports only the operations the backend implements, so examples should reduce their item counts with `rendererType`.
