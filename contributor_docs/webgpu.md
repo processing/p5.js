@@ -24,6 +24,8 @@ WebGPU mode is currently experimental, so it is not in the standard build of p5.
 </html>
 ```
 
+WebGPU isn't available in every browser or device, and the WebGPU add-on may not be loaded. By default, calling `createCanvas()` with `WEBGPU` in that situation stops with an error. A sketch that can also run in WebGL can call `enableWebGLFallback()` in `setup()` before `createCanvas()`; p5.js then switches to the WebGL renderer and sets `rendererType` to `WEBGL` so the sketch can adjust its workload. In WebGL mode, compute shaders run on the CPU through the JavaScript fallback described under [Compute shaders](#compute-shaders).
+
 In WebGPU, some more things are asynchronous than before. Creating the WebGPU canvas is `async`, and must now be `await`ed:
 
 ```js
