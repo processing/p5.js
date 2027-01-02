@@ -951,6 +951,13 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
       expect(result).to.deep.equal([{ x: 9 }, { x: 0 }, { x: 0 }, { x: 7 }]);
     });
 
+    test('struct set() rejects indices at or beyond logical length in padded buffers', function () {
+      const buf = myp5.createStorage([{ x: 1 }]);
+
+      expect(() => buf.set(1, { x: 9 })).to.throw(/out of bounds/);
+      expect(() => buf.set(-1, { x: 9 })).to.throw(/out of bounds/);
+    });
+
     test('struct update() rejects arrays longer than the buffer length', function () {
       const buf = myp5.createStorage([{ x: 1 }]);
 
@@ -958,13 +965,14 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
     });
 
     test('concurrent update() during pending read() does not affect in-flight read', async function () {
-      const buf = myp5.createStorage([{ x: 1 }]);
+      const initial = [{ x: 1 }, { x: 2 }, { x: 3 }];
+      const buf = myp5.createStorage(initial);
 
       const pending = buf.read();
       buf.update([{ x: 9 }]);
 
-      expect(await pending).to.deep.equal([{ x: 1 }]);
-      expect(await buf.read()).to.deep.equal([{ x: 9 }]);
+      expect(await pending).to.deep.equal(initial);
+      expect(await buf.read()).to.deep.equal([{ x: 9 }, { x: 0 }, { x: 0 }]);
     });
 
     test('read after update returns new data', async function () {

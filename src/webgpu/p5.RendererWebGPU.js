@@ -430,14 +430,13 @@ function rendererWebGPU(p5, fn) {
         }
 
         const { stride } = this._schema;
-        const byteOffset = index * stride;
-
-        if (byteOffset + stride > this.size) {
+        if (index < 0 || index >= this.length) {
           throw new Error(
             `set() index ${index} is out of bounds for this buffer ` +
-              `(buffer holds ${Math.floor(this.size / stride)} elements)`
+              `(buffer holds ${this.length} elements)`
           );
         }
+        const byteOffset = index * stride;
 
         // pack just this one element using the same logic as update()
         const packed = this._renderer._packStructArray([value], this._schema);
@@ -455,14 +454,13 @@ function rendererWebGPU(p5, fn) {
           throw new Error('set() expects a number for this float buffer');
         }
 
-        const byteOffset = index * 4;
-
-        if (byteOffset + 4 > this.size) {
+        if (index < 0 || index >= this.length) {
           throw new Error(
             `set() index ${index} is out of bounds for this buffer ` +
-              `(buffer holds ${Math.floor(this.size / 4)} floats)`
+              `(buffer holds ${this.length} floats)`
           );
         }
+        const byteOffset = index * 4;
 
         device.queue.writeBuffer(
           this.buffer,
