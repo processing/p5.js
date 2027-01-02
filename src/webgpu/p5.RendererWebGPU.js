@@ -1724,7 +1724,7 @@ function rendererWebGPU(p5, fn) {
           return {
             color: {
               operation: 'add',
-              srcFactor: 'dst-color',
+              srcFactor: 'dst',
               dstFactor: 'one-minus-src-alpha'
             },
             alpha: {
@@ -1739,7 +1739,7 @@ function rendererWebGPU(p5, fn) {
             color: {
               operation: 'add',
               srcFactor: 'one',
-              dstFactor: 'one-minus-src-color'
+              dstFactor: 'one-minus-src'
             },
             alpha: {
               operation: 'add',
@@ -1752,8 +1752,8 @@ function rendererWebGPU(p5, fn) {
           return {
             color: {
               operation: 'add',
-              srcFactor: 'one-minus-dst-color',
-              dstFactor: 'one-minus-src-color'
+              srcFactor: 'one-minus-dst',
+              dstFactor: 'one-minus-src'
             },
             alpha: {
               operation: 'add',

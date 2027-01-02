@@ -724,6 +724,30 @@ fn main(input: FragmentInput) -> @location(0) vec4<f32> {
     }
   });
 
+  suite('blendMode()', function () {
+    // No result matches the background or the fill, so each one shows blending
+    const cases = [
+      ['MULTIPLY', [78, 78, 29]],
+      ['SCREEN', [222, 222, 171]],
+      ['EXCLUSION', [143, 143, 141]]
+    ];
+    for (const [mode, expected] of cases) {
+      test(`${mode} blends with the background`, async function () {
+        myp5.pixelDensity(1);
+        myp5.background(200, 100, 50);
+        myp5.blendMode(myp5[mode]);
+        myp5.noStroke();
+        myp5.fill(100, 200, 150);
+        myp5.plane(40, 40);
+        myp5.blendMode(myp5.BLEND);
+        const [r, g, b] = await myp5.get(25, 25);
+        expect(r).to.be.closeTo(expected[0], 2);
+        expect(g).to.be.closeTo(expected[1], 2);
+        expect(b).to.be.closeTo(expected[2], 2);
+      });
+    }
+  });
+
   suite('noSmooth()', function () {
     test('disables antialiasing on the main canvas framebuffer', async function () {
       await myp5.noSmooth();
