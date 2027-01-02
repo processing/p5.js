@@ -4,7 +4,32 @@
  * @for p5
  */
 
+import * as constants from '../core/constants';
+
+const PRIMITIVE_VERTEX_MULTIPLES = new Map([
+  [constants.LINES, { name: 'LINES', required: 2 }],
+  [constants.TRIANGLES, { name: 'TRIANGLES', required: 3 }],
+  [constants.QUADS, { name: 'QUADS', required: 4 }]
+]);
+
 function vertex(p5, fn) {
+  function warnOnIncompletePrimitives(shape) {
+    if (p5.disableFriendlyErrors || !shape?.contours) return;
+    for (const contour of shape.contours) {
+      const rule = PRIMITIVE_VERTEX_MULTIPLES.get(contour.kind);
+      if (!rule || contour.primitives.length === 0) continue;
+      const totalVertices = contour.primitives.reduce(
+        (sum, primitive) => sum + primitive.vertexCount,
+        0
+      );
+      if (totalVertices % rule.required !== 0) {
+        p5._friendlyError(
+          `Shape with ${rule.name} requires multiples of ${rule.required} vertices (got ${totalVertices}). Extra trailing vertices will be ignored.`,
+          'endShape'
+        );
+      }
+    }
+  }
   /**
    * Begins adding vertices to a custom shape.
    *
@@ -855,6 +880,7 @@ function vertex(p5, fn) {
       }
     }
 
+    warnOnIncompletePrimitives(this._renderer?.currentShape);
     this._renderer.endShape(mode, count);
   };
 

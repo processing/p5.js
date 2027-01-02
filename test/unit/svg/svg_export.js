@@ -558,6 +558,33 @@ suite('SVGVisitor', function() {
     assert.strictEqual(quadStripEl.tagName.toLowerCase(), 'path');
     assert.strictEqual(quadStripEl.getAttribute('d'), 'M 0 0 L 0 10 L 10 10 L 10 0 Z');
   });
+
+  test('incomplete Line, Triangle, and Quad primitives should be ignored safely', function() {
+    const pInst = createPInst();
+    const visitor = createVisitor(pInst);
+    visitor.currentState = {
+      fill: createMockColor(255, 0, 0, 255, '#ff0000'),
+      stroke: createMockColor(0, 0, 0, 255, '#000000'),
+      strokeWeight: 1
+    };
+
+    const initialChildren = visitor.svgElement.childNodes.length;
+    visitor.visitLine({ vertices: [{ position: { x: 10, y: 10 } }] });
+    visitor.visitTriangle({
+      vertices: [
+        { position: { x: 10, y: 10 } },
+        { position: { x: 20, y: 30 } }
+      ]
+    });
+    visitor.visitQuad({
+      vertices: [
+        { position: { x: 10, y: 10 } },
+        { position: { x: 30, y: 10 } },
+        { position: { x: 30, y: 30 } }
+      ]
+    });
+    assert.strictEqual(visitor.svgElement.childNodes.length, initialChildren);
+  });
 });
 
 suite('visitImage — SVG Image Exporting', function () {

@@ -160,5 +160,75 @@ suite('Vertex', function () {
       assert.equal(primitives[1].vertexCount, 3);
       myp5.endShape();
     });
+
+    test('incomplete TRIANGLES, LINES, and QUADS primitives do not throw in 2D and warn unless disabled', function () {
+      myp5.createCanvas(50, 50);
+      const _friendlyErrorStub = vi.spyOn(p5, '_friendlyError');
+
+      const cases = [
+        [myp5.LINES, 3],
+        [myp5.TRIANGLES, 4],
+        [myp5.QUADS, 5]
+      ];
+
+      for (const [kind, count] of cases) {
+        _friendlyErrorStub.mockClear();
+        myp5.beginShape(kind);
+        for (let i = 0; i < count; i++) {
+          myp5.vertex(i * 5, i * 5);
+        }
+        assert.doesNotThrow(() => myp5.endShape());
+        expect(_friendlyErrorStub).toHaveBeenCalledTimes(1);
+      }
+
+      // Complete multiples should not warn
+      for (const [kind, count] of [
+        [myp5.LINES, 4],
+        [myp5.TRIANGLES, 6],
+        [myp5.QUADS, 8]
+      ]) {
+        _friendlyErrorStub.mockClear();
+        myp5.beginShape(kind);
+        for (let i = 0; i < count; i++) {
+          myp5.vertex(i * 5, i * 5);
+        }
+        assert.doesNotThrow(() => myp5.endShape());
+        expect(_friendlyErrorStub).not.toHaveBeenCalled();
+      }
+
+      // disableFriendlyErrors should suppress the warning
+      const prevDisable = p5.disableFriendlyErrors;
+      p5.disableFriendlyErrors = true;
+      try {
+        _friendlyErrorStub.mockClear();
+        myp5.beginShape(myp5.TRIANGLES);
+        for (let i = 0; i < 4; i++) {
+          myp5.vertex(i * 5, i * 5);
+        }
+        assert.doesNotThrow(() => myp5.endShape());
+        expect(_friendlyErrorStub).not.toHaveBeenCalled();
+      } finally {
+        p5.disableFriendlyErrors = prevDisable;
+      }
+    });
+
+    test('incomplete TRIANGLES, LINES, and QUADS do not throw in WEBGL and warn', function () {
+      myp5.createCanvas(50, 50, myp5.WEBGL);
+      const _friendlyErrorStub = vi.spyOn(p5, '_friendlyError');
+
+      for (const [kind, count] of [
+        [myp5.LINES, 3],
+        [myp5.TRIANGLES, 4],
+        [myp5.QUADS, 5]
+      ]) {
+        _friendlyErrorStub.mockClear();
+        myp5.beginShape(kind);
+        for (let i = 0; i < count; i++) {
+          myp5.vertex(i * 5, i * 5, 0);
+        }
+        assert.doesNotThrow(() => myp5.endShape());
+        expect(_friendlyErrorStub).toHaveBeenCalledTimes(1);
+      }
+    });
   });
 });
