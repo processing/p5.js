@@ -334,6 +334,8 @@ class Color {
       amt = amt.amount;
     }
 
+    amt = Math.max(0, Math.min(1, amt));
+
     const obj = range(this._color, color._color, {
       space: Color.colorMap[lerpMode]
     })(amt);

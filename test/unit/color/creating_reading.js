@@ -13,6 +13,14 @@ suite('color/CreatingReading', function () {
   var fromColor;
   var toColor;
 
+  function assertColorEquals(actualColor, expectedColor) {
+    const actualChannels = actualColor.array();
+    const expectedChannels = expectedColor.array();
+    for (let i = 0; i < actualChannels.length; i++) {
+      assert.closeTo(actualChannels[i], expectedChannels[i], 1e-12);
+    }
+  }
+
   suite.todo('p5.prototype.alpha', function () {
     beforeEach(function () {
       mockP5Prototype.colorMode(mockP5Prototype.RGB);
@@ -103,12 +111,20 @@ suite('color/CreatingReading', function () {
       assert.closeTo(interB._color.coords[2], 65, 1);
     });
 
-    test.todo('should not extrapolate', function () {
-      // NOTE: maybe it should extrapolate
+    test('should clamp amounts outside the range [0, 1]', function () {
       var interA = mockP5Prototype.lerpColor(fromColor, toColor, -0.5);
       var interB = mockP5Prototype.lerpColor(fromColor, toColor, 1.5);
-      assert.deepEqual(interA.levels, [218, 165, 32, 255]);
-      assert.deepEqual(interB.levels, [72, 61, 139, 255]);
+      assertColorEquals(interA, fromColor);
+      assertColorEquals(interB, toColor);
+
+      var optionsInterA = mockP5Prototype.lerpColor(fromColor, toColor, {
+        amount: -0.5
+      });
+      var optionsInterB = mockP5Prototype.lerpColor(fromColor, toColor, {
+        amount: 1.5
+      });
+      assertColorEquals(optionsInterA, fromColor);
+      assertColorEquals(optionsInterB, toColor);
     });
   });
 
@@ -166,12 +182,11 @@ suite('color/CreatingReading', function () {
       assert.closeTo(interB._color.alpha, 0.58, 0.01);
     });
 
-    test.todo('should not extrapolate', function () {
-      // NOTE: maybe it should extrapolate
+    test('should clamp amounts outside the range [0, 1]', function () {
       var interA = mockP5Prototype.lerpColor(fromColor, toColor, -0.5);
       var interB = mockP5Prototype.lerpColor(fromColor, toColor, 1.5);
-      assert.deepEqual(interA.levels, [218, 165, 32, 49]);
-      assert.deepEqual(interB.levels, [72, 61, 139, 200]);
+      assertColorEquals(interA, fromColor);
+      assertColorEquals(interB, toColor);
     });
   });
 });
