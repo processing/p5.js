@@ -810,22 +810,18 @@ function primitives(p5, fn) {
     // p5._validateParameters('point', args);
 
     if (this._renderer.states.strokeColor) {
-      if (args.length === 1 && args[0] instanceof p5.Vector) {
-        this._renderer.point.call(
-          this._renderer,
-          args[0].x,
-          args[0].y,
-          args[0].z
-        );
-      } else {
-        this._renderer.point(...args);
-        //accessible Outputs
-        if (this._accessibleOutputs.grid || this._accessibleOutputs.text) {
-          this._accsOutput('point', args);
-        }
+      const pointArgs =
+        args.length === 1 && args[0] instanceof p5.Vector
+          ? [args[0].x, args[0].y, args[0].z]
+          : args;
+
+      this._renderer.point(...pointArgs);
+
+      // accessible Outputs
+      if (this._accessibleOutputs.grid || this._accessibleOutputs.text) {
+        this._accsOutput('point', pointArgs);
       }
     }
-
     return this;
   };
 
